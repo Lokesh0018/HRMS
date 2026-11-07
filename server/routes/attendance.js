@@ -1,0 +1,1735 @@
+import express from 'express';
+import crypto from 'crypto';
+import pool from '../db.js';
+import { authenticateToken, getClientIp } from '../middleware/auth.js';
+import { requireRoles } from '../middleware/role.js';
+import { 
+  sendSecurityAlertEmail, 
+  sendGeofenceMismatchAlertEmail,
+  sendGeofenceMismatchChallengeEmail, 
+  getAdminHrNotificationRecipients 
+} from '../email.js';
+import { sendTelegramSecurityAlert } from '../telegramService.js';
+import {
+  verify1to1,
+  verifyMultiFrame,
+  EMBEDDING_DIMENSION,
+  MODEL_NAME,
+  DEFAULT_EUCLIDEAN_THRESHOLD
+} from '../services/nodeFaceRecognitionService.js';
+import {
+  saveDailyPunchInPhoto,
+  getTodayPunchInRecords,
+  getPunchInPhotoPathById,
+  addAdminSSEClient,
+  getBusinessTodayStr
+} from '../services/dailyPunchPhotoService.js';
+import jwt from 'jsonwebtoken';
+import { JWT_SECRET } from '../config.js';
+import { emitToRoles, emitToUser } from '../services/websocketService.js';
+import { 
+  getActiveShiftForUser, 
+  evaluateShiftPunchStatus, 
+  classifyAttendanceRecord, 
+  getBusinessDateIST, 
+  getISTParts 
+} from '../services/shiftService.js';
+
+export function getIstTimeParts(d = new Date()) {
+  try {
+    const istFormatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+    const parts = istFormatter.formatToParts(d);
+    const partMap = {};
+    for (const p of parts) {
+      partMap[p.type] = p.value;
+    }
+    return {
+      year: parseInt(partMap.year, 10),
+      month: parseInt(partMap.month, 10),
+      day: parseInt(partMap.day, 10),
+      hour: parseInt(partMap.hour, 10) % 24,
+      minute: parseInt(partMap.minute, 10),
+      second: parseInt(partMap.second, 10),
+      timeStr: `${partMap.hour.padStart(2, '0')}:${partMap.minute.padStart(2, '0')}:${partMap.second.padStart(2, '0')}`
+    };
+  } catch (e) {
+    return {
+      year: d.getFullYear(),
+      month: d.getMonth() + 1,
+      day: d.getDate(),
+      hour: d.getHours(),
+      minute: d.getMinutes(),
+      second: d.getSeconds(),
+      timeStr: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
+    };
+  }
+}
+
+const router = express.Router();
+
+function calculateDistanceInMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371e3;
+  const φ1 = (lat1 * Math.PI) / 180;
+  const φ2 = (lat2 * Math.PI) / 180;
+  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
+  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
+
+  const a =
+    Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+    Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return Math.round(R * c);
+}
+
+export function isUserWorkFromHome(workMode) {
+  if (!workMode) return false;
+  const normalized = String(workMode).trim().toLowerCase().replace(/[\s_-]+/g, '');
+  return normalized === 'workfromhome' || normalized === 'wfh';
+}
+
+// ----------------------------------------------------------------
+// 1. POST /api/attendance/check-in
+// ----------------------------------------------------------------
+router.post('/check-in', authenticateToken, async (req, res) => {
+  const { latitude, longitude, deviceFingerprint, image, images, liveFaceVector } = req.body;
+  const userId = req.user.id;
+  const clientIp = getClientIp(req);
+  const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
+
+  try {
+    // 1. Fetch authoritative user security, work_mode and biometric profile from DB
+    const [userRows] = await pool.query(
+      'SELECT id, bound_device_fingerprint, full_name, email, employee_id, role, is_face_enrolled, face_biometric_data, work_mode, override_code, override_code_expires_at FROM users WHERE id = ?',
+      [userId]
+    );
+    const currentUser = userRows[0] || {};
+    const isWorkFromHome = isUserWorkFromHome(currentUser.work_mode);
+
+    // Geolocation coordinate check for Onsite workforce
+    const hasValidCoords = latitude !== undefined && longitude !== undefined && latitude !== null && longitude !== null && !isNaN(parseFloat(latitude)) && !isNaN(parseFloat(longitude));
+    if (!isWorkFromHome && currentUser.role !== 'Admin' && !hasValidCoords) {
+      return res.status(400).json({ error: 'Geolocation coordinates (latitude & longitude) are required for onsite attendance.' });
+    }
+
+    // 2. Strict Biometric Facial Match (Mandatory for Staff, Intern, Accountant & HR)
+    if (currentUser.role !== 'Admin') {
+      if (!currentUser.is_face_enrolled) {
+        return res.status(400).json({
+          error: 'Face ID is not registered. Please enroll your facial biometrics in Profile/Settings before punching in.',
+          requiresEnrollment: true
+        });
+      }
+
+      // Fetch authoritative template from face_templates table (support both -wasm and default schema model names)
+      const [templateRows] = await pool.query(
+        `SELECT embedding, model_name, embedding_dimension 
+         FROM face_templates 
+         WHERE user_id = ? 
+           AND (model_name = ? OR model_name = 'FaceRecognitionNet-128d' OR model_name LIKE 'FaceRecognitionNet-128d%') 
+           AND (embedding_dimension = ? OR embedding_dimension IS NULL) 
+         ORDER BY updated_at DESC 
+         LIMIT 1`,
+        [userId, MODEL_NAME, EMBEDDING_DIMENSION]
+      );
+
+      let storedEmbedding = null;
+      if (templateRows.length > 0 && templateRows[0].embedding) {
+        const raw = templateRows[0].embedding;
+        if (Array.isArray(raw) && raw.length === EMBEDDING_DIMENSION) {
+          storedEmbedding = raw;
+        } else if (typeof raw === 'string') {
+          try {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
+              storedEmbedding = parsed;
+            }
+          } catch (e) {}
+        } else if (Buffer.isBuffer(raw)) {
+          try {
+            const parsed = JSON.parse(raw.toString('utf8'));
+            if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
+              storedEmbedding = parsed;
+            }
+          } catch (e) {}
+        }
+      }
+
+      // Fallback: If face_templates row is temporarily missing or unparsed, check currentUser.face_biometric_data
+      if (!storedEmbedding && currentUser.face_biometric_data) {
+        try {
+          const bioData = typeof currentUser.face_biometric_data === 'string' 
+            ? JSON.parse(currentUser.face_biometric_data) 
+            : currentUser.face_biometric_data;
+          const emb = bioData?.embedding || (Array.isArray(bioData) && bioData.length === EMBEDDING_DIMENSION ? bioData : null);
+          if (Array.isArray(emb) && emb.length === EMBEDDING_DIMENSION) {
+            storedEmbedding = emb;
+          }
+        } catch (e) {}
+      }
+
+      if (!storedEmbedding) {
+        return res.status(400).json({
+          error: 'Enrolled biometric template is missing or requires re-enrollment. Please re-enroll your Face ID in Profile / Settings.',
+          requiresEnrollment: true
+        });
+      }
+
+      const punchFrames = Array.isArray(images) && images.length > 0 ? images : (image ? [image] : []);
+
+      if (punchFrames.length === 0) {
+        return res.status(400).json({ error: 'Live face camera frame is required for biometric attendance punch.' });
+      }
+
+      // Server-authoritative multi-frame biometric verification
+      let verifyRes;
+      if (punchFrames.length >= 3) {
+        verifyRes = await verifyMultiFrame(storedEmbedding, punchFrames, DEFAULT_EUCLIDEAN_THRESHOLD, { claimedUserId: userId });
+      } else {
+        verifyRes = await verify1to1(storedEmbedding, punchFrames[0], DEFAULT_EUCLIDEAN_THRESHOLD, { claimedUserId: userId });
+      }
+
+      if (!verifyRes.success || !verifyRes.verified) {
+        return res.status(403).json({
+          error: `Biometric Identity Mismatch: ${verifyRes.error || verifyRes.reason || 'Facial verification failed'}. Only the registered employee can punch in.`,
+          distance: verifyRes.distance,
+          similarityScore: verifyRes.similarityScore,
+          threshold: verifyRes.threshold,
+          faceMismatch: true
+        });
+      }
+    }
+
+    // 3. Hardware Device / Saved MAC ID Binding Check (Staff, Intern & Accountant ONLY - SKIP FOR HR & ADMIN)
+    const isDeviceRestrictedRole = currentUser.role === 'Staff' || currentUser.role === 'Intern' || currentUser.role === 'Accountant';
+    if (isDeviceRestrictedRole) {
+      if (currentUser.bound_device_fingerprint && currentUser.bound_device_fingerprint !== clientDevice) {
+        const mismatchReason = `Unrecognized Device Punch Attempt: Attempted check-in from unverified machine [${clientDevice.slice(0, 12)}...]. Registered machine is [${currentUser.bound_device_fingerprint.slice(0, 12)}...].`;
+
+        // Preserve active Admin/HR-generated code: never overwrite an unexpired override code
+        const nowMs = Date.now();
+        const existingCodeExpiresMs = currentUser.override_code_expires_at
+          ? new Date(currentUser.override_code_expires_at).getTime() : 0;
+        const hasActiveCode = Boolean(currentUser.override_code && existingCodeExpiresMs > nowMs);
+
+        let overrideCode;
+
+        if (hasActiveCode) {
+          // Active code exists — lock account & invalidate session but DO NOT replace the code
+          overrideCode = String(currentUser.override_code).trim();
+          await pool.query(
+            `UPDATE users 
+             SET status = 'Locked', 
+                 active_session_token = NULL 
+             WHERE id = ?`,
+            [userId]
+          );
+        } else {
+          // No active code — generate a fresh one atomically (TOCTOU race protected)
+          overrideCode = crypto.randomInt(1000, 10000).toString();
+          const [updateResult] = await pool.query(
+            `UPDATE users 
+             SET status = 'Locked', 
+                 override_code = ?, 
+                 override_code_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE),
+                 active_session_token = NULL 
+             WHERE id = ? 
+               AND (override_code IS NULL OR override_code_expires_at <= NOW())`,
+            [overrideCode, userId]
+          );
+
+          if (updateResult.affectedRows === 0) {
+            // An active code was generated concurrently in this exact window. Preserve it!
+            await pool.query(
+              `UPDATE users 
+               SET status = 'Locked', 
+                   active_session_token = NULL 
+               WHERE id = ?`,
+              [userId]
+            );
+            const [freshUser] = await pool.query('SELECT override_code FROM users WHERE id = ?', [userId]);
+            overrideCode = String(freshUser[0]?.override_code || overrideCode).trim();
+          }
+        }
+
+        try {
+          await pool.query(
+            `INSERT INTO lockout_logs (user_id, generated_code, reason) VALUES (?, ?, ?)`,
+            [userId, overrideCode, mismatchReason]
+          );
+        } catch (e) {}
+
+        await pool.query(
+          `INSERT INTO security_alerts 
+           (user_id, event_type, reason, attempted_ip, attempted_device, attempted_lat, attempted_lng) 
+           VALUES (?, 'DEVICE_MISMATCH', ?, ?, ?, ?, ?)`,
+          [userId, mismatchReason, clientIp, clientDevice, latitude, longitude]
+        );
+
+        try {
+          await sendTelegramSecurityAlert({
+            employeeName: currentUser.full_name || 'Staff Member',
+            employeeEmail: currentUser.email || 'N/A',
+            employeeId: currentUser.employee_id || 'Staff',
+            employeeRole: currentUser.role || 'Staff',
+            eventType: 'DEVICE_MISMATCH',
+            reason: mismatchReason,
+            overrideCode,
+            clientIp,
+            clientDevice,
+            coords: latitude && longitude ? `[${parseFloat(latitude).toFixed(5)}, ${parseFloat(longitude).toFixed(5)}]` : undefined
+          });
+        } catch (tgErr) {
+          console.warn('Telegram alert dispatch warning:', tgErr.message);
+        }
+
+        return res.status(423).json({
+          error: 'Hardware Security Violation: Unregistered Device Detected',
+          is_locked: true,
+          userId: userId,
+          reason: mismatchReason,
+          eventType: 'DEVICE_MISMATCH'
+        });
+      } else if (!currentUser.bound_device_fingerprint) {
+        // Auto-bind device on first punch if not bound yet
+        await pool.query('UPDATE users SET bound_device_fingerprint = ? WHERE id = ?', [clientDevice, userId]);
+      }
+    }
+
+    let lat = hasValidCoords ? parseFloat(latitude) : 0;
+    let lng = hasValidCoords ? parseFloat(longitude) : 0;
+    let distanceMeters = 0;
+    let approvedFieldVisit = null;
+
+    if (!isWorkFromHome && currentUser.role !== 'Admin') {
+      const todayDateStr = new Date().toISOString().slice(0, 10);
+      const istDateStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+      // 1. Fetch geoConfig for Office location
+      const [geoRows] = await pool.query(
+        `SELECT id, name, 
+                CAST(latitude AS CHAR) as latitude, 
+                CAST(longitude AS CHAR) as longitude, 
+                radius_meters, is_active 
+         FROM geo_config 
+         WHERE id = 1 
+         LIMIT 1`
+      );
+      const officeGeo = geoRows[0] || {
+        name: 'Shm Technologies HQ',
+        latitude: '17.81514200',
+        longitude: '83.35707400',
+        radius_meters: 200
+      };
+
+      const officeAllowedRadius = officeGeo.radius_meters || 500;
+      const officeLat = parseFloat(officeGeo.latitude);
+      const officeLng = parseFloat(officeGeo.longitude);
+      const officeDistance = calculateDistanceInMeters(lat, lng, officeLat, officeLng);
+
+      let isInsideGeo = false;
+      let targetGeoName = officeGeo.name;
+      distanceMeters = officeDistance;
+
+      // Check A: Is employee inside the normal office geofence? (Office -> Office or Field -> Office)
+      if (officeDistance <= officeAllowedRadius) {
+        isInsideGeo = true;
+        targetGeoName = officeGeo.name;
+        distanceMeters = officeDistance;
+      } else {
+        // Check B: If outside office, check if there is an approved Field Visit matching current coordinates
+        try {
+          const [fieldRows] = await pool.query(
+            `SELECT id, client_name, client_details, reason, 
+                    CAST(latitude AS CHAR) as latitude, 
+                    CAST(longitude AS CHAR) as longitude,
+                    location_accuracy
+             FROM field_visit_requests 
+             WHERE user_id = ? 
+               AND (
+                 date = CURDATE() 
+                 OR DATE(date) = CURDATE() 
+                 OR date = ? 
+                 OR DATE(date) = ? 
+                 OR DATE_FORMAT(date, '%Y-%m-%d') = ? 
+                 OR date = ?
+                 OR DATE(date) = ?
+                 OR DATE_FORMAT(date, '%Y-%m-%d') = ?
+                 OR DATE_FORMAT(date, '%Y-%m-%d') = CURDATE()
+               )
+               AND status = 'Approved' 
+             ORDER BY updated_at DESC`,
+            [userId, todayDateStr, todayDateStr, todayDateStr, istDateStr, istDateStr, istDateStr]
+          );
+
+          for (const f of fieldRows) {
+            const fLat = parseFloat(f.latitude);
+            const fLng = parseFloat(f.longitude);
+            if (!isNaN(fLat) && !isNaN(fLng)) {
+              const fieldDist = calculateDistanceInMeters(lat, lng, fLat, fLng);
+              const fieldAllowedRadius = Math.max(officeGeo.radius_meters || 500, parseFloat(f.location_accuracy) || 0, 500);
+              if (fieldDist <= fieldAllowedRadius) {
+                isInsideGeo = true;
+                approvedFieldVisit = f;
+                targetGeoName = `Approved Field Visit: ${f.client_name}`;
+                distanceMeters = fieldDist;
+                break;
+              }
+            }
+          }
+        } catch (fErr) {
+          console.warn('Field visit query check notice on check-in:', fErr.message);
+        }
+      }
+
+      if (!isInsideGeo) {
+        const geoReason = `Out-of-Perimeter Geolocation: Attempted Punch-In from ${distanceMeters}m away from authorized perimeter (${targetGeoName}). Coordinates: [${lat.toFixed(5)}, ${lng.toFixed(5)}]`;
+
+        // Lock account. DO NOT GENERATE CODE (code generated only after live face verification)
+        await pool.query(
+          `UPDATE users 
+           SET status = 'Locked', 
+               override_code = NULL, 
+               override_code_expires_at = NULL,
+               active_session_token = NULL 
+           WHERE id = ?`,
+          [userId]
+        );
+
+      await pool.query(
+        `INSERT INTO security_alerts 
+         (user_id, event_type, reason, attempted_ip, attempted_device, attempted_lat, attempted_lng) 
+         VALUES (?, 'GEO_MISMATCH', ?, ?, ?, ?, ?)`,
+        [userId, geoReason, clientIp, clientDevice, lat, lng]
+      );
+
+      // Notification #1: Telegram Alert (Informational Only - NO CODE)
+      try {
+        await sendTelegramSecurityAlert({
+          employeeName: req.user.full_name || 'Staff Member',
+          employeeEmail: req.user.email || 'N/A',
+          employeeId: req.user.employee_id || 'Staff',
+          employeeRole: req.user.role || 'Staff',
+          eventType: 'GEOMISMATCH',
+          reason: geoReason,
+          overrideCode: null,
+          clientIp,
+          clientDevice,
+          coords: `[${lat.toFixed(5)}, ${lng.toFixed(5)}]`
+        });
+      } catch (tgErr) {
+        console.warn('Telegram alert dispatch warning:', tgErr.message);
+      }
+
+      // Notification #1: Email Alert (Informational Only - NO CODE)
+      try {
+        const adminEmails = await getAdminHrNotificationRecipients({
+          roles: ['Admin', 'HR'],
+          excludeUserId: userId,
+          excludeEmail: req.user.email
+        });
+
+        if (adminEmails.length > 0) {
+          const now = new Date();
+          const requestDate = now.toLocaleDateString('en-US', {
+            timeZone: 'Asia/Kolkata',
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric'
+          });
+          const requestTime = now.toLocaleTimeString('en-US', {
+            timeZone: 'Asia/Kolkata',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true
+          });
+
+          await sendGeofenceMismatchAlertEmail({
+            recipientEmails: adminEmails,
+            employeeName: req.user.full_name || 'Staff Member',
+            employeeId: req.user.employee_id || 'Staff',
+            employeeRole: req.user.role,
+            action: 'Punch-In',
+            officeLocation: officeGeo.name || 'Shm Technologies HQ',
+            allowedRadius: `${officeGeo.radius_meters}m`,
+            distanceMeters,
+            clientIp,
+            clientDevice,
+            requestDate,
+            requestTime
+          });
+        }
+      } catch (mailErr) {
+        console.warn('Geofence mismatch alert email warning:', mailErr.message);
+      }
+
+      // Real-Time WebSocket Security Notifications
+      try {
+        emitToUser(userId, 'lockout:created', {
+          userId,
+          eventType: 'GEO_MISMATCH',
+          isGeoMismatch: true,
+          reason: geoReason,
+          punchAction: 'check-in',
+          distanceMeters,
+          allowedRadius: officeGeo.radius_meters
+        });
+        emitToRoles(['Admin', 'HR'], 'security:alert', {
+          userId,
+          eventType: 'GEO_MISMATCH',
+          employeeName: req.user.full_name,
+          reason: geoReason,
+          distanceMeters,
+          allowedRadius: officeGeo.radius_meters
+        });
+      } catch (wsErr) {
+        console.warn('[WEBSOCKET] Check-in geofence mismatch emission warning:', wsErr.message);
+      }
+
+      return res.status(423).json({
+        error: 'Geo-Fence Security Violation: Dashboard Locked',
+        is_locked: true,
+        userId: userId,
+        reason: geoReason,
+        eventType: 'GEO_MISMATCH',
+        punchAction: 'check-in',
+        distanceMeters,
+        allowedRadius: officeGeo.radius_meters
+      });
+    }
+  }
+
+    const todayStr = getBusinessTodayStr();
+    const [existingAttendance] = await pool.query(
+      'SELECT id, check_in_time, check_out_time FROM attendance WHERE user_id = ? AND date = ?',
+      [userId, todayStr]
+    );
+
+    if (existingAttendance.length > 0 && !existingAttendance[0].check_out_time) {
+      return res.status(400).json({ error: 'You are already checked in for today.' });
+    }
+
+    // 4. Punch-In Timing Rules (Respects Assigned Shift's configurable timing policy or default schedule)
+    let attendanceStatus = 'Present'; // On Time
+    let approvedLateReqId = null;
+
+    if (currentUser.role !== 'Admin') {
+      const activeShift = await getActiveShiftForUser(userId, todayStr);
+      const evalResult = classifyAttendanceRecord(new Date(), activeShift, todayStr);
+
+      if (evalResult.status === 'OutOfTime') {
+        const [lateReqRows] = await pool.query(
+          `SELECT id, status FROM attendance_requests 
+           WHERE user_id = ? AND date = ? AND type = 'Late Punch-In' AND status = 'Approved' 
+           LIMIT 1`,
+          [userId, todayStr]
+        );
+
+        if (lateReqRows.length === 0) {
+          const shiftLabel = activeShift ? `${activeShift.name} [${activeShift.start_time} – ${activeShift.end_time}]` : 'Standard Schedule';
+          return res.status(403).json({
+            error: `Normal punch-in closed after ${evalResult.cutoffTimeStr} (${shiftLabel}). Please submit a Late Punch-In Request to Admin.`,
+            requiresLateRequest: true,
+            shiftName: activeShift?.name || 'Standard Schedule',
+            cutoffTime: evalResult.cutoffTimeStr,
+            currentTime: new Date()
+          });
+        }
+
+        attendanceStatus = 'Late';
+        approvedLateReqId = lateReqRows[0].id;
+      } else if (evalResult.status === 'Late') {
+        attendanceStatus = 'Late';
+      } else {
+        attendanceStatus = 'Present'; // On Time
+      }
+    }
+
+    const attendanceNotes = approvedFieldVisit ? `Field Visit: ${approvedFieldVisit.client_name}` : null;
+
+    const [result] = await pool.query(
+      `INSERT INTO attendance 
+       (user_id, date, check_in_time, device_fingerprint, ip_address, latitude, longitude, distance_from_office, status, notes)
+       VALUES (?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)`,
+      [userId, todayStr, clientDevice, clientIp, lat, lng, distanceMeters, attendanceStatus, attendanceNotes]
+    );
+
+    // If an approved late request was used, mark it Completed
+    if (approvedLateReqId) {
+      await pool.query("UPDATE attendance_requests SET status = 'Completed' WHERE id = ?", [approvedLateReqId]);
+    }
+
+    // 5. Save/Replace Live Daily Punch-In Photo for Staff, Interns, Accountant & HR (ONLY on successful check-in)
+    let photoSaveRes = null;
+    if (currentUser.role !== 'Admin') {
+      const primaryPhoto = (Array.isArray(images) && images[0]) || image;
+      if (primaryPhoto) {
+        try {
+          photoSaveRes = await saveDailyPunchInPhoto({
+            userId,
+            role: currentUser.role,
+            imageBase64: primaryPhoto,
+            dateStr: todayStr
+          });
+        } catch (photoErr) {
+          console.error('Daily punch-in photo storage notice:', photoErr.message);
+        }
+      }
+    }
+
+    // Emit real-time WebSocket event AFTER DB commit and photo persistence
+    try {
+      const punchPhotoUrl = photoSaveRes?.photoId 
+        ? `/api/attendance/punch-in-photo/${photoSaveRes.photoId}`
+        : (image ? `/api/attendance/daily-photo/${userId}/${todayStr}` : null);
+
+      emitToRoles(['Admin', 'HR'], 'attendance:punch-in', {
+        userId,
+        user_id: userId,
+        employee_id: currentUser.employee_id,
+        full_name: currentUser.full_name,
+        role: currentUser.role,
+        designation: currentUser.designation,
+        check_in_time: new Date().toISOString(),
+        punch_in_time: new Date().toISOString(),
+        status: attendanceStatus,
+        isLate: attendanceStatus === 'Late',
+        date: todayStr,
+        distance_from_office: distanceMeters,
+        photo_url: punchPhotoUrl,
+        daily_punch_in_photo_url: punchPhotoUrl
+      });
+      emitToUser(userId, 'attendance:punch-in', {
+        check_in_time: new Date().toISOString(),
+        punch_in_time: new Date().toISOString(),
+        status: attendanceStatus,
+        isLate: attendanceStatus === 'Late',
+        date: todayStr
+      });
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] Check-in emission notice:', wsErr.message);
+    }
+
+    res.json({
+      message: `Checked in successfully! Status: ${attendanceStatus === 'Present' ? 'On Time' : 'Late'} (${distanceMeters}m from office).`,
+      attendanceId: result.insertId,
+      checkInTime: new Date(),
+      status: attendanceStatus,
+      distanceMeters
+    });
+
+  } catch (err) {
+    console.error('Check-in error:', err);
+    res.status(500).json({ error: 'Check-in failed. Please try again later.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 2. POST /api/attendance/check-out
+// Validates Geolocation, Device Binding, Biometrics & 8-Hour Rule
+// ----------------------------------------------------------------
+router.post('/check-out', authenticateToken, async (req, res) => {
+  const { latitude, longitude, deviceFingerprint, image, images, liveFaceVector } = req.body;
+  const userId = req.user.id;
+  const clientIp = getClientIp(req);
+  const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
+  const todayStr = getBusinessTodayStr();
+
+  try {
+    const [userRows] = await pool.query(
+      'SELECT id, full_name, email, role, is_face_enrolled, face_biometric_data, bound_device_fingerprint, work_mode FROM users WHERE id = ?',
+      [userId]
+    );
+    const currentUser = userRows[0] || {};
+
+    // 1. Device Security Verification on checkout (Staff, Intern & Accountant ONLY - SKIP FOR HR & ADMIN)
+    const isDeviceRestrictedRole = currentUser.role === 'Staff' || currentUser.role === 'Intern' || currentUser.role === 'Accountant';
+    if (isDeviceRestrictedRole) {
+      if (currentUser.bound_device_fingerprint && currentUser.bound_device_fingerprint !== clientDevice) {
+        const mismatchReason = `Unrecognized device checkout attempted [${clientDevice.slice(0, 10)}...]. Expected bound machine [${currentUser.bound_device_fingerprint?.slice(0, 10)}...].`;
+
+        await pool.query(
+          `UPDATE users 
+           SET status = 'Locked', 
+               active_session_token = NULL 
+           WHERE id = ?`,
+          [userId]
+        );
+        try {
+          emitToUser(userId, 'lockout:created', {
+            userId,
+            eventType: 'DEVICE_MISMATCH',
+            isDeviceMismatch: true,
+            reason: mismatchReason,
+            punchAction: 'check-out'
+          });
+          emitToRoles(['Admin', 'HR'], 'security:alert', {
+            userId,
+            eventType: 'DEVICE_MISMATCH',
+            employeeName: currentUser.full_name,
+            reason: mismatchReason
+          });
+        } catch (wsErr) {
+          console.warn('[WEBSOCKET] Check-out device mismatch emission warning:', wsErr.message);
+        }
+
+        return res.status(423).json({
+          error: 'Hardware Security Violation: Unregistered Device Detected on Check-Out',
+          is_locked: true,
+          userId: userId,
+          reason: mismatchReason,
+          eventType: 'DEVICE_MISMATCH'
+        });
+      }
+    }
+
+    // 2. Geolocation Validation on checkout
+    const hasValidCoords = latitude !== undefined && longitude !== undefined && latitude !== null && longitude !== null && !isNaN(parseFloat(latitude)) && !isNaN(parseFloat(longitude));
+    const isWorkFromHome = isUserWorkFromHome(currentUser.work_mode);
+
+    if (!isWorkFromHome && currentUser.role !== 'Admin' && !hasValidCoords) {
+      return res.status(400).json({ error: 'Geolocation coordinates (latitude & longitude) are required for onsite attendance punch-out.' });
+    }
+
+    let lat = hasValidCoords ? parseFloat(latitude) : 0;
+    let lng = hasValidCoords ? parseFloat(longitude) : 0;
+    let distanceMeters = 0;
+    let approvedFieldVisit = null;
+
+    if (!isWorkFromHome && currentUser.role !== 'Admin') {
+      const todayDateStr = new Date().toISOString().slice(0, 10);
+      const istDateStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+      // 1. Fetch geoConfig for Office location
+      const [geoRows] = await pool.query(
+        `SELECT id, name, 
+                CAST(latitude AS CHAR) as latitude, 
+                CAST(longitude AS CHAR) as longitude, 
+                radius_meters, is_active 
+         FROM geo_config 
+         WHERE id = 1 
+         LIMIT 1`
+      );
+      const officeGeo = geoRows[0] || {
+        name: 'Shm Technologies HQ',
+        latitude: '17.81514200',
+        longitude: '83.35707400',
+        radius_meters: 200
+      };
+
+      const officeAllowedRadius = officeGeo.radius_meters || 500;
+      const officeLat = parseFloat(officeGeo.latitude);
+      const officeLng = parseFloat(officeGeo.longitude);
+      const officeDistance = calculateDistanceInMeters(lat, lng, officeLat, officeLng);
+
+      let isInsideGeo = false;
+      let targetGeoName = officeGeo.name;
+      distanceMeters = officeDistance;
+
+      // Check A: Is employee inside the normal office geofence? (Field -> Office or Office -> Office)
+      if (officeDistance <= officeAllowedRadius) {
+        isInsideGeo = true;
+        targetGeoName = officeGeo.name;
+        distanceMeters = officeDistance;
+      } else {
+        // Check B: If outside office, check if there is an approved Field Visit matching current coordinates
+        try {
+          const [fieldRows] = await pool.query(
+            `SELECT id, client_name, client_details, reason, 
+                    CAST(latitude AS CHAR) as latitude, 
+                    CAST(longitude AS CHAR) as longitude,
+                    location_accuracy
+             FROM field_visit_requests 
+             WHERE user_id = ? 
+               AND (
+                 date = CURDATE() 
+                 OR DATE(date) = CURDATE() 
+                 OR date = ? 
+                 OR DATE(date) = ? 
+                 OR DATE_FORMAT(date, '%Y-%m-%d') = ? 
+                 OR date = ?
+                 OR DATE(date) = ?
+                 OR DATE_FORMAT(date, '%Y-%m-%d') = ?
+                 OR DATE_FORMAT(date, '%Y-%m-%d') = CURDATE()
+               )
+               AND status = 'Approved' 
+             ORDER BY updated_at DESC`,
+            [userId, todayDateStr, todayDateStr, todayDateStr, istDateStr, istDateStr, istDateStr]
+          );
+
+          for (const f of fieldRows) {
+            const fLat = parseFloat(f.latitude);
+            const fLng = parseFloat(f.longitude);
+            if (!isNaN(fLat) && !isNaN(fLng)) {
+              const fieldDist = calculateDistanceInMeters(lat, lng, fLat, fLng);
+              const fieldAllowedRadius = Math.max(officeGeo.radius_meters || 500, parseFloat(f.location_accuracy) || 0, 500);
+              if (fieldDist <= fieldAllowedRadius) {
+                isInsideGeo = true;
+                approvedFieldVisit = f;
+                targetGeoName = `Approved Field Visit: ${f.client_name}`;
+                distanceMeters = fieldDist;
+                break;
+              }
+            }
+          }
+        } catch (fErr) {
+          console.warn('Field visit query check notice on check-out:', fErr.message);
+        }
+      }
+
+      if (!isInsideGeo) {
+        const geoReason = `Out-of-Perimeter Geolocation on Check-Out: Attempted from ${distanceMeters}m away from authorized perimeter (${targetGeoName}). Coordinates: [${lat.toFixed(5)}, ${lng.toFixed(5)}]`;
+
+        // Lock account. DO NOT GENERATE CODE (code generated only after live face verification)
+        await pool.query(
+          `UPDATE users 
+           SET status = 'Locked', 
+               override_code = NULL, 
+               override_code_expires_at = NULL,
+               active_session_token = NULL 
+           WHERE id = ?`,
+          [userId]
+        );
+
+        await pool.query(
+          `INSERT INTO security_alerts 
+           (user_id, event_type, reason, attempted_ip, attempted_device, attempted_lat, attempted_lng) 
+           VALUES (?, 'GEO_MISMATCH', ?, ?, ?, ?, ?)`,
+          [userId, geoReason, clientIp, clientDevice, lat, lng]
+        );
+
+        // Notification #1: Telegram Alert (Informational Only - NO CODE)
+        try {
+          await sendTelegramSecurityAlert({
+            employeeName: currentUser.full_name || 'Staff Member',
+            employeeEmail: currentUser.email || 'N/A',
+            employeeId: currentUser.employee_id || 'Staff',
+            employeeRole: currentUser.role || 'Staff',
+            eventType: 'GEOMISMATCH',
+            reason: geoReason,
+            overrideCode: null,
+            clientIp,
+            clientDevice,
+            coords: `[${lat.toFixed(5)}, ${lng.toFixed(5)}]`
+          });
+        } catch (tgErr) {
+          console.warn('Telegram alert dispatch warning:', tgErr.message);
+        }
+
+        // Notification #1: Email Alert (Informational Only - NO CODE)
+        try {
+          const adminEmails = await getAdminHrNotificationRecipients({
+            roles: ['Admin', 'HR'],
+            excludeUserId: userId,
+            excludeEmail: currentUser.email
+          });
+
+          if (adminEmails.length > 0) {
+            const now = new Date();
+            const requestDate = now.toLocaleDateString('en-US', {
+              timeZone: 'Asia/Kolkata',
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric'
+            });
+            const requestTime = now.toLocaleTimeString('en-US', {
+              timeZone: 'Asia/Kolkata',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: true
+            });
+
+            await sendGeofenceMismatchAlertEmail({
+              recipientEmails: adminEmails,
+              employeeName: currentUser.full_name || 'Staff Member',
+              employeeId: currentUser.employee_id || 'Staff',
+              employeeRole: currentUser.role,
+              action: 'Punch-Out',
+              officeLocation: officeGeo.name || 'Shm Technologies HQ',
+              allowedRadius: `${officeGeo.radius_meters}m`,
+              distanceMeters,
+              clientIp,
+              clientDevice,
+              requestDate,
+              requestTime
+            });
+          }
+        } catch (mailErr) {
+          console.warn('Geofence mismatch alert email warning:', mailErr.message);
+        }
+
+        // Real-Time WebSocket Security Notifications
+        try {
+          emitToUser(userId, 'lockout:created', {
+            userId,
+            eventType: 'GEO_MISMATCH',
+            isGeoMismatch: true,
+            reason: geoReason,
+            punchAction: 'check-out',
+            distanceMeters,
+            allowedRadius: officeGeo.radius_meters
+          });
+          emitToRoles(['Admin', 'HR'], 'security:alert', {
+            userId,
+            eventType: 'GEO_MISMATCH',
+            employeeName: currentUser.full_name,
+            reason: geoReason,
+            distanceMeters,
+            allowedRadius: officeGeo.radius_meters
+          });
+        } catch (wsErr) {
+          console.warn('[WEBSOCKET] Check-out geofence mismatch emission warning:', wsErr.message);
+        }
+
+        return res.status(423).json({
+          error: 'Geo-Fence Security Violation: Dashboard Locked on Check-Out',
+          is_locked: true,
+          userId: userId,
+          reason: geoReason,
+          eventType: 'GEO_MISMATCH',
+          punchAction: 'check-out',
+          distanceMeters,
+          allowedRadius: officeGeo.radius_meters
+        });
+      }
+    }
+
+    // 3. Biometric verification on checkout for Staff, Intern, Accountant & HR
+    if (currentUser.role !== 'Admin' && currentUser.is_face_enrolled) {
+      // Fetch authoritative template from face_templates table (support both -wasm and default schema model names)
+      const [templateRows] = await pool.query(
+        `SELECT embedding, model_name, embedding_dimension 
+         FROM face_templates 
+         WHERE user_id = ? 
+           AND (model_name = ? OR model_name = 'FaceRecognitionNet-128d' OR model_name LIKE 'FaceRecognitionNet-128d%') 
+           AND (embedding_dimension = ? OR embedding_dimension IS NULL) 
+         ORDER BY updated_at DESC 
+         LIMIT 1`,
+        [userId, MODEL_NAME, EMBEDDING_DIMENSION]
+      );
+
+      let storedEmbedding = null;
+      if (templateRows.length > 0 && templateRows[0].embedding) {
+        const raw = templateRows[0].embedding;
+        if (Array.isArray(raw) && raw.length === EMBEDDING_DIMENSION) {
+          storedEmbedding = raw;
+        } else if (typeof raw === 'string') {
+          try {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
+              storedEmbedding = parsed;
+            }
+          } catch (e) {}
+        } else if (Buffer.isBuffer(raw)) {
+          try {
+            const parsed = JSON.parse(raw.toString('utf8'));
+            if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
+              storedEmbedding = parsed;
+            }
+          } catch (e) {}
+        }
+      }
+
+      // Fallback: If face_templates row is temporarily missing or unparsed, check currentUser.face_biometric_data
+      if (!storedEmbedding && currentUser.face_biometric_data) {
+        try {
+          const bioData = typeof currentUser.face_biometric_data === 'string' 
+            ? JSON.parse(currentUser.face_biometric_data) 
+            : currentUser.face_biometric_data;
+          const emb = bioData?.embedding || (Array.isArray(bioData) && bioData.length === EMBEDDING_DIMENSION ? bioData : null);
+          if (Array.isArray(emb) && emb.length === EMBEDDING_DIMENSION) {
+            storedEmbedding = emb;
+          }
+        } catch (e) {}
+      }
+
+      if (!storedEmbedding) {
+        return res.status(400).json({
+          error: 'Enrolled biometric template is missing or requires re-enrollment. Please re-enroll your Face ID in Profile / Settings.',
+          requiresEnrollment: true
+        });
+      }
+
+      const punchFrames = Array.isArray(images) && images.length > 0 ? images : (image ? [image] : []);
+
+      if (punchFrames.length === 0) {
+        return res.status(400).json({
+          error: 'Live face camera frame is required for biometric checkout verification.'
+        });
+      }
+
+      // Strict server-authoritative multi-frame verification on checkout
+      let verifyRes;
+      if (punchFrames.length >= 3) {
+        verifyRes = await verifyMultiFrame(storedEmbedding, punchFrames, DEFAULT_EUCLIDEAN_THRESHOLD, { claimedUserId: userId });
+      } else {
+        verifyRes = await verify1to1(storedEmbedding, punchFrames[0], DEFAULT_EUCLIDEAN_THRESHOLD, { claimedUserId: userId });
+      }
+
+      if (!verifyRes.success || !verifyRes.verified) {
+        return res.status(403).json({
+          error: `Biometric Identity Mismatch: ${verifyRes.error || verifyRes.reason || 'Facial verification failed'}. Checkout rejected.`,
+          distance: verifyRes.distance,
+          similarityScore: verifyRes.similarityScore,
+          threshold: verifyRes.threshold,
+          faceMismatch: true
+        });
+      }
+    }
+
+    const [rows] = await pool.query(
+      'SELECT id, check_in_time, check_out_time FROM attendance WHERE user_id = ? AND date = ? ORDER BY check_in_time DESC LIMIT 1',
+      [userId, todayStr]
+    );
+
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'No active check-in record found for today.' });
+    }
+
+    const record = rows[0];
+    if (record.check_out_time) {
+      return res.status(400).json({ error: 'You have already checked out today.' });
+    }
+
+    const checkInDate = new Date(record.check_in_time);
+    const now = new Date();
+    const diffHours = ((now - checkInDate) / (1000 * 60 * 60)).toFixed(2);
+
+    // 4. Shift Duration / Shift-Hours Rule for Employee / Intern / HR / Accountant
+    let approvedEarlyReqId = null;
+    if (currentUser.role !== 'Admin') {
+      const activeShift = await getActiveShiftForUser(userId, todayStr);
+      const requiredHours = activeShift ? (activeShift.duration_hours || 8) : 8;
+      const eligibleCheckoutTime = new Date(checkInDate.getTime() + requiredHours * 60 * 60 * 1000);
+      const isBeforeEligible = now < eligibleCheckoutTime;
+
+      if (isBeforeEligible) {
+        const [earlyReqRows] = await pool.query(
+          `SELECT id, requested_time, status FROM attendance_requests 
+           WHERE user_id = ? AND date = ? AND type = 'Early Check-Out' AND status = 'Approved' 
+           LIMIT 1`,
+          [userId, todayStr]
+        );
+
+        if (earlyReqRows.length === 0) {
+          const shiftNotice = activeShift ? ` (Shift: ${activeShift.name} [${requiredHours}h])` : '';
+          return res.status(403).json({
+            error: `Normal checkout is available ${requiredHours} hours after check-in (${eligibleCheckoutTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})${shiftNotice}. Please submit an Early Check-Out Request to Admin.`,
+            requiresEarlyRequest: true,
+            eligibleCheckoutTime,
+            shiftName: activeShift?.name
+          });
+        }
+
+        approvedEarlyReqId = earlyReqRows[0].id;
+      }
+    }
+
+    await pool.query(
+      'UPDATE attendance SET check_out_time = NOW(), working_hours = ? WHERE id = ?',
+      [diffHours, record.id]
+    );
+
+    if (approvedEarlyReqId) {
+      await pool.query("UPDATE attendance_requests SET status = 'Completed' WHERE id = ?", [approvedEarlyReqId]);
+    }
+
+    // Emit real-time punch-out event
+    try {
+      emitToRoles(['Admin', 'HR'], 'attendance:punch-out', {
+        userId,
+        employee_id: currentUser.employee_id,
+        full_name: currentUser.full_name,
+        role: currentUser.role,
+        check_out_time: now,
+        working_hours: diffHours,
+        status: record.status || 'Present',
+        date: todayStr
+      });
+      emitToUser(userId, 'attendance:punch-out', {
+        check_out_time: now,
+        working_hours: diffHours,
+        date: todayStr
+      });
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] Check-out emission notice:', wsErr.message);
+    }
+
+    res.json({
+      message: `Checked out successfully! Total working hours: ${diffHours} hrs.`,
+      checkOutTime: now,
+      workingHours: diffHours
+    });
+
+  } catch (err) {
+    console.error('Check-out error:', err);
+    res.status(500).json({ error: 'Check-out failed. Please try again later.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 3. GET /api/attendance/today
+// ----------------------------------------------------------------
+router.get('/today', authenticateToken, async (req, res) => {
+  const userId = req.user.id;
+  const todayStr = getBusinessTodayStr();
+
+  try {
+    const [rows] = await pool.query(
+      'SELECT * FROM attendance WHERE user_id = ? AND date = ? ORDER BY check_in_time DESC LIMIT 1',
+      [userId, todayStr]
+    );
+
+    // Fetch today's approved/pending attendance requests
+    const [reqRows] = await pool.query(
+      `SELECT * FROM attendance_requests 
+       WHERE user_id = ? AND date = ? 
+       ORDER BY created_at DESC`,
+      [userId, todayStr]
+    );
+
+    const record = rows[0] || null;
+    let eligibleCheckoutTime = null;
+    if (record && record.check_in_time) {
+      const activeShift = await getActiveShiftForUser(userId, todayStr);
+      const reqHours = activeShift ? (activeShift.duration_hours || 8) : 8;
+      const checkInDate = new Date(record.check_in_time);
+      eligibleCheckoutTime = new Date(checkInDate.getTime() + reqHours * 60 * 60 * 1000);
+    }
+
+    const lateRequest = reqRows.find(r => r.type === 'Late Punch-In');
+    const earlyRequest = reqRows.find(r => r.type === 'Early Check-Out');
+
+    res.json({
+      attendance: record,
+      serverTime: new Date(),
+      eligibleCheckoutTime,
+      lateRequest: lateRequest || null,
+      earlyRequest: earlyRequest || null
+    });
+  } catch (err) {
+    console.error('Error fetching today attendance:', err);
+    res.status(500).json({ error: 'Error fetching today attendance.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 4. GET /api/attendance/calendar
+// Month summary counts for calendar format (All Staff & Interns)
+// ----------------------------------------------------------------
+router.get('/calendar', authenticateToken, async (req, res) => {
+  const { month } = req.query; // YYYY-MM
+  const monthTarget = month || new Date().toISOString().slice(0, 7);
+
+  try {
+    const [rows] = await pool.query(
+      `SELECT a.date, COUNT(DISTINCT a.user_id) as present_count
+       FROM attendance a
+       JOIN users u ON a.user_id = u.id
+       WHERE DATE_FORMAT(a.date, '%Y-%m') = ? 
+         AND (u.status != 'Terminated' OR u.status IS NULL)
+         AND u.role IN ('Staff', 'Intern', 'Accountant', 'HR')
+       GROUP BY a.date`,
+      [monthTarget]
+    );
+
+    // Total active workforce count (All Staff, Interns, Accountant & HR - Admin excluded)
+    const [userCount] = await pool.query(
+      "SELECT COUNT(*) as total_active FROM users WHERE (status != 'Terminated' OR status IS NULL) AND role IN ('Staff', 'Intern', 'Accountant', 'HR')"
+    );
+
+    const calendarMap = {};
+    rows.forEach(r => {
+      const dateStr = typeof r.date === 'string' ? r.date : new Date(r.date).toISOString().split('T')[0];
+      calendarMap[dateStr] = r.present_count;
+    });
+
+    res.json({
+      month: monthTarget,
+      totalEmployees: userCount[0]?.total_active || 0,
+      presenceByDate: calendarMap
+    });
+  } catch (err) {
+    console.error('Error fetching calendar summary:', err);
+    res.status(500).json({ error: 'Error fetching calendar summary.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// ----------------------------------------------------------------
+// 5. GET /api/attendance/daily-details
+// Returns: Present employees with punch timestamps, device IDs, AND connected tasks/reports worked on; + Absent employees list (All Staff & Interns)
+// ----------------------------------------------------------------
+router.get('/daily-details', authenticateToken, async (req, res) => {
+  const { date } = req.query; // YYYY-MM-DD
+  const targetDate = date || getBusinessTodayStr();
+  const isAdminUser = req.user && req.user.role === 'Admin';
+
+  try {
+    // 1. Fetch all active workforce (All Staff, Interns, Accountant & HR - Admin excluded)
+    const [allActiveUsers] = await pool.query(
+      `SELECT id, full_name, email, role, designation, employee_id, avatar_url, status 
+       FROM users 
+       WHERE (status != 'Terminated' OR status IS NULL) 
+         AND role IN ('Staff', 'Intern', 'Accountant', 'HR') 
+       ORDER BY full_name ASC`
+    );
+
+    // 2. Fetch attendance logs for targetDate (All Staff, Interns, Accountant & HR) + Daily Punch Photo ID if Admin or HR
+    const [attendanceRows] = await pool.query(
+      `SELECT a.*, u.full_name, u.email, u.role, u.designation, u.employee_id, u.avatar_url,
+              dp.id as daily_punch_photo_id, dp.punch_in_timestamp as daily_photo_timestamp
+       FROM attendance a
+       JOIN users u ON a.user_id = u.id
+       LEFT JOIN daily_punch_in_photos dp ON dp.user_id = u.id AND dp.date = a.date
+       WHERE a.date = ? 
+         AND (u.status != 'Terminated' OR u.status IS NULL)
+         AND u.role IN ('Staff', 'Intern', 'Accountant', 'HR')
+       ORDER BY a.check_in_time ASC`,
+      [targetDate]
+    );
+
+    // 3. Fetch task reports / work submitted on that date
+    const [taskReports] = await pool.query(
+      `SELECT r.id, r.user_id, r.task_id, r.report_text, r.admin_remarks, r.created_at,
+              t.title as task_title, t.priority as task_priority, t.status as task_status
+       FROM task_reports r
+       LEFT JOIN tasks t ON r.task_id = t.id
+       WHERE DATE(r.created_at) = ?`,
+      [targetDate]
+    );
+
+    // Group tasks/reports by user_id
+    const userTasksMap = {};
+    taskReports.forEach(tr => {
+      if (!userTasksMap[tr.user_id]) userTasksMap[tr.user_id] = [];
+      userTasksMap[tr.user_id].push(tr);
+    });
+
+    const presentUserIds = new Set(attendanceRows.map(a => a.user_id));
+    const isPrivilegedUser = req.user && (req.user.role === 'Admin' || req.user.role === 'HR');
+
+    // Compile present list with shift classification, connected task work & authorized punch-in image URL for Admins and HR
+    const presentEmployees = await Promise.all(attendanceRows.map(async (att) => {
+      const activeShift = await getActiveShiftForUser(att.user_id, targetDate);
+      const classification = classifyAttendanceRecord(att.check_in_time, activeShift, targetDate);
+      const isLate = classification.isLate || att.status === 'Late';
+      const effectiveStatus = (att.status === 'Late' || isLate) ? (classification.status === 'OutOfTime' ? 'OutOfTime' : 'Late') : (att.status || 'Present');
+
+      return {
+        ...att,
+        status: isLate ? 'Late' : 'Present',
+        status_detail: classification.status,
+        isLate,
+        isOutOfTime: classification.isOutOfTime,
+        punch_in_time: att.check_in_time || att.daily_photo_timestamp || null,
+        daily_punch_in_photo_url: (isPrivilegedUser && att.daily_punch_photo_id) 
+          ? `/api/attendance/punch-in-photo/${att.daily_punch_photo_id}` 
+          : null,
+        work_done: userTasksMap[att.user_id] || []
+      };
+    }));
+
+    // Compile absent list (active Staff/Interns who did not punch in)
+    const absentEmployees = allActiveUsers.filter(u => !presentUserIds.has(u.id));
+
+    res.json({
+      date: targetDate,
+      totalActive: allActiveUsers.length,
+      presentCount: presentEmployees.length,
+      absentCount: absentEmployees.length,
+      presentEmployees,
+      absentEmployees
+    });
+
+  } catch (err) {
+    console.error('Daily attendance details error:', err);
+    res.status(500).json({ error: 'Error fetching daily details.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 6. GET /api/attendance/today-punch-ins
+// Admin & HR: Fetch today's punch-in images & details across all active roles
+// ----------------------------------------------------------------
+router.get('/today-punch-ins', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  try {
+    const todayStr = getBusinessTodayStr();
+    const records = await getTodayPunchInRecords(todayStr);
+    res.json({
+      date: todayStr,
+      count: records.length,
+      punchIns: records
+    });
+  } catch (err) {
+    console.error('Error fetching today punch-in records:', err);
+    res.status(500).json({ error: 'Error fetching today punch-in records.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 7. GET /api/attendance/punch-in-photo/:id
+// Admin/HR: Stream live captured punch-in photo securely
+// ----------------------------------------------------------------
+router.get('/punch-in-photo/:id', async (req, res) => {
+  let token = req.cookies?.shm_session || req.headers['authorization']?.split(' ')[1];
+  if (!token) {
+    return res.status(401).json({ error: 'Access token required to view biometric punch photo' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const userId = decoded.userId || decoded.id;
+    const [userRows] = await pool.query('SELECT role, status, active_session_token FROM users WHERE id = ?', [userId]);
+    
+    if (userRows.length === 0 || (userRows[0].role !== 'Admin' && userRows[0].role !== 'HR')) {
+      return res.status(403).json({ error: 'Access restricted to Admin and HR' });
+    }
+    if (userRows[0].status === 'Suspended' || userRows[0].status === 'Terminated') {
+      return res.status(403).json({ error: 'Account is not active' });
+    }
+    if (userRows[0].role !== 'Admin' && decoded.sessionToken && userRows[0].active_session_token && decoded.sessionToken !== userRows[0].active_session_token) {
+      return res.status(401).json({ error: 'Session superseded' });
+    }
+  } catch (e) {
+    return res.status(401).json({ error: 'Invalid or expired authorization token' });
+  }
+
+  try {
+    const photoPath = await getPunchInPhotoPathById(req.params.id);
+    if (!photoPath) {
+      return res.status(404).json({ error: 'Punch-in image not found' });
+    }
+
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    return res.sendFile(photoPath);
+  } catch (err) {
+    console.error('Error serving punch photo:', err);
+    return res.status(500).json({ error: 'Error reading punch photo' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 7b. GET /api/attendance/daily-photo/:userId/:date
+// Protected: Stream live captured punch-in photo by userId & date
+// Accessible by Admin, HR, or the employee themselves
+// ----------------------------------------------------------------
+router.get('/daily-photo/:userId/:date', async (req, res) => {
+  let token = req.cookies?.shm_session || req.headers['authorization']?.split(' ')[1];
+  if (!token) {
+    return res.status(401).json({ error: 'Access token required to view biometric punch photo' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const requesterId = decoded.userId || decoded.id;
+    const [userRows] = await pool.query('SELECT role, status, active_session_token FROM users WHERE id = ?', [requesterId]);
+    
+    if (userRows.length === 0) {
+      return res.status(403).json({ error: 'User not found' });
+    }
+    if (userRows[0].status === 'Suspended' || userRows[0].status === 'Terminated') {
+      return res.status(403).json({ error: 'Account is not active' });
+    }
+    if (userRows[0].role !== 'Admin' && decoded.sessionToken && userRows[0].active_session_token && decoded.sessionToken !== userRows[0].active_session_token) {
+      return res.status(401).json({ error: 'Session superseded' });
+    }
+
+    const isPrivileged = userRows[0].role === 'Admin' || userRows[0].role === 'HR';
+    const isOwner = String(requesterId) === String(req.params.userId);
+    if (!isPrivileged && !isOwner) {
+      return res.status(403).json({ error: 'Access denied: You cannot view another employee\'s punch photo' });
+    }
+  } catch (e) {
+    return res.status(401).json({ error: 'Invalid or expired authorization token' });
+  }
+
+  try {
+    const [rows] = await pool.query(
+      'SELECT id, image_path FROM daily_punch_in_photos WHERE user_id = ? AND date = ? LIMIT 1',
+      [req.params.userId, req.params.date]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Daily punch-in image not found' });
+    }
+
+    const photoPath = await getPunchInPhotoPathById(rows[0].id);
+    if (!photoPath) {
+      return res.status(404).json({ error: 'Punch-in image file not found on disk' });
+    }
+
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    return res.sendFile(photoPath);
+  } catch (err) {
+    console.error('Error serving daily punch photo:', err);
+    return res.status(500).json({ error: 'Error reading daily punch photo' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 8. GET /api/attendance/realtime-stream
+// Admin-only: Server-Sent Events (SSE) stream for live punch-in events
+// ----------------------------------------------------------------
+router.get('/realtime-stream', async (req, res) => {
+  let token = req.cookies?.shm_session || req.headers['authorization']?.split(' ')[1] || req.query.token;
+  if (!token) {
+    return res.status(401).json({ error: 'Access token required for realtime stream' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const userId = decoded.userId || decoded.id;
+    const [userRows] = await pool.query('SELECT role, status, active_session_token FROM users WHERE id = ?', [userId]);
+    
+    if (userRows.length === 0 || (userRows[0].role !== 'Admin' && userRows[0].role !== 'HR')) {
+      return res.status(403).json({ error: 'Real-time attendance stream restricted to Admin and HR' });
+    }
+
+    if (userRows[0].role !== 'Admin') {
+      if (userRows[0].status === 'Locked' || userRows[0].status === 'Suspended') {
+        return res.status(423).json({ error: 'Account locked' });
+      }
+
+      if (userRows[0].active_session_token && userRows[0].active_session_token !== token) {
+        return res.status(401).json({ error: 'Session invalidated by concurrent login', code: 'CONCURRENT_LOGIN' });
+      }
+    }
+  } catch (e) {
+    return res.status(401).json({ error: 'Invalid authorization token' });
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+
+  res.write(`data: ${JSON.stringify({ type: 'CONNECTED', timestamp: new Date().toISOString() })}\n\n`);
+  addAdminSSEClient(res);
+});
+
+// ----------------------------------------------------------------
+// 9. GET /api/attendance/logs (Legacy/Table view support)
+// ----------------------------------------------------------------
+router.get('/logs', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const { date, userId } = req.query;
+
+  try {
+    let query = `
+      SELECT a.id, a.user_id, a.date, a.check_in_time, a.check_out_time, 
+             a.working_hours, a.device_fingerprint, a.ip_address, 
+             a.latitude, a.longitude, a.distance_from_office, a.status, a.notes,
+             u.full_name, u.email, u.role, u.employee_id
+      FROM attendance a
+      JOIN users u ON a.user_id = u.id
+      WHERE u.role IN ('Staff', 'Intern')
+    `;
+    const params = [];
+
+    if (date) {
+      query += ` AND a.date = ?`;
+      params.push(date);
+    }
+    if (userId) {
+      query += ` AND a.user_id = ?`;
+      params.push(userId);
+    }
+
+    query += ` ORDER BY a.check_in_time DESC LIMIT 200`;
+
+    const [rows] = await pool.query(query, params);
+    res.json({ logs: rows });
+  } catch (err) {
+    console.error('Error fetching logs:', err);
+    res.status(500).json({ error: 'Error fetching logs.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 10. GET /api/attendance/holidays
+// Fetch year-aware Indian public holidays
+// ----------------------------------------------------------------
+import { getIndianHolidaysForYear } from '../holidays.js';
+
+router.get('/holidays', authenticateToken, async (req, res) => {
+  const { year } = req.query;
+  try {
+    const targetYear = parseInt(year) || new Date().getFullYear();
+    const holidays = getIndianHolidaysForYear(targetYear);
+    res.json({ year: targetYear, holidays });
+  } catch (err) {
+    console.error('Error fetching holidays:', err);
+    res.status(500).json({ error: 'Error fetching holidays.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 11. GET /api/attendance/workforce-members
+// Admin/HR only: Fetch all active Staff & Interns for employee selector
+// (Admin and HR themselves are NEVER included)
+// ----------------------------------------------------------------
+router.get('/workforce-members', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, full_name, employee_id, role, designation, avatar_url, email, joining_date, work_mode, status
+       FROM users
+       WHERE (status != 'Terminated' OR status IS NULL)
+         AND role IN ('Staff', 'Intern')
+       ORDER BY full_name ASC`
+    );
+    res.json({ members: rows });
+  } catch (err) {
+    console.error('Error fetching workforce members:', err);
+    res.status(500).json({ error: 'Error fetching workforce members.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 12. GET /api/attendance/user-monthly-calendar
+// Admin/HR only: Fetch monthly calendar attendance for a selected Staff/Intern
+// ----------------------------------------------------------------
+router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const { userId, month } = req.query;
+  const isPrivilegedUser = req.user && (req.user.role === 'Admin' || req.user.role === 'HR');
+
+  if (!userId) {
+    return res.status(400).json({ error: 'userId is required.' });
+  }
+
+  const monthTarget = month || getBusinessTodayStr().slice(0, 7); // YYYY-MM
+  const [yearStr, monthStr] = monthTarget.split('-');
+  const yearNum = parseInt(yearStr, 10);
+  const monthNum = parseInt(monthStr, 10);
+
+  if (isNaN(yearNum) || isNaN(monthNum) || monthNum < 1 || monthNum > 12) {
+    return res.status(400).json({ error: 'Invalid month format. Expected YYYY-MM.' });
+  }
+
+  try {
+    // 1. Fetch user information (Staff, Intern, Accountant, or HR - by id, or fallback employee_id)
+    const [userRows] = await pool.query(
+      `SELECT id, full_name, employee_id, role, designation, avatar_url, email, 
+              DATE_FORMAT(joining_date, '%Y-%m-%d') as joining_date_str,
+              DATE_FORMAT(created_at, '%Y-%m-%d') as created_at_str,
+              status, work_mode
+       FROM users
+       WHERE (id = ? OR employee_id = ?) AND role IN ('Staff', 'Intern', 'Accountant', 'HR')
+       LIMIT 1`,
+      [userId, userId]
+    );
+
+    if (userRows.length === 0) {
+      return res.status(404).json({ error: 'Selected employee not found or is not a Staff/Intern.' });
+    }
+
+    const targetUser = userRows[0];
+    const resolvedUserId = targetUser.id;
+
+    // 2. Fetch attendance logs for this user for the specified month (using SQL DATE_FORMAT for exact YYYY-MM-DD)
+    const [attendanceRows] = await pool.query(
+      `SELECT a.id, a.user_id, 
+              DATE_FORMAT(a.date, '%Y-%m-%d') as date_str,
+              a.check_in_time, a.check_out_time, a.working_hours,
+              a.device_fingerprint, a.ip_address, a.latitude, a.longitude, a.distance_from_office,
+              a.status, a.notes,
+              dp.id as daily_punch_photo_id, dp.punch_in_timestamp as daily_photo_timestamp
+       FROM attendance a
+       LEFT JOIN daily_punch_in_photos dp ON dp.user_id = a.user_id AND dp.date = a.date
+       WHERE a.user_id = ? AND DATE_FORMAT(a.date, '%Y-%m') = ?
+       ORDER BY a.date ASC, a.check_in_time ASC`,
+      [resolvedUserId, monthTarget]
+    );
+
+    // Map attendance records by date YYYY-MM-DD (exact string without timezone shift)
+    const attendanceMap = {};
+    attendanceRows.forEach(att => {
+      if (att.date_str) {
+        attendanceMap[att.date_str] = att;
+      }
+    });
+
+    // 3. Fetch approved leaves for this user in this month
+    const [leaveRows] = await pool.query(
+      `SELECT id, reason, 
+              DATE_FORMAT(requested_from_date, '%Y-%m-%d') as from_date_str, 
+              DATE_FORMAT(requested_to_date, '%Y-%m-%d') as to_date_str, 
+              reporting_time, status, hr_remark
+       FROM leave_requests
+       WHERE user_id = ? AND status = 'Approved'
+         AND (
+           DATE_FORMAT(requested_from_date, '%Y-%m') = ? OR
+           DATE_FORMAT(requested_to_date, '%Y-%m') = ? OR
+           (requested_from_date <= ? AND requested_to_date >= ?)
+         )`,
+      [resolvedUserId, monthTarget, monthTarget, `${monthTarget}-31`, `${monthTarget}-01`]
+    );
+
+    // 4. Fetch task reports / work done for this user in this month
+    const [taskReports] = await pool.query(
+      `SELECT r.id, r.user_id, r.task_id, r.report_text, r.admin_remarks, 
+              DATE_FORMAT(r.created_at, '%Y-%m-%d') as report_date_str,
+              r.created_at,
+              t.title as task_title, t.priority as task_priority, t.status as task_status
+       FROM task_reports r
+       LEFT JOIN tasks t ON r.task_id = t.id
+       WHERE r.user_id = ? AND DATE_FORMAT(r.created_at, '%Y-%m') = ?`,
+      [resolvedUserId, monthTarget]
+    );
+
+    const tasksByDate = {};
+    taskReports.forEach(tr => {
+      const dStr = tr.report_date_str;
+      if (dStr) {
+        if (!tasksByDate[dStr]) tasksByDate[dStr] = [];
+        tasksByDate[dStr].push(tr);
+      }
+    });
+
+    // 5. Fetch Indian public holidays
+    const holidaysList = getIndianHolidaysForYear(yearNum);
+    const holidaysMap = {};
+    holidaysList.forEach(h => {
+      holidaysMap[h.date] = h;
+    });
+
+    // 6. Build calendar day-by-day structure
+    const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
+    const todayStr = getBusinessTodayStr(); // YYYY-MM-DD in IST
+    
+    // Effective joining date string
+    const joiningDateStr = targetUser.joining_date_str || targetUser.created_at_str || null;
+
+    const daysMap = {};
+    let totalPresent = 0;
+    let totalAbsent = 0;
+    let totalLeaves = 0;
+    let totalHolidays = 0;
+    let totalWorkingDays = 0;
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${yearNum}-${String(monthNum).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const dayOfWeek = new Date(yearNum, monthNum - 1, d).getDay(); // 0=Sun, 6=Sat
+      const isWeekend = dayOfWeek === 0; // Sunday only (Mon-Sat are working days)
+      const holiday = holidaysMap[dateStr] || null;
+
+      // Check if date falls in any approved leave range
+      const leave = leaveRows.find(l => {
+        return l.from_date_str && l.to_date_str && dateStr >= l.from_date_str && dateStr <= l.to_date_str;
+      }) || null;
+
+      const attRecord = attendanceMap[dateStr] || null;
+      const isFuture = dateStr > todayStr;
+      const isBeforeJoining = joiningDateStr ? dateStr < joiningDateStr : false;
+
+      if (!isWeekend && !holiday) {
+        totalWorkingDays++;
+      }
+      if (holiday) {
+        totalHolidays++;
+      }
+
+      let dayStatus = 'Absent';
+      let isPresent = false;
+      let isAbsent = false;
+      let isLate = false;
+      let isOutOfTime = false;
+
+      if (attRecord) {
+        isPresent = true;
+        totalPresent++;
+        const activeShift = await getActiveShiftForUser(resolvedUserId, dateStr);
+        const classification = classifyAttendanceRecord(attRecord.check_in_time, activeShift, dateStr);
+        isLate = classification.isLate || attRecord.status === 'Late';
+        isOutOfTime = classification.isOutOfTime;
+        dayStatus = isLate ? 'Late' : (classification.status === 'Present' ? 'Present' : (attRecord.status || 'Present'));
+      } else if (holiday) {
+        dayStatus = 'Holiday';
+      } else if (leave) {
+        dayStatus = 'Leave';
+        totalLeaves++;
+      } else if (isWeekend) {
+        dayStatus = 'Weekend';
+      } else if (isFuture) {
+        dayStatus = 'Upcoming';
+      } else if (isBeforeJoining) {
+        dayStatus = 'Unenrolled';
+      } else {
+        // Scheduled working day, on or before today, with no punch and no approved leave
+        dayStatus = 'Absent';
+        isAbsent = true;
+        totalAbsent++;
+      }
+
+      daysMap[dateStr] = {
+        dateStr,
+        dayNumber: d,
+        dayOfWeek,
+        isWeekend,
+        status: dayStatus,
+        isPresent,
+        isAbsent,
+        isLate,
+        isOutOfTime,
+        holiday: holiday ? { name: holiday.name, type: holiday.type } : null,
+        leave: leave ? { reason: leave.reason, reporting_time: leave.reporting_time } : null,
+        check_in_time: attRecord?.check_in_time || null,
+        punch_in_time: attRecord?.check_in_time || null,
+        check_out_time: attRecord?.check_out_time || null,
+        working_hours: attRecord?.working_hours || null,
+        status_detail: isOutOfTime ? 'OutOfTime' : (isLate ? 'Late' : (attRecord?.status || dayStatus)),
+        notes: attRecord?.notes || null,
+        device_fingerprint: attRecord?.device_fingerprint || null,
+        ip_address: attRecord?.ip_address || null,
+        distance_from_office: attRecord?.distance_from_office || null,
+        daily_punch_photo_id: attRecord?.daily_punch_photo_id || null,
+        daily_punch_in_photo_url: (isPrivilegedUser && attRecord?.daily_punch_photo_id) 
+          ? `/api/attendance/punch-in-photo/${attRecord.daily_punch_photo_id}` 
+          : null,
+        work_done: tasksByDate[dateStr] || []
+      };
+    }
+
+    res.json({
+      user: {
+        id: targetUser.id,
+        full_name: targetUser.full_name,
+        employee_id: targetUser.employee_id,
+        role: targetUser.role,
+        designation: targetUser.designation,
+        avatar_url: targetUser.avatar_url,
+        email: targetUser.email,
+        joining_date: targetUser.joining_date_str,
+        work_mode: targetUser.work_mode,
+        status: targetUser.status
+      },
+      month: monthTarget,
+      totalPresent,
+      totalAbsent,
+      totalLeaves,
+      totalHolidays,
+      totalWorkingDays,
+      days: daysMap
+    });
+
+  } catch (err) {
+    console.error('Error fetching user monthly calendar:', err);
+    res.status(500).json({ error: 'Error fetching user monthly calendar.' });
+  }
+});
+
+export default router;
+
+

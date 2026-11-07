@@ -1,0 +1,299 @@
+import { WebSocketServer, WebSocket } from 'ws';
+import jwt from 'jsonwebtoken';
+import { JWT_SECRET } from '../config.js';
+import pool from '../db.js';
+
+let wss = null;
+const connectedClients = new Map(); // ws -> { userId, role, email, full_name, employee_id, token, isAlive }
+
+function parseCookies(cookieHeader) {
+  const cookies = {};
+  if (!cookieHeader) return cookies;
+  const pairs = cookieHeader.split(';');
+  for (const pair of pairs) {
+    const idx = pair.indexOf('=');
+    if (idx !== -1) {
+      const key = pair.substring(0, idx).trim();
+      const val = pair.substring(idx + 1).trim();
+      try {
+        cookies[key] = decodeURIComponent(val);
+      } catch {
+        cookies[key] = val;
+      }
+    }
+  }
+  return cookies;
+}
+
+/**
+ * Initialize WebSocket Server attached to the existing HTTP server instance
+ */
+export function initWebSocketServer(httpServer) {
+  wss = new WebSocketServer({ 
+    server: httpServer,
+    path: '/ws'
+  });
+
+  console.log('✅ [WEBSOCKET] Real-Time WebSocket Server initialized on path /ws');
+
+  wss.on('connection', async (ws, req) => {
+    try {
+      const cookies = parseCookies(req.headers.cookie);
+      // Strictly authenticate via HttpOnly session cookie or explicit Sec-WebSocket-Protocol header
+      const token = cookies['shm_session'] || req.headers['sec-websocket-protocol'];
+
+      if (!token) {
+        ws.close(4001, 'Authentication token required.');
+        return;
+      }
+
+      let decoded;
+      try {
+        decoded = jwt.verify(token, JWT_SECRET);
+      } catch (jwtErr) {
+        ws.close(4002, 'Invalid or expired session token.');
+        return;
+      }
+
+      const userId = decoded.userId;
+      if (!userId) {
+        ws.close(4003, 'Invalid token payload.');
+        return;
+      }
+
+      // Verify active user in database
+      const [uRows] = await pool.query(
+        'SELECT id, email, full_name, role, designation, employee_id, status, active_session_token FROM users WHERE id = ?',
+        [userId]
+      );
+
+      if (uRows.length === 0 || uRows[0].status === 'Terminated') {
+        ws.close(4004, 'User account is inactive or not found.');
+        return;
+      }
+
+      const user = uRows[0];
+
+      // Global single active session check (Applies to ALL roles)
+      if (!user.active_session_token || user.active_session_token !== token) {
+        ws.close(4005, 'Session expired or invalidated.');
+        return;
+      }
+
+      ws.isAlive = true;
+      ws.userId = user.id;
+      ws.userRole = user.role;
+      ws.userEmail = user.email;
+      ws.userFullName = user.full_name;
+      ws.userEmployeeId = user.employee_id;
+      ws.token = token;
+
+      // Server-side session time limit enforcement (30-minute lifetime tracking)
+      let expiryTimer = null;
+      if (decoded.exp) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const timeUntilExpiryMs = Math.max(0, (decoded.exp - nowSec) * 1000);
+
+        expiryTimer = setTimeout(() => {
+          const payload = JSON.stringify({
+            event: 'SESSION_EXPIRED',
+            data: {
+              type: 'SESSION_EXPIRED',
+              reason: 'TIME_LIMIT_REACHED',
+              message: 'Your session was ended because this account reached its session time limit.'
+            },
+            timestamp: new Date().toISOString()
+          });
+          safeSend(ws, payload);
+          setTimeout(() => {
+            try {
+              ws.close(4002, 'Session time limit reached.');
+            } catch (_) {}
+          }, 200);
+        }, timeUntilExpiryMs);
+      }
+
+      connectedClients.set(ws, {
+        userId: user.id,
+        role: user.role,
+        email: user.email,
+        full_name: user.full_name,
+        employee_id: user.employee_id,
+        token,
+        expiryTimer
+      });
+
+      // Internal WebSocket pong handler
+      ws.on('pong', () => {
+        ws.isAlive = true;
+      });
+
+      ws.on('message', (raw) => {
+        try {
+          const parsed = JSON.parse(raw.toString());
+          if (parsed.type === 'ping') {
+            ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+          }
+        } catch (e) {
+          // ignore non-json messages
+        }
+      });
+
+      ws.on('close', () => {
+        if (expiryTimer) clearTimeout(expiryTimer);
+        connectedClients.delete(ws);
+      });
+
+      ws.on('error', (err) => {
+        console.error(`[WEBSOCKET] Client error for user ${user.id}:`, err.message);
+        if (expiryTimer) clearTimeout(expiryTimer);
+        connectedClients.delete(ws);
+      });
+
+      // Send initial connection acknowledgement
+      ws.send(JSON.stringify({
+        event: 'connection:established',
+        data: {
+          userId: user.id,
+          role: user.role,
+          serverTime: new Date().toISOString()
+        }
+      }));
+
+    } catch (err) {
+      console.error('[WEBSOCKET] Connection error:', err.message);
+      try {
+        ws.close(4000, 'Server connection error.');
+      } catch (_) {}
+    }
+  });
+
+  // Internal connection health check every 30 seconds (no external HTTP endpoints)
+  const pingInterval = setInterval(() => {
+    if (!wss) return;
+    wss.clients.forEach((ws) => {
+      if (ws.isAlive === false) {
+        connectedClients.delete(ws);
+        return ws.terminate();
+      }
+      ws.isAlive = false;
+      try {
+        ws.ping();
+      } catch (err) {
+        connectedClients.delete(ws);
+      }
+    });
+  }, 30000);
+
+  wss.on('close', () => {
+    clearInterval(pingInterval);
+  });
+
+  return wss;
+}
+
+/**
+ * Safely send an event payload to a WebSocket client
+ */
+function safeSend(ws, payloadString) {
+  if (ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(payloadString);
+    } catch (err) {
+      console.error('[WEBSOCKET] Failed to send message:', err.message);
+    }
+  }
+}
+
+/**
+ * Emit an event to a specific user by userId
+ */
+export function emitToUser(userId, event, data = {}) {
+  const payload = JSON.stringify({
+    event,
+    data,
+    timestamp: new Date().toISOString()
+  });
+
+  for (const [ws, meta] of connectedClients.entries()) {
+    if (meta.userId === userId) {
+      safeSend(ws, payload);
+    }
+  }
+}
+
+/**
+ * Emit an event to users matching specific roles (e.g. ['Admin'], ['Admin', 'HR'])
+ */
+export function emitToRoles(roles = [], event, data = {}) {
+  const allowedRoles = Array.isArray(roles) ? roles : [roles];
+  const payload = JSON.stringify({
+    event,
+    data,
+    timestamp: new Date().toISOString()
+  });
+
+  for (const [ws, meta] of connectedClients.entries()) {
+    if (allowedRoles.includes(meta.role)) {
+      safeSend(ws, payload);
+    }
+  }
+}
+
+/**
+ * Broadcast an event to all authenticated connected clients
+ */
+export function emitToAll(event, data = {}) {
+  const payload = JSON.stringify({
+    event,
+    data,
+    timestamp: new Date().toISOString()
+  });
+
+  for (const ws of connectedClients.keys()) {
+    safeSend(ws, payload);
+  }
+}
+
+/**
+ * Invalidate previous active sessions for a user on concurrent login (Pure Session Replacement)
+ * Sends SESSION_REPLACED event to the old session connection specifically, then closes cleanly.
+ */
+export function invalidateOldUserSessions(userId, newSessionToken) {
+  const payload = JSON.stringify({
+    event: 'SESSION_REPLACED',
+    data: {
+      type: 'SESSION_REPLACED',
+      reason: 'NEW_LOGIN',
+      message: 'Your session was ended because this account was signed in on another device.'
+    },
+    timestamp: new Date().toISOString()
+  });
+
+  for (const [ws, meta] of connectedClients.entries()) {
+    if (meta.userId === userId && meta.token !== newSessionToken) {
+      // Deliver realtime notification directly to the superseded connection
+      safeSend(ws, payload);
+      setTimeout(() => {
+        try {
+          ws.close(4005, 'Session superseded by newer login.');
+        } catch (_) {}
+      }, 200);
+    }
+  }
+}
+
+
+/**
+ * Retrieve current connection metrics
+ */
+export function getWebSocketMetrics() {
+  return {
+    totalClients: connectedClients.size,
+    clients: Array.from(connectedClients.values()).map(c => ({
+      userId: c.userId,
+      role: c.role,
+      email: c.email
+    }))
+  };
+}

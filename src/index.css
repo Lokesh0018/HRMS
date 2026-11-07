@@ -1,0 +1,418 @@
+@import "tailwindcss";
+
+:root, [data-theme="blue"] {
+  --theme-primary: #0284c7;
+  --theme-hover: #0369a1;
+  --theme-light: #e0f2fe;
+  --theme-border: #7dd3fc;
+  --theme-text: #0369a1;
+  --theme-gradient: linear-gradient(135deg, #0284c7 0%, #2563eb 50%, #4f46e5 100%);
+  --theme-glow: rgba(2, 132, 199, 0.35);
+  --theme-glow-secondary: rgba(79, 70, 229, 0.25);
+  --theme-bg-soft: #f0f9ff;
+  --theme-sidebar-active: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+  --theme-badge: #0284c7;
+}
+
+[data-theme="green"] {
+  --theme-primary: #059669;
+  --theme-hover: #047857;
+  --theme-light: #d1fae5;
+  --theme-border: #6ee7b7;
+  --theme-text: #047857;
+  --theme-gradient: linear-gradient(135deg, #10b981 0%, #059669 50%, #0d9488 100%);
+  --theme-glow: rgba(16, 185, 129, 0.35);
+  --theme-glow-secondary: rgba(13, 148, 136, 0.25);
+  --theme-bg-soft: #f0fdf4;
+  --theme-sidebar-active: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  --theme-badge: #059669;
+}
+
+[data-theme="violet"] {
+  --theme-primary: #7c3aed;
+  --theme-hover: #6d28d9;
+  --theme-light: #ede9fe;
+  --theme-border: #c4b5fd;
+  --theme-text: #6d28d9;
+  --theme-gradient: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 50%, #c026d3 100%);
+  --theme-glow: rgba(139, 92, 246, 0.35);
+  --theme-glow-secondary: rgba(192, 38, 211, 0.25);
+  --theme-bg-soft: #faf5ff;
+  --theme-sidebar-active: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+  --theme-badge: #7c3aed;
+}
+
+[data-theme="orange"] {
+  --theme-primary: #ea580c;
+  --theme-hover: #c2410c;
+  --theme-light: #ffedd5;
+  --theme-border: #fdba74;
+  --theme-text: #c2410c;
+  --theme-gradient: linear-gradient(135deg, #f59e0b 0%, #ea580c 50%, #e11d48 100%);
+  --theme-glow: rgba(245, 158, 11, 0.35);
+  --theme-glow-secondary: rgba(225, 29, 72, 0.25);
+  --theme-bg-soft: #fff7ed;
+  --theme-sidebar-active: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+  --theme-badge: #ea580c;
+}
+
+[data-theme="cyan"] {
+  --theme-primary: #0891b2;
+  --theme-hover: #0e7490;
+  --theme-light: #cffafe;
+  --theme-border: #67e8f9;
+  --theme-text: #0e7490;
+  --theme-gradient: linear-gradient(135deg, #06b6d4 0%, #0891b2 50%, #2563eb 100%);
+  --theme-glow: rgba(6, 182, 212, 0.35);
+  --theme-glow-secondary: rgba(37, 99, 235, 0.25);
+  --theme-bg-soft: #ecfeff;
+  --theme-sidebar-active: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
+  --theme-badge: #0891b2;
+}
+
+[data-theme="rose"] {
+  --theme-primary: #e11d48;
+  --theme-hover: #be123c;
+  --theme-light: #ffe4e6;
+  --theme-border: #fda4af;
+  --theme-text: #be123c;
+  --theme-gradient: linear-gradient(135deg, #f43f5e 0%, #e11d48 50%, #9333ea 100%);
+  --theme-glow: rgba(244, 63, 94, 0.35);
+  --theme-glow-secondary: rgba(147, 51, 234, 0.25);
+  --theme-bg-soft: #fff1f2;
+  --theme-sidebar-active: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
+  --theme-badge: #e11d48;
+}
+
+/* ========================================================================= */
+/* VIBRANT, ULTRA-MODERN & EXECUTIVE DASHBOARD STYLES */
+/* ========================================================================= */
+
+/* Ambient Holographic Animated Background */
+.dashboard-vibrant-canvas {
+  background-color: #f8fafc;
+  background-image: 
+    radial-gradient(circle at 10% 20%, var(--theme-glow) 0%, transparent 40%),
+    radial-gradient(circle at 90% 80%, var(--theme-glow-secondary) 0%, transparent 45%),
+    radial-gradient(circle at 50% 50%, rgba(241, 245, 249, 0.7) 0%, transparent 60%),
+    linear-gradient(to right, rgba(226, 232, 240, 0.45) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.45) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  position: relative;
+}
+
+/* Translucent Glassmorphism Cards */
+.vibrant-glass-card {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 
+    0 12px 32px -8px rgba(15, 23, 42, 0.06),
+    0 4px 12px -2px rgba(15, 23, 42, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  border-radius: 1.5rem;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.vibrant-glass-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 
+    0 20px 40px -12px rgba(15, 23, 42, 0.1),
+    0 8px 16px -4px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  border-color: rgba(255, 255, 255, 1);
+}
+
+/* Glowing Holographic Metric Pod */
+.metric-pod-glow {
+  position: relative;
+  overflow: hidden;
+}
+
+.metric-pod-glow::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--theme-gradient);
+  border-radius: 9999px 9999px 0 0;
+}
+
+/* Gradient Glowing Action Button */
+.vibrant-gradient-btn {
+  background: var(--theme-gradient) !important;
+  color: #ffffff !important;
+  font-weight: 800 !important;
+  box-shadow: 0 8px 24px -4px var(--theme-glow) !important;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.vibrant-gradient-btn:hover {
+  transform: translateY(-2px) scale(1.01) !important;
+  box-shadow: 0 14px 28px -4px var(--theme-glow) !important;
+  filter: brightness(1.06) !important;
+}
+
+.vibrant-gradient-btn:active {
+  transform: translateY(0px) scale(0.99) !important;
+}
+
+/* High-Tech Radar Pulse Animation */
+@keyframes radar-ping {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.8;
+  }
+  70% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+.animate-radar-ping {
+  animation: radar-ping 2.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Custom Sleek Scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Suppress duplicate browser-native password reveal button in Edge/Chrome */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear,
+input::-ms-reveal,
+input::-ms-clear {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+input::-webkit-credentials-auto-fill-button {
+  visibility: hidden !important;
+  pointer-events: none !important;
+  position: absolute !important;
+  right: 0 !important;
+}
+
+/* Smooth Page Transition */
+.page-fade-enter {
+  animation: pageFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Sidebar Custom Scrollbar */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(203, 213, 225, 0.4) transparent;
+}
+.sidebar-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(203, 213, 225, 0.5);
+  border-radius: 9999px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.8);
+}
+
+/* ========================================================================= */
+/* TYPOGRAPHY & READABILITY ENHANCEMENT SUITE */
+/* ========================================================================= */
+body {
+  font-size: 15px;
+  line-height: 1.6;
+  color: #0f172a;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, .page-heading {
+  font-size: clamp(1.75rem, 2.5vw, 2.125rem); /* 28px - 34px */
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+
+h2, .section-heading {
+  font-size: clamp(1.25rem, 2vw, 1.5rem); /* 20px - 24px */
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+h3, .card-title {
+  font-size: clamp(1.0625rem, 1.5vw, 1.25rem); /* 17px - 20px */
+  font-weight: 700;
+}
+
+label {
+  font-size: 0.875rem; /* 14px - 15px */
+  font-weight: 700;
+}
+
+table th {
+  font-size: 0.75rem; /* 12px uppercase */
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+table td {
+  font-size: 0.875rem; /* 14px - 15px */
+  font-weight: 500;
+}
+
+.kpi-metric {
+  font-size: clamp(1.75rem, 3vw, 2.25rem); /* 28px - 36px */
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+/* ========================================================================= */
+/* SUBTLE SMOKE & ATMOSPHERIC AURA FOR 3D HERO CANVAS */
+/* ========================================================================= */
+@keyframes smokeDrift1 {
+  0%, 100% {
+    transform: translate(0, 0) scale(1) rotate(0deg);
+    opacity: 0.45;
+  }
+  33% {
+    transform: translate(20px, -15px) scale(1.08) rotate(3deg);
+    opacity: 0.6;
+  }
+  66% {
+    transform: translate(-16px, 14px) scale(0.94) rotate(-2deg);
+    opacity: 0.4;
+  }
+}
+
+@keyframes smokeDrift2 {
+  0%, 100% {
+    transform: translate(0, 0) scale(1) rotate(0deg);
+    opacity: 0.38;
+  }
+  50% {
+    transform: translate(-22px, -20px) scale(1.12) rotate(-4deg);
+    opacity: 0.55;
+  }
+}
+
+@keyframes smokeDrift3 {
+  0%, 100% {
+    transform: translate(0, 0) scale(0.96);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate(16px, 18px) scale(1.06);
+    opacity: 0.48;
+  }
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spinSlowReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes waveFlow {
+  0%, 100% {
+    transform: translateX(0) scaleY(1);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translateX(-15px) scaleY(1.05);
+    opacity: 0.85;
+  }
+}
+
+.animate-spin-slow {
+  animation: spinSlow 35s linear infinite;
+}
+
+.animate-spin-slow-reverse {
+  animation: spinSlowReverse 45s linear infinite;
+}
+
+.animate-wave-flow {
+  animation: waveFlow 12s ease-in-out infinite;
+}
+
+.smoke-cloud-1 {
+  animation: smokeDrift1 22s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.smoke-cloud-2 {
+  animation: smokeDrift2 28s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.smoke-cloud-3 {
+  animation: smokeDrift3 20s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smoke-cloud-1,
+  .smoke-cloud-2,
+  .smoke-cloud-3,
+  .animate-spin-slow,
+  .animate-spin-slow-reverse,
+  .animate-wave-flow {
+    animation: none !important;
+  }
+}
+
+.break-anywhere {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+}

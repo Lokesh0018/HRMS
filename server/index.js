@@ -1,0 +1,326 @@
+import express from 'express';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
+import { testConnection } from './db.js';
+
+import secureFilesRoutes from './routes/secureFiles.js';
+
+// Route imports
+import authRoutes from './routes/auth.js';
+import employeeRoutes from './routes/employees.js';
+import attendanceRoutes from './routes/attendance.js';
+import taskRoutes from './routes/tasks.js';
+import payrollRoutes from './routes/payroll.js';
+import rewardRoutes from './routes/rewards.js';
+import geoRoutes from './routes/geo.js';
+import securityRoutes from './routes/security.js';
+import profileRoutes from './routes/profile.js';
+import careerRoutes from './routes/careers.js';
+import requestRoutes from './routes/requests.js';
+import biometricsRoutes from './routes/biometrics.js';
+import shiftRoutes from './routes/shifts.js';
+
+import { securityHeaders } from './middleware/security.js';
+import { verifyEmailService } from './email.js';
+import { verifyTelegramService } from './telegramService.js';
+import { checkAndSendBirthdayGreetings } from './birthdayService.js';
+import { initFaceRecognitionEngine } from './services/nodeFaceRecognitionService.js';
+import { startOnboardingReminderScheduler } from './services/onboardingReminderService.js';
+import { initDailyPunchTable } from './services/dailyPunchPhotoService.js';
+import { ensureShiftTablesExist } from './services/shiftService.js';
+import { initWebSocketServer } from './services/websocketService.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Load environment variables (supports server/.env, root .env, or system environment)
+const envPaths = [
+  path.join(__dirname, '.env'),
+  path.join(__dirname, '..', '.env'),
+  path.join(process.cwd(), '.env')
+];
+for (const envPath of envPaths) {
+  if (fs.existsSync(envPath)) {
+    dotenv.config({ path: envPath });
+    break;
+  }
+}
+dotenv.config(); // fallback to default
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+const HOST = process.env.HOST || '0.0.0.0';
+
+// Enable Reverse Proxy Trust (Required for Hostinger, Nginx, Apache Passenger, Cloudflare)
+app.set('trust proxy', 1);
+
+// Security Headers Middleware (OWASP A02 & A05)
+app.use(securityHeaders);
+
+// CORS Whitelist Protection (OWASP A02 & Hardened Production Configuration)
+const devOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
+  'http://localhost:5175',
+  'http://127.0.0.1:5175',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000'
+];
+
+const getCustomAllowedOrigins = () => {
+  const custom = [];
+  if (process.env.CLIENT_URL) custom.push(process.env.CLIENT_URL);
+  if (process.env.PORTAL_URL) custom.push(process.env.PORTAL_URL);
+  if (process.env.CORS_ORIGIN) custom.push(process.env.CORS_ORIGIN);
+  if (process.env.ALLOWED_ORIGINS) {
+    custom.push(...process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim()));
+  }
+  return custom.filter(Boolean);
+};
+
+app.use(cors({
+  origin: (origin, callback) => {
+    const isProd = process.env.NODE_ENV === 'production';
+    const allowedList = getCustomAllowedOrigins();
+
+    // Allow non-browser tools (e.g. mobile apps, automated tests, curl, webhooks)
+    if (!origin) return callback(null, true);
+
+    if (isProd) {
+      // In production, strictly reject any localhost / loopback origins
+      const isLocalhost = (urlStr) => {
+        try {
+          const hostname = new URL(urlStr).hostname;
+          return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0' || hostname === '::1';
+        } catch {
+          return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(urlStr);
+        }
+      };
+
+      if (isLocalhost(origin)) {
+        return callback(new Error(`CORS blocked: Origin ${origin} is not permitted in production.`));
+      }
+
+      const prodAllowedList = allowedList.filter(o => !isLocalhost(o));
+
+      if (prodAllowedList.length === 0) {
+        // Fail CLOSED, not open: an empty allow-list in production almost
+        // always means CLIENT_URL/ALLOWED_ORIGINS was never set, not that
+        // every origin should be trusted. Previously this let ANY website
+        // make credentialed requests to the API. Log it loudly so the
+        // misconfiguration is obvious instead of silently "working".
+        console.error(
+          `⚠️  CORS: blocked origin "${origin}" — no CLIENT_URL/ALLOWED_ORIGINS ` +
+          `configured in production. Set one of these env vars to your real ` +
+          `frontend domain to allow it through.`
+        );
+        return callback(new Error('CORS blocked: no allowed origins configured in production.'));
+      }
+
+      if (prodAllowedList.includes(origin)) {
+        return callback(null, true);
+      }
+      // Check for exact origin match or wildcard subdomains if configured
+      const isAllowed = prodAllowedList.some(allowed => {
+        try {
+          const originHost = new URL(origin).hostname;
+          const allowedHost = new URL(allowed).hostname;
+          return originHost === allowedHost || originHost.endsWith(`.${allowedHost}`);
+        } catch {
+          return origin === allowed;
+        }
+      });
+
+      if (isAllowed) return callback(null, true);
+      return callback(new Error(`CORS blocked: Origin ${origin} is not permitted in production.`));
+    }
+
+    // Development mode
+    if (devOrigins.includes(origin) || allowedList.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+      return callback(null, true);
+    }
+
+    return callback(new Error(`CORS blocked: Origin ${origin} is not permitted.`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-device-fingerprint', 'x-csrf-token', 'x-requested-with']
+}));
+
+app.use(cookieParser());
+app.use(express.json({ limit: '20mb' }));
+app.use(express.urlencoded({ extended: true, limit: '20mb' }));
+
+// Ensure uploads directory exists on boot
+const uploadsDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
+// Protected / Authenticated Secure Uploads Route (AES-256-GCM Decryption + IDOR Protection)
+app.use('/uploads', secureFilesRoutes);
+app.use('/api/uploads', secureFilesRoutes);
+
+// Health check endpoint
+app.get('/api/health', (req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'Shm Technologies EMS Backend',
+    hostinger_ready: true,
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Safe Services Diagnostic Endpoint (No secrets exposed)
+app.get('/api/health/services', async (req, res) => {
+  const [emailStatus, telegramStatus] = await Promise.all([
+    verifyEmailService(),
+    verifyTelegramService()
+  ]);
+
+  res.json({
+    nodeEnv: process.env.NODE_ENV || 'development',
+    timestamp: new Date().toISOString(),
+    email: emailStatus,
+    telegram: telegramStatus
+  });
+});
+
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/employees', employeeRoutes);
+app.use('/api/attendance', attendanceRoutes);
+app.use('/api/tasks', taskRoutes);
+app.use('/api/payroll', payrollRoutes);
+app.use('/api/rewards', rewardRoutes);
+app.use('/api/geo', geoRoutes);
+app.use('/api/security', securityRoutes);
+app.use('/api/profile', profileRoutes);
+app.use('/api/careers', careerRoutes);
+app.use('/api/requests', requestRoutes);
+app.use('/api/biometrics', biometricsRoutes);
+app.use('/api/shifts', shiftRoutes);
+
+// Global Error Handler (Multer limits, upload errors, uncaught errors)
+app.use((err, req, res, next) => {
+  if (err.name === 'MulterError' || err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).json({ error: 'File size exceeds maximum allowed limit (PDF/DOC: max 10MB, Images: max 5MB).' });
+  }
+  if (err) {
+    return res.status(err.status || 400).json({ error: err.message || 'Request error' });
+  }
+  next();
+});
+
+// Robust Single-Deployment Static Frontend Support (Hostinger cPanel/VPS dist fallback)
+const candidateDistDirs = [
+  path.join(__dirname, '..', 'dist'),
+  path.join(__dirname, 'dist'),
+  path.join(process.cwd(), 'dist'),
+  path.join(process.cwd(), 'server', 'dist')
+];
+
+const resolvedDistDir = candidateDistDirs.find(d => fs.existsSync(d) && fs.existsSync(path.join(d, 'index.html')));
+
+if (resolvedDistDir) {
+  console.log(`✅ [STATIC] Serving frontend from: ${resolvedDistDir}`);
+  app.use(express.static(resolvedDistDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+      return next();
+    }
+    res.sendFile(path.join(resolvedDistDir, 'index.html'));
+  });
+} else {
+  console.warn('⚠️ [STATIC] No dist folder with index.html found. Checked:', candidateDistDirs);
+}
+
+
+// Global Error Handler (Sanitized for OWASP A10)
+app.use((err, req, res, next) => {
+  console.error('Server error event:', err.message || err);
+  const status = err.status || 500;
+  const isProd = process.env.NODE_ENV === 'production';
+  res.status(status).json({ 
+    error: isProd && status === 500 ? 'An internal server error occurred.' : (err.message || 'Internal Server Error')
+  });
+});
+
+// Start Server
+const server = app.listen(PORT, HOST, async () => {
+  console.log(`🚀 Shm Technologies Backend Server running on http://${HOST}:${PORT}`);
+  
+  // Attach unified WebSocket Server
+  try {
+    initWebSocketServer(server);
+  } catch (wsErr) {
+    console.error('WebSocket server initialization error:', wsErr.message);
+  }
+
+  await testConnection();
+  await initDailyPunchTable();
+  await ensureShiftTablesExist();
+
+  // Safe Diagnostic Verification on Boot
+  try {
+    const emailHealth = await verifyEmailService();
+    if (emailHealth.verified) {
+      console.log(`📧 [EMAIL SERVICE] SMTP Online: ${emailHealth.host}:${emailHealth.port} (secure: ${emailHealth.secure})`);
+    } else {
+      console.warn(`⚠️ [EMAIL SERVICE] SMTP Notice: ${emailHealth.error || emailHealth.reason || 'Unverified'}`);
+    }
+
+    const tgHealth = await verifyTelegramService();
+    if (tgHealth.verified) {
+      console.log(`📱 [TELEGRAM SERVICE] Bot Online: @${tgHealth.botUsername} (Recipients: ${tgHealth.chatIdsCount})`);
+    } else {
+      console.warn(`⚠️ [TELEGRAM SERVICE] Bot Notice: ${tgHealth.error || tgHealth.reason || 'Unverified'}`);
+    }
+  } catch (diagErr) {
+    console.error('Service diagnostic notice:', diagErr.message);
+  }
+
+  // Pre-load Node.js Face Recognition Engine into WASM memory
+  try {
+    await initFaceRecognitionEngine();
+  } catch (faceErr) {
+    console.error('Face recognition initialization warning:', faceErr.message);
+  }
+
+  // Start 3-Working-Day Pending Onboarding Reminder Scheduler (Hourly)
+  try {
+    startOnboardingReminderScheduler();
+    console.log('✅ [ONBOARDING_MONITOR] 3-Working-Day Pending Onboarding Monitor Active');
+  } catch (onboardErr) {
+    console.error('Onboarding reminder scheduler warning:', onboardErr.message);
+  }
+
+  // Run automated birthday greeting scan on startup and schedule every 12 hours
+  setTimeout(() => {
+    checkAndSendBirthdayGreetings().catch(err => console.error('Birthday greeting startup scan notice:', err.message));
+  }, 3000);
+
+  setInterval(() => {
+    checkAndSendBirthdayGreetings().catch(err => console.error('Birthday greeting periodic scan notice:', err.message));
+  }, 12 * 60 * 60 * 1000);
+});
+
+// Graceful Shutdown for Hostinger / PM2 / Passenger Lifecycle
+const handleGracefulShutdown = (signal) => {
+  console.log(`Received ${signal}. Shutting down gracefully...`);
+  server.close(() => {
+    console.log('HTTP server closed.');
+    process.exit(0);
+  });
+};
+
+process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
+
+export default app;

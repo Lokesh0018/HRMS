@@ -1,0 +1,355 @@
+import express from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import pool from '../db.js';
+import { authenticateToken } from '../middleware/auth.js';
+import { safeFileFilter } from '../middleware/security.js';
+import {
+  validatePhone,
+  validateDesignation,
+  validateFullName,
+  validateBankAccountNo,
+  validateIFSC,
+  validateBranchName,
+  validateTextLength
+} from '../middleware/validation.js';
+
+import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
+import { emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const router = express.Router();
+
+const memoryStorage = multer.memoryStorage();
+const upload = multer({ 
+  storage: memoryStorage, 
+  limits: { fileSize: 10 * 1024 * 1024, files: 10 }
+});
+
+// ----------------------------------------------------------------
+// 1. GET /api/profile
+// Fetch complete logged-in user profile & documents
+// ----------------------------------------------------------------
+router.get('/', authenticateToken, async (req, res) => {
+  try {
+    const [uRows] = await pool.query(
+      `SELECT id, username, email, full_name, phone, dob, joining_date,
+              role, designation, work_mode, status, employee_id, bound_ip, bound_device_fingerprint,
+              avatar_url, current_address, permanent_address, bank_account_no,
+              ifsc_code, bank_branch, reward_points, is_face_enrolled, face_enrolled_at, created_at 
+       FROM users WHERE id = ?`,
+      [req.user.id]
+    );
+
+    if (uRows.length === 0) {
+      return res.status(404).json({ error: 'User profile not found' });
+    }
+
+    const [docs] = await pool.query(
+      'SELECT id, user_id, file_name, file_url, file_size, file_type, uploaded_at FROM user_documents WHERE user_id = ? ORDER BY uploaded_at DESC',
+      [req.user.id]
+    );
+
+    res.json({
+      profile: uRows[0],
+      documents: docs
+    });
+  } catch (err) {
+    console.error('Error fetching profile:', err);
+    res.status(500).json({ error: 'Failed to fetch profile.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 2. GET /api/profile/documents
+// List all uploaded documents for the user
+// ----------------------------------------------------------------
+router.get('/documents', authenticateToken, async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT * FROM user_documents WHERE user_id = ? ORDER BY uploaded_at DESC',
+      [req.user.id]
+    );
+    res.json({ documents: rows });
+  } catch (err) {
+    console.error('Error fetching documents:', err);
+    res.status(500).json({ error: 'Failed to fetch documents.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 2. POST /api/profile/documents
+// Upload multiple documents with deep validation & AES-256-GCM encryption
+// ----------------------------------------------------------------
+router.post('/documents', authenticateToken, upload.array('files', 10), async (req, res) => {
+  const userId = req.user.id;
+  const files = req.files || [];
+
+  if (files.length === 0) {
+    return res.status(400).json({ error: 'No files provided.' });
+  }
+
+  try {
+    for (const file of files) {
+      const secureStored = await processAndStoreSecureUpload({
+        fileBuffer: file.buffer,
+        originalFilename: file.originalname,
+        declaredMime: file.mimetype,
+        prefix: 'doc',
+        allowedTypes: ['pdf', 'doc', 'docx', 'jpg', 'png']
+      });
+
+      await pool.query(
+        'INSERT INTO user_documents (user_id, file_name, file_url, file_size, file_type) VALUES (?, ?, ?, ?, ?)',
+        [userId, secureStored.originalFilename, secureStored.fileUrl, secureStored.fileSize, secureStored.mimeType]
+      );
+    }
+
+    const [updatedDocs] = await pool.query(
+      'SELECT * FROM user_documents WHERE user_id = ? ORDER BY uploaded_at DESC',
+      [userId]
+    );
+
+    try {
+      emitToUser(userId, 'document:updated', { userId, documents: updatedDocs });
+      emitToRoles(['Admin', 'HR'], 'employee:document_updated', { userId, documents: updatedDocs });
+      emitToRoles(['Admin', 'HR'], 'employee:updated', { userId });
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] Document upload emission error:', wsErr.message);
+    }
+
+    res.status(201).json({
+      message: `${files.length} document(s) uploaded and encrypted successfully!`,
+      documents: updatedDocs
+    });
+  } catch (err) {
+    console.error('Document upload security error:', err);
+    const isSafeMsg = err.message && (err.message.startsWith('Upload rejected') || err.message.includes('validation') || err.message.includes('not allowed'));
+    res.status(400).json({ error: isSafeMsg ? err.message : 'Error processing document upload.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 3. DELETE /api/profile/documents/:id
+// Delete document
+// ----------------------------------------------------------------
+router.delete('/documents/:id', authenticateToken, async (req, res) => {
+  const docId = req.params.id;
+  const userId = req.user.id;
+
+  try {
+    await pool.query('DELETE FROM user_documents WHERE id = ? AND user_id = ?', [docId, userId]);
+
+    try {
+      emitToUser(userId, 'document:updated', { userId, deletedDocId: Number(docId) });
+      emitToRoles(['Admin', 'HR'], 'employee:document_updated', { userId, deletedDocId: Number(docId) });
+      emitToRoles(['Admin', 'HR'], 'employee:updated', { userId });
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] Document delete emission error:', wsErr.message);
+    }
+
+    res.json({ message: 'Document deleted' });
+  } catch (err) {
+    console.error('Error deleting document:', err);
+    res.status(500).json({ error: 'Failed to delete document.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// ----------------------------------------------------------------
+// 4. PUT /api/profile
+// Update user profile & avatar
+// ----------------------------------------------------------------
+router.put('/', authenticateToken, upload.single('avatar'), async (req, res) => {
+  const { fullName, phone, currentAddress, permanentAddress, bankAccountNo, ifscCode, bankBranch, designation } = req.body;
+  const userId = req.user.id;
+
+  try {
+    const [userRows] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
+    if (userRows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const currentProfile = userRows[0];
+
+    // 1. Full Legal Name (Admin & HR only)
+    let newFullName = currentProfile.full_name;
+    if (fullName !== undefined && (req.user.role === 'Admin' || req.user.role === 'HR')) {
+      if (fullName && String(fullName).trim()) {
+        const nCheck = validateFullName(fullName);
+        if (!nCheck.valid) {
+          return res.status(400).json({ error: nCheck.error });
+        }
+        newFullName = String(fullName).trim();
+      }
+    }
+
+    // 2. Designation (User editable with validation)
+    let newDesignation = currentProfile.designation;
+    if (designation !== undefined) {
+      if (designation && String(designation).trim()) {
+        const dCheck = validateDesignation(designation, 'Designation');
+        if (!dCheck.valid) {
+          return res.status(400).json({ error: dCheck.error });
+        }
+        newDesignation = String(designation).trim();
+      } else {
+        newDesignation = null;
+      }
+    }
+
+    // 3. Phone Number (User editable)
+    let newPhone = currentProfile.phone;
+    if (phone !== undefined) {
+      if (phone && String(phone).trim()) {
+        const pCheck = validatePhone(phone);
+        if (!pCheck.valid) {
+          return res.status(400).json({ error: pCheck.error });
+        }
+        newPhone = String(phone).trim();
+      } else {
+        newPhone = null;
+      }
+    }
+
+    // 4. Current & Permanent Address (User editable)
+    let newCurrentAddress = currentProfile.current_address;
+    if (currentAddress !== undefined) {
+      if (currentAddress && String(currentAddress).trim()) {
+        const addrCheck = validateTextLength(currentAddress, 500, 'Current address', false);
+        if (!addrCheck.valid) {
+          return res.status(400).json({ error: addrCheck.error });
+        }
+        newCurrentAddress = String(currentAddress).trim();
+      } else {
+        newCurrentAddress = null;
+      }
+    }
+
+    let newPermanentAddress = currentProfile.permanent_address;
+    if (permanentAddress !== undefined) {
+      if (permanentAddress && String(permanentAddress).trim()) {
+        const addrCheck = validateTextLength(permanentAddress, 500, 'Permanent address', false);
+        if (!addrCheck.valid) {
+          return res.status(400).json({ error: addrCheck.error });
+        }
+        newPermanentAddress = String(permanentAddress).trim();
+      } else {
+        newPermanentAddress = null;
+      }
+    }
+
+    // 5. Banking Information (User editable for Direct Deposit)
+    let newBankAcc = currentProfile.bank_account_no;
+    if (bankAccountNo !== undefined) {
+      if (bankAccountNo && String(bankAccountNo).trim()) {
+        const bCheck = validateBankAccountNo(bankAccountNo);
+        if (!bCheck.valid) {
+          return res.status(400).json({ error: bCheck.error });
+        }
+        newBankAcc = String(bankAccountNo).trim();
+      } else {
+        newBankAcc = null;
+      }
+    }
+
+    let newIfsc = currentProfile.ifsc_code;
+    if (ifscCode !== undefined) {
+      if (ifscCode && String(ifscCode).trim()) {
+        const iCheck = validateIFSC(ifscCode);
+        if (!iCheck.valid) {
+          return res.status(400).json({ error: iCheck.error });
+        }
+        newIfsc = String(ifscCode).trim().toUpperCase();
+      } else {
+        newIfsc = null;
+      }
+    }
+
+    let newBranch = currentProfile.bank_branch;
+    if (bankBranch !== undefined) {
+      if (bankBranch && String(bankBranch).trim()) {
+        const brCheck = validateBranchName(bankBranch);
+        if (!brCheck.valid) {
+          return res.status(400).json({ error: brCheck.error });
+        }
+        newBranch = String(bankBranch).trim();
+      } else {
+        newBranch = null;
+      }
+    }
+
+    // 6. Avatar Upload
+    let avatarUrl = currentProfile.avatar_url;
+    if (req.file) {
+      const secureAvatar = await processAndStoreSecureUpload({
+        fileBuffer: req.file.buffer,
+        originalFilename: req.file.originalname,
+        declaredMime: req.file.mimetype,
+        prefix: 'avatar',
+        allowedTypes: ['jpg', 'png']
+      });
+      avatarUrl = secureAvatar.fileUrl;
+    }
+
+    // Execute SQL UPDATE
+    await pool.query(
+      `UPDATE users 
+       SET full_name = ?,
+           phone = ?,
+           current_address = ?,
+           permanent_address = ?,
+           designation = ?,
+           avatar_url = ?,
+           bank_account_no = ?,
+           ifsc_code = ?,
+           bank_branch = ?
+       WHERE id = ?`,
+      [
+        newFullName,
+        newPhone,
+        newCurrentAddress,
+        newPermanentAddress,
+        newDesignation,
+        avatarUrl,
+        newBankAcc,
+        newIfsc,
+        newBranch,
+        userId
+      ]
+    );
+
+    const [updatedUser] = await pool.query(
+      `SELECT id, username, email, full_name, phone, dob, joining_date, role,
+              designation, work_mode, status, employee_id, bound_ip, bound_device_fingerprint,
+              avatar_url, current_address, permanent_address, bank_account_no,
+              ifsc_code, bank_branch, reward_points, is_face_enrolled, face_enrolled_at, created_at 
+       FROM users WHERE id = ?`,
+      [userId]
+    );
+
+    try {
+      emitToUser(userId, 'profile:updated', { user: updatedUser[0], userId });
+      emitToRoles(['Admin', 'HR'], 'employee:updated', { employee: updatedUser[0], userId });
+      emitToAll('employee:updated', { employee: updatedUser[0], userId });
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] Profile update emission error:', wsErr.message);
+    }
+
+    res.json({
+      message: 'Profile updated successfully!',
+      user: updatedUser[0],
+      profile: updatedUser[0]
+    });
+
+  } catch (err) {
+    console.error('Update profile error:', err);
+    res.status(500).json({ error: 'Failed to update profile.' });
+  }
+});
+
+export default router;

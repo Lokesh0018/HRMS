@@ -1,0 +1,44 @@
+# ==============================================================================
+# SHM TECHNOLOGIES - PRODUCTION HARDENED WEB ROOT SECURITY POLICY
+# Compatible with Hostinger, Apache 2.4+, LiteSpeed Web Server
+# ==============================================================================
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # 1. Block access to hidden files and directories (except .well-known for ACME SSL)
+    RewriteRule "(^|/)\.(?!well-known)" - [F,L]
+
+    # 2. Block direct HTTP access to sensitive backend and development directories
+    RewriteRule "^server(/.*)?$" - [F,L,NC]
+    RewriteRule "^src(/.*)?$" - [F,L,NC]
+    RewriteRule "^node_modules(/.*)?$" - [F,L,NC]
+
+    # 3. Block access to sensitive file extensions (JSON configs, archives, database, logs, keys)
+    RewriteRule "\.(env.*|json|zip|sql|log|bak|backup|old|md|yml|yaml|config\.js)$" - [F,L,NC]
+</IfModule>
+
+# Direct file match protection fallback (Defense-in-depth)
+<FilesMatch "(^#.*#|\.(bak|conf|dist|fla|in[ci]|log|psd|sh|sql|sw[op]|zip|env.*|json|md)$|^\.env|^\.git)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Explicitly deny access to package and environment files
+<Files "package.json">
+    Require all denied
+</Files>
+<Files "package-lock.json">
+    Require all denied
+</Files>
+<Files ".env">
+    Require all denied
+</Files>
+
+# Disable directory browsing
+Options -Indexes

@@ -1,0 +1,740 @@
+import express from 'express';
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import pool from '../db.js';
+import { authenticateToken } from '../middleware/auth.js';
+import { requireRoles } from '../middleware/role.js';
+import { safeFileFilter } from '../middleware/security.js';
+import {
+  validatePhone,
+  validateDesignation,
+  validateFullName,
+  validateDOB,
+  validateBankAccountNo,
+  validateIFSC,
+  validateBranchName
+} from '../middleware/validation.js';
+import { sendOnboardingEmail, sendAdminOnboardingNotificationEmail, getAdminHrNotificationRecipients } from '../email.js';
+import { sendTelegramSecurityAlert } from '../telegramService.js';
+import { emitToAll, emitToRoles, emitToUser } from '../services/websocketService.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const router = express.Router();
+
+import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
+
+// Multer memory storage configuration
+const memoryStorage = multer.memoryStorage();
+const upload = multer({
+  storage: memoryStorage,
+  limits: { fileSize: 10 * 1024 * 1024, files: 20 }
+});
+
+// ----------------------------------------------------------------
+// 1. POST /api/employees/register
+// Step 1: HR/Admin creates basic employee entry form
+// ----------------------------------------------------------------
+router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const {
+    username,
+    email,
+    fullName,
+    phone,
+    dob,
+    joiningDate,
+    role = 'Staff',
+    designation,
+    workMode = 'Onsite',
+    basicPay,
+    hra,
+    pf,
+    otherAllowances
+  } = req.body;
+
+  const finalRole = ['Staff', 'Intern', 'HR', 'Admin', 'Accountant'].includes(role) ? role : 'Staff';
+  const finalWorkMode = ['Work From Home', 'Onsite'].includes(workMode) ? workMode : 'Onsite';
+
+  // 1. Mandatory Fields Check
+  if (!fullName || !String(fullName).trim()) {
+    return res.status(400).json({ error: 'Full Legal Name is required.' });
+  }
+  if (!email || !String(email).trim()) {
+    return res.status(400).json({ error: 'Corporate / Personal Email is required.' });
+  }
+  if (!phone || !String(phone).trim()) {
+    return res.status(400).json({ error: 'Primary Contact Phone is required.' });
+  }
+  if (!designation || !String(designation).trim()) {
+    return res.status(400).json({ error: 'Designation Title is required.' });
+  }
+  if (!dob || !String(dob).trim()) {
+    return res.status(400).json({ error: 'Date of Birth is required.' });
+  }
+  if (!joiningDate || !String(joiningDate).trim()) {
+    return res.status(400).json({ error: 'Date of Joining is required.' });
+  }
+  if (!role || !String(role).trim()) {
+    return res.status(400).json({ error: 'Role Classification is required.' });
+  }
+  if (!workMode || !String(workMode).trim()) {
+    return res.status(400).json({ error: 'Work Mode is required.' });
+  }
+
+  // 2. Strict Field Format Validations
+  const nameCheck = validateFullName(fullName);
+  if (!nameCheck.valid) {
+    return res.status(400).json({ error: nameCheck.error });
+  }
+
+  const phoneCheck = validatePhone(phone);
+  if (!phoneCheck.valid) {
+    return res.status(400).json({ error: phoneCheck.error });
+  }
+
+  const desigCheck = validateDesignation(designation, 'Designation title');
+  if (!desigCheck.valid) {
+    return res.status(400).json({ error: desigCheck.error });
+  }
+
+  const dobCheck = validateDOB(dob, finalRole);
+  if (!dobCheck.valid) {
+    return res.status(400).json({ error: dobCheck.error });
+  }
+
+  // Derive username if not explicitly provided
+  const finalUsername = (username && username.trim())
+    ? username.trim()
+    : email.trim().split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_');
+
+  try {
+    // Check if user already exists with this email or username
+    const [existing] = await pool.query(
+      'SELECT id, username, email, status FROM users WHERE username = ? OR email = ?',
+      [finalUsername, email.trim()]
+    );
+
+    if (existing.length > 0) {
+      const match = existing[0];
+      const matchField = match.email?.toLowerCase() === email.trim().toLowerCase() ? 'Email' : 'Username';
+      return res.status(400).json({
+        error: `${matchField} "${matchField === 'Email' ? email.trim() : finalUsername}" is already registered (Current Status: ${match.status}).`
+      });
+    }
+
+    const userId = `usr_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const rolePrefix = finalRole === 'Accountant' ? 'ACC' : finalRole.substring(0, 3).toUpperCase();
+    const empId = `SHM-${rolePrefix}-${Math.floor(100 + Math.random() * 900)}`;
+
+    // Initial temporary placeholder password (finalized on onboarding)
+    const initialTempPass = `Pass@${Math.floor(100000 + Math.random() * 900000)}`;
+    const hashedPassword = await bcrypt.hash(initialTempPass, 10);
+
+    // Sanitize dates
+    const sanitizedDob = dob && String(dob).trim() ? String(dob).trim() : null;
+    const sanitizedJoiningDate = joiningDate && String(joiningDate).trim() ? String(joiningDate).trim() : null;
+
+    await pool.query(
+      `INSERT INTO users (
+        id, username, email, password_hash, full_name, phone, 
+        dob, joining_date, role, designation, work_mode, status, employee_id, 
+        is_force_password_change, documents
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, 1, JSON_ARRAY())`,
+      [
+        userId,
+        finalUsername,
+        email.trim(),
+        hashedPassword,
+        fullName.trim(),
+        phone && String(phone).trim() ? String(phone).trim() : null,
+        sanitizedDob,
+        sanitizedJoiningDate,
+        finalRole,
+        designation && String(designation).trim() ? String(designation).trim() : `${finalRole} Specialist`,
+        finalWorkMode,
+        empId
+      ]
+    );
+
+    // Create initial salary structure
+    const basic = parseInt(basicPay) || 0;
+    const h = parseInt(hra) || 0;
+    const p = parseInt(pf) || 0;
+    const o = parseInt(otherAllowances) || 0;
+    const gross = basic + h + o;
+
+    await pool.query(
+      `INSERT INTO salary_structure (user_id, basic_pay, hra, pf, other_allowances, gross_salary)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE basic_pay = VALUES(basic_pay), hra = VALUES(hra), pf = VALUES(pf), other_allowances = VALUES(other_allowances), gross_salary = VALUES(gross_salary)`,
+      [userId, basic, h, p, o, gross]
+    );
+
+    res.status(201).json({
+      message: `Employee ${fullName.trim()} added successfully with status Pending!`,
+      userId,
+      employeeId: empId,
+      username: finalUsername,
+      status: 'Pending'
+    });
+
+  } catch (err) {
+    console.error('Registration error:', err);
+    res.status(500).json({ error: 'Error registering employee: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 2. POST /api/employees/onboard/:id
+// Step 2: Multi-document upload with custom naming & SMTP credentials dispatch
+// ----------------------------------------------------------------
+router.post(
+  '/onboard/:id',
+  authenticateToken,
+  requireRoles(['Admin', 'HR']),
+  upload.array('documents', 20),
+  async (req, res) => {
+    const userId = req.params.id;
+    let { docNames } = req.body;
+
+    // docNames can be a JSON string, array, or single string
+    let parsedDocNames = [];
+    if (docNames) {
+      if (Array.isArray(docNames)) {
+        parsedDocNames = docNames;
+      } else {
+        try {
+          parsedDocNames = JSON.parse(docNames);
+        } catch {
+          parsedDocNames = [docNames];
+        }
+      }
+    }
+
+    try {
+      const [users] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
+      if (users.length === 0) {
+        return res.status(404).json({ error: 'Employee not found' });
+      }
+
+      const user = users[0];
+
+      // Parse existing documents
+      let currentDocs = [];
+      if (user.documents) {
+        try {
+          currentDocs = typeof user.documents === 'string' ? JSON.parse(user.documents) : user.documents;
+        } catch {
+          currentDocs = [];
+        }
+      }
+
+      // Process and securely encrypt new uploaded files with custom names
+      const uploadedFiles = req.files || [];
+      const newDocs = [];
+      for (let idx = 0; idx < uploadedFiles.length; idx++) {
+        const file = uploadedFiles[idx];
+        const customName = (parsedDocNames[idx] || '').trim() || file.originalname || `Document ${idx + 1}`;
+        const secureDoc = await processAndStoreSecureUpload({
+          fileBuffer: file.buffer,
+          originalFilename: file.originalname,
+          declaredMime: file.mimetype,
+          prefix: 'doc',
+          allowedTypes: ['pdf', 'doc', 'docx', 'jpg', 'png']
+        });
+        newDocs.push({
+          id: `doc_${Date.now()}_${idx}`,
+          name: customName,
+          filename: secureDoc.originalFilename,
+          url: secureDoc.fileUrl,
+          uploadedAt: new Date().toISOString()
+        });
+      }
+
+      const updatedDocs = [...currentDocs, ...newDocs];
+
+      // Generate a secure temporary password
+      const tempPassword = `Pass@${Math.floor(100000 + Math.random() * 900000)}`;
+      const hashedTempPassword = await bcrypt.hash(tempPassword, 10);
+
+      // Update user in DB
+      await pool.query(
+        `UPDATE users 
+         SET status = 'Active',
+             password_hash = ?,
+             documents = ?,
+             is_force_password_change = 1
+         WHERE id = ?`,
+        [hashedTempPassword, JSON.stringify(updatedDocs), userId]
+      );
+
+      // 1. Trigger Existing Onboarding SMTP Email to Employee (Preserved exactly as-is)
+      const portalLoginUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+      sendOnboardingEmail({
+        toEmail: user.email,
+        fullName: user.full_name,
+        employeeId: user.employee_id || 'Staff',
+        username: user.username,
+        tempPassword,
+        portalUrl: `${portalLoginUrl}/auth`
+      }).catch(err => console.error('Onboarding SMTP error:', err));
+
+      // 2. Trigger Admin/HR Onboarding Success Notification Email
+      try {
+        const adminEmails = await getAdminHrNotificationRecipients({
+          roles: ['Admin', 'HR']
+        });
+
+        const now = new Date();
+        const onboardedDate = now.toLocaleDateString('en-GB', {
+          timeZone: 'Asia/Kolkata',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric'
+        });
+        const onboardedTime = now.toLocaleTimeString('en-US', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true
+        });
+
+        sendAdminOnboardingNotificationEmail({
+          recipientEmails: adminEmails,
+          employeeName: user.full_name,
+          employeeId: user.employee_id || null,
+          role: user.role || 'Staff',
+          onboardedDate,
+          onboardedTime
+        }).catch(err => console.error('Admin onboarding notification SMTP error:', err));
+      } catch (adminMailErr) {
+        console.error('Error dispatching admin onboarding notification:', adminMailErr.message);
+      }
+
+      res.json({
+        message: `Employee ${user.full_name} successfully onboarded with ${updatedDocs.length} custom documents! Login credentials dispatched to ${user.email}.`,
+        userId,
+        employeeId: user.employee_id,
+        username: user.username,
+        tempPassword,
+        documents: updatedDocs,
+        status: 'Active'
+      });
+
+    } catch (err) {
+      console.error('Onboard error:', err);
+      res.status(500).json({ error: 'Error onboarding employee: ' + err.message });
+    }
+  }
+);
+
+// ----------------------------------------------------------------
+// 3. GET /api/employees
+// Lists employees with tab filtering: 'active' vs 'past'
+// ----------------------------------------------------------------
+router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const { tab = 'active', search = '', role = '' } = req.query;
+
+  try {
+    let query = `
+      SELECT u.id, u.username, u.email, u.full_name, u.phone, u.dob, u.joining_date,
+             u.role, u.designation, u.work_mode, u.status, u.termination_reason, u.terminated_at,
+             u.employee_id, u.bound_ip, u.bound_device_fingerprint, u.bound_at,
+             u.avatar_url, u.offer_letter_url, u.pan_doc_url, u.id_proof_url, u.documents,
+             u.reward_points, u.created_at, u.onboarding_reminder_sent_at,
+             s.basic_pay, s.hra, s.pf, s.other_allowances, s.gross_salary
+      FROM users u
+      LEFT JOIN salary_structure s ON u.id = s.user_id
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (tab === 'past' || tab === 'terminated') {
+      query += ` AND u.status = 'Terminated'`;
+    } else {
+      query += ` AND u.status != 'Terminated'`;
+    }
+
+    if (search) {
+      query += ` AND (u.full_name LIKE ? OR u.email LIKE ? OR u.username LIKE ? OR u.employee_id LIKE ?)`;
+      const searchPattern = `%${search}%`;
+      params.push(searchPattern, searchPattern, searchPattern, searchPattern);
+    }
+
+    if (role) {
+      query += ` AND u.role = ?`;
+      params.push(role);
+    } else {
+      query += ` AND u.role IN ('Staff', 'Intern', 'Accountant', 'HR')`;
+    }
+
+    query += ` ORDER BY u.created_at DESC`;
+
+    const [rows] = await pool.query(query, params);
+
+    // Fetch employee self-uploaded documents
+    const [allSelfDocs] = await pool.query(`SELECT id, user_id, file_name, file_url, file_size, file_type, uploaded_at FROM user_documents`);
+    const selfDocsMap = {};
+    allSelfDocs.forEach(d => {
+      if (!selfDocsMap[d.user_id]) selfDocsMap[d.user_id] = [];
+      selfDocsMap[d.user_id].push(d);
+    });
+
+    const enriched = rows.map(r => ({
+      ...r,
+      employee_uploaded_docs: selfDocsMap[r.id] || []
+    }));
+
+    // Fetch independent total counts for active and past/terminated personnel
+    const [counts] = await pool.query(`
+      SELECT 
+        SUM(CASE WHEN (status != 'Terminated' OR status IS NULL) AND role IN ('Staff', 'Intern', 'Accountant', 'HR') THEN 1 ELSE 0 END) as active_count,
+        SUM(CASE WHEN status = 'Terminated' AND role IN ('Staff', 'Intern', 'Accountant', 'HR') THEN 1 ELSE 0 END) as past_count
+      FROM users
+    `);
+
+    const actTotal = parseInt(counts[0]?.active_count || 0);
+    const pstTotal = parseInt(counts[0]?.past_count || 0);
+
+    res.json({
+      employees: enriched,
+      activeCount: actTotal,
+      pastCount: pstTotal,
+      active_count: actTotal,
+      past_count: pstTotal,
+      totalCount: actTotal + pstTotal
+    });
+
+  } catch (err) {
+    console.error('Fetch employees error:', err);
+    res.status(500).json({ error: 'Error fetching employees: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 4. POST /api/employees/terminate/:id
+// Terminate active employee with mandatory reason
+// ----------------------------------------------------------------
+router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const userId = req.params.id;
+  const { reason } = req.body;
+
+  if (!reason || reason.trim().length < 5) {
+    return res.status(400).json({ error: 'A specific termination reason (minimum 5 characters) is mandatory.' });
+  }
+
+  try {
+    const [users] = await pool.query('SELECT role, full_name FROM users WHERE id = ?', [userId]);
+    if (users.length === 0) {
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+
+    // Prevent terminating Super Admin
+    if (users[0].role === 'Admin' && req.user.role !== 'Admin') {
+      return res.status(403).json({ error: 'Only Admins can modify Admin accounts' });
+    }
+
+    await pool.query(
+      `UPDATE users 
+       SET status = 'Terminated', 
+           termination_reason = ?, 
+           terminated_at = NOW(), 
+           active_session_token = NULL 
+       WHERE id = ?`,
+      [reason.trim(), userId]
+    );
+
+    res.json({
+      success: true,
+      message: `Employee ${users[0].full_name} has been terminated and access revoked.`
+    });
+
+  } catch (err) {
+    console.error('Terminate error:', err);
+    res.status(500).json({ error: 'Error terminating employee: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 5. POST /api/employees/generate-override/:id
+// Generate 4-digit manual override code to unlock a locked user
+// ----------------------------------------------------------------
+router.post('/generate-override/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const userId = req.params.id;
+
+  try {
+    const [users] = await pool.query('SELECT full_name, email, employee_id, role, bound_device_fingerprint FROM users WHERE id = ?', [userId]);
+    if (users.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Check if user currently has an active DEVICE_REBINDING request
+    const [rebindRows] = await pool.query(
+      `SELECT * FROM device_rebinding_requests 
+       WHERE user_id = ? AND status IN ('Pending', 'Approved') 
+       ORDER BY created_at DESC LIMIT 1`,
+      [userId]
+    );
+
+    // Generate random 4-digit code
+    const code = crypto.randomInt(1000, 10000).toString();
+
+    // If an active device rebinding request exists, synchronize the authoritative request record
+    if (rebindRows.length > 0) {
+      const activeReq = rebindRows[0];
+      await pool.query(
+        `UPDATE device_rebinding_requests 
+         SET override_code = ?, 
+             code_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE),
+             status = 'Approved',
+             action_by = ?,
+             decision_at = NOW()
+         WHERE id = ?`,
+        [code, req.user.id, activeReq.id]
+      );
+    }
+
+    // Synchronize users.override_code and 30-minute expiry
+    await pool.query(
+      `UPDATE users 
+       SET override_code = ?, 
+           override_code_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE) 
+       WHERE id = ?`,
+      [code, userId]
+    );
+
+    // Save to lockout_logs
+    await pool.query(
+      `INSERT INTO lockout_logs (user_id, generated_code, reason) VALUES (?, ?, ?)`,
+      [userId, code, `Manual Override Code issued by ${req.user.role} (${req.user.id})`]
+    );
+
+    // Dispatch Telegram Alert with new code
+    try {
+      await sendTelegramSecurityAlert({
+        employeeName: users[0].full_name,
+        employeeEmail: users[0].email,
+        employeeId: users[0].employee_id || 'Staff',
+        employeeRole: users[0].role || 'Staff',
+        eventType: 'ADMIN_MANUAL_OVERRIDE_GENERATION',
+        reason: `Override code generated by Admin/HR (${req.user.role})`,
+        overrideCode: code,
+        clientIp: 'Admin Console',
+        clientDevice: 'Admin Console'
+      });
+    } catch (tgErr) {
+      console.warn('Telegram dispatch warning:', tgErr.message);
+    }
+
+    try {
+      emitToRoles(['Admin', 'HR'], 'security:lockout_updated', { userId, status: 'Locked', overrideCode: code });
+      emitToUser(userId, 'security:lockout_updated', { userId, status: 'Locked' });
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] Lockout override emission error:', wsErr.message);
+    }
+
+    res.json({
+      success: true,
+      overrideCode: code,
+      expiresIn: '30 minutes',
+      message: `4-Digit Override Code generated for ${users[0].full_name}: ${code} (Sent to Telegram)`
+    });
+
+  } catch (err) {
+    console.error('Generate override error:', err);
+    res.status(500).json({ error: 'Error generating override code: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 6. PUT /api/employees/:id
+// Update employee details
+// ----------------------------------------------------------------
+router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const userId = req.params.id;
+  const {
+    fullName,
+    phone,
+    role,
+    designation,
+    workMode,
+    currentAddress,
+    permanentAddress,
+    bankAccountNo,
+    ifscCode,
+    bankBranch,
+    basicPay,
+    hra,
+    pf,
+    otherAllowances
+  } = req.body;
+
+  try {
+    const [targetRows] = await pool.query('SELECT role FROM users WHERE id = ?', [userId]);
+    if (targetRows.length === 0) {
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+
+    if (targetRows[0].role === 'Admin' && req.user.role !== 'Admin') {
+      return res.status(403).json({ error: 'Only Admins can modify Admin accounts' });
+    }
+
+    if (role === 'Admin' && req.user.role !== 'Admin') {
+      return res.status(403).json({ error: 'Only Admins can assign the Admin role.' });
+    }
+
+    // Strict validation for edited fields
+    if (fullName !== undefined && fullName !== null && String(fullName).trim()) {
+      const nameCheck = validateFullName(fullName);
+      if (!nameCheck.valid) {
+        return res.status(400).json({ error: nameCheck.error });
+      }
+    }
+
+    if (designation !== undefined && designation !== null && String(designation).trim()) {
+      const desigCheck = validateDesignation(designation, 'Designation title');
+      if (!desigCheck.valid) {
+        return res.status(400).json({ error: desigCheck.error });
+      }
+    }
+
+    if (phone !== undefined && phone !== null && String(phone).trim()) {
+      const phoneCheck = validatePhone(phone);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({ error: phoneCheck.error });
+      }
+    }
+
+    if (bankAccountNo !== undefined && bankAccountNo !== null && String(bankAccountNo).trim()) {
+      const bCheck = validateBankAccountNo(bankAccountNo);
+      if (!bCheck.valid) {
+        return res.status(400).json({ error: bCheck.error });
+      }
+    }
+
+    if (ifscCode !== undefined && ifscCode !== null && String(ifscCode).trim()) {
+      const iCheck = validateIFSC(ifscCode);
+      if (!iCheck.valid) {
+        return res.status(400).json({ error: iCheck.error });
+      }
+    }
+
+    if (bankBranch !== undefined && bankBranch !== null && String(bankBranch).trim()) {
+      const brCheck = validateBranchName(bankBranch);
+      if (!brCheck.valid) {
+        return res.status(400).json({ error: brCheck.error });
+      }
+    }
+
+    const sanitizedWorkMode = ['Work From Home', 'Onsite'].includes(workMode) ? workMode : undefined;
+
+    await pool.query(
+      `UPDATE users 
+       SET full_name = COALESCE(?, full_name),
+           phone = COALESCE(?, phone),
+           role = COALESCE(?, role),
+           designation = COALESCE(?, designation),
+           work_mode = COALESCE(?, work_mode),
+           current_address = COALESCE(?, current_address),
+           permanent_address = COALESCE(?, permanent_address),
+           bank_account_no = COALESCE(?, bank_account_no),
+           ifsc_code = COALESCE(?, ifsc_code),
+           bank_branch = COALESCE(?, bank_branch)
+       WHERE id = ?`,
+      [
+        fullName !== undefined ? fullName : null,
+        phone !== undefined ? phone : null,
+        role !== undefined ? role : null,
+        designation !== undefined ? designation : null,
+        sanitizedWorkMode || null,
+        currentAddress !== undefined ? currentAddress : null,
+        permanentAddress !== undefined ? permanentAddress : null,
+        bankAccountNo !== undefined ? bankAccountNo : null,
+        ifscCode !== undefined ? ifscCode : null,
+        bankBranch !== undefined ? bankBranch : null,
+        userId
+      ]
+    );
+
+    if (basicPay !== undefined) {
+      const basic = parseInt(basicPay) || 0;
+      const h = parseInt(hra) || 0;
+      const p = parseInt(pf) || 0;
+      const o = parseInt(otherAllowances) || 0;
+      const gross = basic + h + o;
+
+      await pool.query(
+        `INSERT INTO salary_structure (user_id, basic_pay, hra, pf, other_allowances, gross_salary)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE basic_pay = VALUES(basic_pay), hra = VALUES(hra), pf = VALUES(pf), other_allowances = VALUES(other_allowances), gross_salary = VALUES(gross_salary)`,
+        [userId, basic, h, p, o, gross]
+      );
+    }
+
+    const [updatedRows] = await pool.query(
+      'SELECT id, email, full_name, role, designation, work_mode, status, phone, employee_id, avatar_url, created_at FROM users WHERE id = ?',
+      [userId]
+    );
+    const updatedEmp = updatedRows[0];
+
+    // Real-time synchronization for Employee Directory across all open sessions
+    emitToAll('employee:updated', { employee: updatedEmp, userId });
+
+    res.json({ message: 'Employee profile updated successfully', employee: updatedEmp });
+
+  } catch (err) {
+    console.error('Update employee error:', err);
+    res.status(500).json({ error: 'Error updating employee: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 7. POST /api/employees/check-onboarding-reminders
+// Manual trigger for 3-working-day pending onboarding check
+// ----------------------------------------------------------------
+import { checkAndDispatchPendingOnboardingReminders } from '../services/onboardingReminderService.js';
+
+router.post('/check-onboarding-reminders', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  try {
+    const result = await checkAndDispatchPendingOnboardingReminders();
+    res.json({
+      message: `Onboarding reminder scan complete. ${result.sentCount || 0} reminders dispatched.`,
+      result
+    });
+  } catch (err) {
+    console.error('Check onboarding reminders error:', err);
+    res.status(500).json({ error: 'Error running onboarding reminders check: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 8. DELETE /api/employees/:id
+// Admin / HR permanent delete
+// ----------------------------------------------------------------
+router.delete('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const userId = req.params.id;
+
+  try {
+    if (userId === req.user.id) {
+      return res.status(400).json({ error: 'Cannot delete your own active account' });
+    }
+
+    const [uRows] = await pool.query('SELECT role, full_name FROM users WHERE id = ?', [userId]);
+    if (uRows.length > 0 && uRows[0].role === 'Admin' && req.user.role !== 'Admin') {
+      return res.status(403).json({ error: 'Only Admins can delete Admin accounts' });
+    }
+
+    await pool.query('DELETE FROM users WHERE id = ?', [userId]);
+    res.json({ message: `Employee record permanently deleted.` });
+  } catch (err) {
+    console.error('Delete employee error:', err);
+    res.status(500).json({ error: 'Error deleting employee: ' + err.message });
+  }
+});
+
+export default router;

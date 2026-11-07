@@ -1,0 +1,492 @@
+import express from 'express';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import crypto from 'crypto';
+import { fileURLToPath } from 'url';
+import pool from '../db.js';
+import { authenticateToken } from '../middleware/auth.js';
+import { requireRoles } from '../middleware/role.js';
+import { validateTextLength } from '../middleware/validation.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const router = express.Router();
+
+const uploadDir = path.join(__dirname, '..', 'uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
+import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
+
+// ----------------------------------------------------------------
+// Multer Memory Configuration for Resume (PDF, DOC, DOCX) & Photo (JPG, PNG)
+// ----------------------------------------------------------------
+const memoryStorage = multer.memoryStorage();
+const upload = multer({
+  storage: memoryStorage,
+  limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
+});
+
+const applicationUpload = upload.fields([
+  { name: 'resume', maxCount: 1 },
+  { name: 'photo', maxCount: 1 }
+]);
+
+const DEFAULT_APPLICATION_FORM_SCHEMA = [
+  { id: 'full_name', label: 'Full Name', type: 'text', required: true },
+  { id: 'email', label: 'Email Address', type: 'email', required: true },
+  { id: 'phone', label: 'Phone Number', type: 'phone', required: true },
+  { id: 'resume', label: 'Resume / CV', type: 'file', allowedFormats: ['pdf', 'doc', 'docx'], maxSizeMB: 15, required: true },
+  { id: 'photo', label: 'Candidate Photo', type: 'image', allowedFormats: ['jpg', 'jpeg', 'png', 'webp'], maxSizeMB: 5, required: false }
+];
+
+// =========================================================================
+// EXTERNAL CAREERS API (For future external public careers website)
+// =========================================================================
+
+// ----------------------------------------------------------------
+// 1. GET /api/careers/public - List published active jobs for external website
+// ----------------------------------------------------------------
+router.get('/public', async (req, res) => {
+  try {
+    const [jobs] = await pool.query(`
+      SELECT id, title, department, location, work_mode, experience, salary_range, type, 
+             description, responsibilities, skills_required, eligibility, openings_count, 
+             application_deadline, status, application_form_schema, created_at
+      FROM job_postings
+      WHERE status = 'Active'
+      ORDER BY created_at DESC
+    `);
+
+    res.json({ jobs: jobs || [] });
+  } catch (err) {
+    res.status(500).json({ error: 'Error fetching public jobs: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 2. GET /api/careers/public/:jobId - Details of single published job
+// ----------------------------------------------------------------
+router.get('/public/:jobId', async (req, res) => {
+  try {
+    const [jobs] = await pool.query(
+      `SELECT * FROM job_postings WHERE id = ? AND status = 'Active'`,
+      [req.params.jobId]
+    );
+
+    if (jobs.length === 0) {
+      return res.status(404).json({ error: 'Job opening not found or is no longer active.' });
+    }
+
+    res.json({ job: jobs[0] });
+  } catch (err) {
+    res.status(500).json({ error: 'Error fetching job details: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 3. GET /api/careers/public/:jobId/form-config - Form schema for specific job
+// ----------------------------------------------------------------
+router.get('/public/:jobId/form-config', async (req, res) => {
+  try {
+    const [jobs] = await pool.query(
+      `SELECT id, title, department, status, application_form_schema FROM job_postings WHERE id = ?`,
+      [req.params.jobId]
+    );
+
+    if (jobs.length === 0) {
+      return res.status(404).json({ error: 'Job opening not found.' });
+    }
+
+    const job = jobs[0];
+    let schema = DEFAULT_APPLICATION_FORM_SCHEMA;
+    if (job.application_form_schema) {
+      try {
+        schema = typeof job.application_form_schema === 'string'
+          ? JSON.parse(job.application_form_schema)
+          : job.application_form_schema;
+      } catch {
+        schema = DEFAULT_APPLICATION_FORM_SCHEMA;
+      }
+    }
+
+    res.json({
+      jobId: job.id,
+      jobTitle: job.title,
+      status: job.status,
+      formSchema: schema
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Error fetching form configuration: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 4. POST /api/careers/apply/:jobId - Submit candidate application
+// ----------------------------------------------------------------
+router.post('/apply/:jobId', (req, res) => {
+  applicationUpload(req, res, async (err) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({ error: 'Uploaded file exceeds the maximum allowed size (20MB).' });
+      }
+      return res.status(400).json({ error: 'File upload error: ' + err.message });
+    } else if (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
+    const jobId = req.params.jobId;
+    const { 
+      candidateName, email, phone, experienceYears, 
+      currentCompany, portfolioUrl, coverNote, customResponses 
+    } = req.body;
+
+    if (!candidateName || !candidateName.trim() || !email || !email.trim()) {
+      return res.status(400).json({ error: 'Candidate Name and Email Address are required.' });
+    }
+
+    if (!req.files || !req.files.resume || req.files.resume.length === 0) {
+      return res.status(400).json({ error: 'Resume file (PDF, DOC, DOCX) is required.' });
+    }
+
+    try {
+      const [jobRows] = await pool.query('SELECT id, title, status FROM job_postings WHERE id = ?', [jobId]);
+      if (jobRows.length === 0) {
+        return res.status(404).json({ error: 'Job opening not found.' });
+      }
+      if (jobRows[0].status !== 'Active') {
+        return res.status(400).json({ error: 'This job opening is closed and no longer accepting applications.' });
+      }
+
+      const resumeFile = req.files.resume[0];
+      const secureResume = await processAndStoreSecureUpload({
+        fileBuffer: resumeFile.buffer,
+        originalFilename: resumeFile.originalname,
+        declaredMime: resumeFile.mimetype,
+        prefix: 'resume',
+        allowedTypes: ['pdf', 'doc', 'docx']
+      });
+      const resumeUrl = secureResume.fileUrl;
+
+      let photoUrl = null;
+      if (req.files.photo && req.files.photo.length > 0) {
+        const photoFile = req.files.photo[0];
+        const securePhoto = await processAndStoreSecureUpload({
+          fileBuffer: photoFile.buffer,
+          originalFilename: photoFile.originalname,
+          declaredMime: photoFile.mimetype,
+          prefix: 'photo',
+          allowedTypes: ['jpg', 'png']
+        });
+        photoUrl = securePhoto.fileUrl;
+      }
+
+      let customJson = null;
+      try {
+        customJson = typeof customResponses === 'string' ? customResponses : JSON.stringify(customResponses || {});
+      } catch {
+        customJson = '{}';
+      }
+
+      const [result] = await pool.query(
+        `INSERT INTO job_applications 
+         (job_id, candidate_name, email, phone, experience_years, current_company, 
+          resume_url, photo_url, portfolio_url, cover_note, custom_responses, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'New')`,
+        [
+          jobId,
+          candidateName.trim(),
+          email.trim(),
+          phone ? phone.trim() : null,
+          experienceYears ? experienceYears.trim() : null,
+          currentCompany ? currentCompany.trim() : null,
+          resumeUrl,
+          photoUrl,
+          portfolioUrl ? portfolioUrl.trim() : null,
+          coverNote ? coverNote.trim() : null,
+          customJson
+        ]
+      );
+
+      res.status(201).json({
+        message: 'Application submitted successfully!',
+        applicationId: result.insertId,
+        resumeUrl,
+        photoUrl
+      });
+    } catch (dbErr) {
+      console.error('Application submission error:', dbErr);
+      res.status(500).json({ error: 'Error submitting application: ' + dbErr.message });
+    }
+  });
+});
+
+// =========================================================================
+// ADMIN & HR INTERNAL MANAGEMENT ENDPOINTS
+// =========================================================================
+
+// ----------------------------------------------------------------
+// 5. GET /api/careers - Admin/HR List all jobs with applicant counts
+// ----------------------------------------------------------------
+router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  try {
+    const [jobs] = await pool.query(`
+      SELECT j.*, COUNT(a.id) as applicants_count
+      FROM job_postings j
+      LEFT JOIN job_applications a ON j.id = a.job_id
+      GROUP BY j.id
+      ORDER BY j.created_at DESC
+    `);
+
+    res.json({ jobs: jobs || [] });
+  } catch (err) {
+    res.status(500).json({ error: 'Error fetching job postings: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 6. GET /api/careers/applications - Admin/HR List all real applications
+// ----------------------------------------------------------------
+router.get('/applications', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const { jobId, status } = req.query;
+
+  try {
+    let jobQuery = 'SELECT * FROM job_postings ORDER BY created_at DESC';
+    let jobParams = [];
+    if (jobId) {
+      jobQuery = 'SELECT * FROM job_postings WHERE id = ?';
+      jobParams = [jobId];
+    }
+    const [jobs] = await pool.query(jobQuery, jobParams);
+
+    let appQuery = `
+      SELECT a.*, j.title as job_title, j.department as job_department, j.location as job_location
+      FROM job_applications a
+      JOIN job_postings j ON a.job_id = j.id
+      WHERE 1=1
+    `;
+    const appParams = [];
+    if (jobId && jobId !== 'all') {
+      appQuery += ' AND a.job_id = ?';
+      appParams.push(jobId);
+    }
+    if (status && status !== 'all') {
+      appQuery += ' AND a.status = ?';
+      appParams.push(status);
+    }
+    appQuery += ' ORDER BY a.created_at DESC';
+
+    const [applications] = await pool.query(appQuery, appParams);
+
+    // Group applications by jobId for nested accordion views
+    const nested = jobs.map(j => ({
+      ...j,
+      applicants: applications.filter(a => a.job_id === j.id)
+    }));
+
+    res.json({ jobs: nested, allApplications: applications || [] });
+  } catch (err) {
+    res.status(500).json({ error: 'Error fetching applications: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 7. POST /api/careers - Admin/HR Create new Job Posting
+// ----------------------------------------------------------------
+router.post('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const { 
+    title, department, location, workMode, experience, salaryRange, type, 
+    description, responsibilities, skillsRequired, eligibility, openingsCount, 
+    applicationDeadline, status, applicationFormSchema 
+  } = req.body;
+
+  if (!title || !title.trim() || !description || !description.trim()) {
+    return res.status(400).json({ error: 'Job Title and Job Description are required.' });
+  }
+
+  const descCheck = validateTextLength(description, 10000, 'Job description', true);
+  if (!descCheck.valid) {
+    return res.status(400).json({ error: descCheck.error });
+  }
+
+  if (responsibilities) {
+    const respCheck = validateTextLength(responsibilities, 10000, 'Job responsibilities', false);
+    if (!respCheck.valid) {
+      return res.status(400).json({ error: respCheck.error });
+    }
+  }
+
+  try {
+    const initialSchema = applicationFormSchema ? JSON.stringify(applicationFormSchema) : JSON.stringify(DEFAULT_APPLICATION_FORM_SCHEMA);
+
+    const [result] = await pool.query(
+      `INSERT INTO job_postings 
+       (title, department, location, work_mode, experience, salary_range, type, 
+        description, responsibilities, skills_required, eligibility, openings_count, 
+        application_deadline, status, application_form_schema, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        title.trim(),
+        department || 'Engineering',
+        location || 'Bangalore, India',
+        workMode || 'Hybrid',
+        experience || '2-4 Years',
+        salaryRange ? salaryRange.trim() : null,
+        type || 'Full-Time',
+        description.trim(),
+        responsibilities ? responsibilities.trim() : null,
+        skillsRequired ? skillsRequired.trim() : null,
+        eligibility ? eligibility.trim() : null,
+        openingsCount ? parseInt(openingsCount) : 1,
+        applicationDeadline || null,
+        status || 'Active',
+        initialSchema,
+        req.user.id
+      ]
+    );
+
+    res.status(201).json({ message: 'Job opening created successfully!', jobId: result.insertId });
+  } catch (err) {
+    res.status(500).json({ error: 'Error creating job opening: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 8. PUT /api/careers/:id - Admin/HR Update Job Posting details
+// ----------------------------------------------------------------
+router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const jobId = req.params.id;
+  const { 
+    title, department, location, workMode, experience, salaryRange, type, 
+    description, responsibilities, skillsRequired, eligibility, openingsCount, 
+    applicationDeadline, status, applicationFormSchema 
+  } = req.body;
+
+  if (description !== undefined && description !== null) {
+    const descCheck = validateTextLength(description, 10000, 'Job description', true);
+    if (!descCheck.valid) {
+      return res.status(400).json({ error: descCheck.error });
+    }
+  }
+
+  if (responsibilities !== undefined && responsibilities) {
+    const respCheck = validateTextLength(responsibilities, 10000, 'Job responsibilities', false);
+    if (!respCheck.valid) {
+      return res.status(400).json({ error: respCheck.error });
+    }
+  }
+
+  try {
+    const schemaJson = applicationFormSchema !== undefined ? JSON.stringify(applicationFormSchema) : undefined;
+
+    await pool.query(
+      `UPDATE job_postings 
+       SET title = COALESCE(?, title),
+           department = COALESCE(?, department),
+           location = COALESCE(?, location),
+           work_mode = COALESCE(?, work_mode),
+           experience = COALESCE(?, experience),
+           salary_range = COALESCE(?, salary_range),
+           type = COALESCE(?, type),
+           description = COALESCE(?, description),
+           responsibilities = COALESCE(?, responsibilities),
+           skills_required = COALESCE(?, skills_required),
+           eligibility = COALESCE(?, eligibility),
+           openings_count = COALESCE(?, openings_count),
+           application_deadline = COALESCE(?, application_deadline),
+           status = COALESCE(?, status),
+           application_form_schema = COALESCE(?, application_form_schema)
+       WHERE id = ?`,
+      [
+        title, department, location, workMode, experience, salaryRange, type,
+        description, responsibilities, skillsRequired, eligibility,
+        openingsCount ? parseInt(openingsCount) : null,
+        applicationDeadline, status, schemaJson, jobId
+      ]
+    );
+
+    res.json({ message: 'Job opening updated successfully!' });
+  } catch (err) {
+    res.status(500).json({ error: 'Error updating job opening: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 9. PUT /api/careers/:id/form-config - Admin/HR Save independent per-job form configuration
+// ----------------------------------------------------------------
+router.put('/:id/form-config', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const jobId = req.params.id;
+  const { formSchema } = req.body;
+
+  if (!Array.isArray(formSchema)) {
+    return res.status(400).json({ error: 'formSchema must be a valid array of form field objects.' });
+  }
+
+  try {
+    const schemaJson = JSON.stringify(formSchema);
+    await pool.query('UPDATE job_postings SET application_form_schema = ? WHERE id = ?', [schemaJson, jobId]);
+
+    res.json({ message: 'Application form configuration saved for this job!', jobId, formSchema });
+  } catch (err) {
+    res.status(500).json({ error: 'Error saving form configuration: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 10. PUT /api/careers/:id/status - Quick Toggle Status (Active / Draft / Closed)
+// ----------------------------------------------------------------
+router.put('/:id/status', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const jobId = req.params.id;
+  const { status } = req.body;
+
+  if (!status || !['Active', 'Draft', 'Closed'].includes(status)) {
+    return res.status(400).json({ error: "Valid status ('Active', 'Draft', 'Closed') is required." });
+  }
+
+  try {
+    await pool.query('UPDATE job_postings SET status = ? WHERE id = ?', [status, jobId]);
+    res.json({ message: `Job status updated to ${status}.` });
+  } catch (err) {
+    res.status(500).json({ error: 'Error updating job status: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 11. PUT /api/careers/applications/:id/status - Update Applicant Pipeline Stage
+// ----------------------------------------------------------------
+router.put('/applications/:id/status', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const appId = req.params.id;
+  const { status, hrFeedback } = req.body;
+
+  try {
+    await pool.query(
+      `UPDATE job_applications 
+       SET status = COALESCE(?, status),
+           hr_feedback = COALESCE(?, hr_feedback)
+       WHERE id = ?`,
+      [status, hrFeedback, appId]
+    );
+
+    res.json({ message: 'Candidate application status updated!' });
+  } catch (err) {
+    res.status(500).json({ error: 'Error updating application status: ' + err.message });
+  }
+});
+
+// ----------------------------------------------------------------
+// 12. DELETE /api/careers/:id - Delete Job Posting & Associated Applications
+// ----------------------------------------------------------------
+router.delete('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const jobId = req.params.id;
+  try {
+    await pool.query('DELETE FROM job_postings WHERE id = ?', [jobId]);
+    res.json({ message: 'Job opening deleted successfully.' });
+  } catch (err) {
+    res.status(500).json({ error: 'Error deleting job opening: ' + err.message });
+  }
+});
+
+export default router;

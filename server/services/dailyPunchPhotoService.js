@@ -1,0 +1,286 @@
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import sharp from 'sharp';
+import pool from '../db.js';
+import { emitToRoles } from './websocketService.js';
+import { getActiveShiftForUser, classifyAttendanceRecord } from './shiftService.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Storage directory for daily punch-in photos (protected / non-public)
+const DAILY_PUNCH_DIR = path.join(__dirname, '..', 'uploads', 'daily_punch_in');
+if (!fs.existsSync(DAILY_PUNCH_DIR)) {
+  fs.mkdirSync(DAILY_PUNCH_DIR, { recursive: true });
+}
+
+// Active Admin SSE client connections for real-time live updates
+const adminSSEClients = new Set();
+
+/**
+ * Returns YYYY-MM-DD for the configured business timezone (Asia/Kolkata / IST)
+ */
+export function getBusinessTodayStr(d = new Date()) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+  } catch (e) {
+    return d.toISOString().split('T')[0];
+  }
+}
+
+/**
+ * Ensures the daily_punch_in_photos table exists in MySQL
+ */
+export async function initDailyPunchTable() {
+  const createTableSql = `
+    CREATE TABLE IF NOT EXISTS \`daily_punch_in_photos\` (
+      \`id\` INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      \`user_id\` VARCHAR(36) NOT NULL,
+      \`date\` DATE NOT NULL,
+      \`image_path\` VARCHAR(500) NOT NULL,
+      \`punch_in_timestamp\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      \`updated_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY \`idx_daily_punch_user_date\` (\`user_id\`, \`date\`),
+      INDEX \`idx_daily_punch_date\` (\`date\`),
+      CONSTRAINT \`fk_daily_punch_user\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `;
+  try {
+    await pool.query(createTableSql);
+    console.log('✅ [DAILY_PUNCH_SERVICE] daily_punch_in_photos table verified.');
+  } catch (err) {
+    console.error('❌ [DAILY_PUNCH_SERVICE] Error initializing daily_punch_in_photos table:', err.message);
+  }
+}
+
+/**
+ * Saves or replaces the verified punch-in camera image for Staff / Intern.
+ * Does NOT run for Admin or HR.
+ * Does NOT overwrite user profile avatar.
+ */
+export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr }) {
+  // Apply to Staff, Intern, Accountant, and HR roles (Admin excluded)
+  if (role === 'Admin') {
+    return { skipped: true, reason: 'Role excluded from daily punch photo' };
+  }
+
+  if (!userId || !imageBase64) {
+    return { skipped: true, reason: 'Missing userId or image frame' };
+  }
+
+  const todayDate = dateStr || getBusinessTodayStr();
+
+  try {
+    // 1. Decode base64 frame
+    let cleanB64 = imageBase64;
+    if (cleanB64.includes(',')) {
+      cleanB64 = cleanB64.split(',')[1];
+    }
+    const rawBuffer = Buffer.from(cleanB64, 'base64');
+    if (!rawBuffer || rawBuffer.length === 0) {
+      throw new Error('Image frame buffer is empty');
+    }
+
+    // 2. Compress and optimize via Sharp (Reasonable resolution, clear face, small file footprint)
+    const optimizedBuffer = await sharp(rawBuffer)
+      .resize({
+        width: 640,
+        height: 640,
+        fit: 'inside',
+        withoutEnlargement: true
+      })
+      .jpeg({ quality: 85, mozjpeg: true })
+      .toBuffer();
+
+    // 3. Save deterministically (replacing any previous capture for the same employee on the same day)
+    const filename = `punch_${userId}_${todayDate}.jpg`;
+    const fullPath = path.join(DAILY_PUNCH_DIR, filename);
+
+    await fs.promises.writeFile(fullPath, optimizedBuffer);
+
+    // 4. Upsert into database
+    const relativeImagePath = `daily_punch_in/${filename}`;
+    await pool.query(
+      `INSERT INTO daily_punch_in_photos (user_id, date, image_path, punch_in_timestamp)
+       VALUES (?, ?, ?, NOW())
+       ON DUPLICATE KEY UPDATE 
+         image_path = VALUES(image_path),
+         punch_in_timestamp = NOW(),
+         updated_at = NOW()`,
+      [userId, todayDate, relativeImagePath]
+    );
+
+    // 5. Query full user details to broadcast real-time event to Admin Dashboards
+    const [userRows] = await pool.query(
+      `SELECT u.id as user_id, u.full_name, u.employee_id, u.role, u.designation,
+              a.check_in_time, a.status as attendance_status, dp.id as photo_id, dp.punch_in_timestamp
+       FROM users u
+       JOIN daily_punch_in_photos dp ON dp.user_id = u.id AND dp.date = ?
+       LEFT JOIN attendance a ON a.user_id = u.id AND a.date = ?
+       WHERE u.id = ?
+       LIMIT 1`,
+      [todayDate, todayDate, userId]
+    );
+
+    if (userRows.length > 0) {
+      const punchData = {
+        ...userRows[0],
+        photo_url: `/api/attendance/punch-in-photo/${userRows[0].photo_id}`
+      };
+      broadcastAdminPunchInEvent({
+        type: 'NEW_PUNCH_IN',
+        punch: punchData,
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    const newPhotoId = userRows.length > 0 ? userRows[0].photo_id : null;
+
+    // 6. Rolling Retention: Safely remove previous photo files & DB rows for this employee
+    if (newPhotoId) {
+      try {
+        const [oldPhotos] = await pool.query(
+          `SELECT id, image_path FROM daily_punch_in_photos 
+           WHERE user_id = ? AND id != ?`,
+          [userId, newPhotoId]
+        );
+
+        for (const old of oldPhotos) {
+          try {
+            if (old.image_path) {
+              const safeFilename = path.basename(old.image_path);
+              const oldFullPath = path.join(DAILY_PUNCH_DIR, safeFilename);
+              if (oldFullPath !== fullPath && fs.existsSync(oldFullPath)) {
+                await fs.promises.unlink(oldFullPath);
+              }
+            }
+          } catch (fileErr) {
+            console.warn('⚠️ [DAILY_PUNCH_SERVICE] Warning deleting previous photo file:', fileErr.message);
+          }
+        }
+
+        if (oldPhotos.length > 0) {
+          await pool.query(
+            `DELETE FROM daily_punch_in_photos WHERE user_id = ? AND id != ?`,
+            [userId, newPhotoId]
+          );
+        }
+      } catch (cleanupErr) {
+        console.warn('⚠️ [DAILY_PUNCH_SERVICE] Warning during rolling photo cleanup:', cleanupErr.message);
+      }
+    }
+
+    return {
+      success: true,
+      filename,
+      relativeImagePath,
+      date: todayDate,
+      photoId: newPhotoId
+    };
+
+  } catch (err) {
+    console.error('❌ [DAILY_PUNCH_SERVICE] Error saving daily punch-in photo:', err);
+    // Return failure info without throwing so attendance record is NOT rolled back
+    return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Fetches all Staff/Intern punch-ins for the specified day (defaults to business today)
+ */
+export async function getTodayPunchInRecords(dateStr) {
+  const targetDate = dateStr || getBusinessTodayStr();
+
+  const [rows] = await pool.query(
+    `SELECT dp.id as photo_id, dp.user_id, dp.date, dp.image_path, dp.punch_in_timestamp,
+            u.full_name, u.employee_id, u.role, u.designation, u.avatar_url,
+            a.id as attendance_id, a.check_in_time, a.status as attendance_status, a.distance_from_office
+     FROM daily_punch_in_photos dp
+     JOIN users u ON dp.user_id = u.id
+     LEFT JOIN attendance a ON a.user_id = u.id AND a.date = dp.date
+     WHERE dp.date = ?
+       AND u.role IN ('Staff', 'Intern', 'Accountant', 'HR')
+       AND (u.status != 'Terminated' OR u.status IS NULL)
+     ORDER BY dp.punch_in_timestamp DESC`,
+    [targetDate]
+  );
+
+  const enrichedRows = await Promise.all(rows.map(async (r) => {
+    const punchTime = r.check_in_time || r.punch_in_timestamp;
+    const activeShift = await getActiveShiftForUser(r.user_id, targetDate);
+    const classification = classifyAttendanceRecord(punchTime, activeShift, targetDate);
+    const isLate = classification.isLate || r.attendance_status === 'Late';
+
+    return {
+      photo_id: r.photo_id,
+      user_id: r.user_id,
+      date: r.date,
+      full_name: r.full_name,
+      employee_id: r.employee_id,
+      role: r.role,
+      designation: r.designation,
+      punch_in_time: punchTime,
+      status: isLate ? 'Late' : 'Present',
+      status_detail: classification.status,
+      isLate,
+      distance_from_office: r.distance_from_office,
+      photo_url: `/api/attendance/punch-in-photo/${r.photo_id}`
+    };
+  }));
+
+  return enrichedRows;
+}
+
+/**
+ * Returns full path to the image file given a photo record ID
+ */
+export async function getPunchInPhotoPathById(photoId) {
+  const [rows] = await pool.query(
+    'SELECT image_path FROM daily_punch_in_photos WHERE id = ? LIMIT 1',
+    [photoId]
+  );
+
+  if (rows.length === 0) return null;
+
+  const rawPath = rows[0].image_path;
+  const fullPath = path.isAbsolute(rawPath) ? rawPath : path.join(__dirname, '..', 'uploads', rawPath);
+  
+  if (fs.existsSync(fullPath)) {
+    return fullPath;
+  }
+  return null;
+}
+
+/**
+ * Subscribes an Admin SSE response stream for real-time punch-in notifications
+ */
+export function addAdminSSEClient(res) {
+  adminSSEClients.add(res);
+  res.on('close', () => {
+    adminSSEClients.delete(res);
+  });
+}
+
+/**
+ * Broadcasts punch-in event payload to all connected Admin dashboards
+ */
+export function broadcastAdminPunchInEvent(data) {
+  // SSE stream
+  const message = `data: ${JSON.stringify(data)}\n\n`;
+  for (const client of adminSSEClients) {
+    try {
+      client.write(message);
+    } catch (e) {
+      adminSSEClients.delete(client);
+    }
+  }
+
+  // WebSocket broadcast
+  try {
+    emitToRoles(['Admin', 'HR'], 'attendance:punch-in', data);
+  } catch (wsErr) {
+    console.error('[WEBSOCKET] Error in broadcastAdminPunchInEvent:', wsErr.message);
+  }
+}
