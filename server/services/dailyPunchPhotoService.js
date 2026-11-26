@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import pool from '../config/db.js';
 import { emitToRoles } from './websocketService.js';
 import { getActiveShiftForUser, classifyAttendanceRecord } from './shiftService.js';
+import { resolveIsLate } from './attendanceAdjustService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -196,7 +197,8 @@ export async function getTodayPunchInRecords(dateStr) {
   const [rows] = await pool.query(
     `SELECT dp.id as photo_id, dp.user_id, dp.date, dp.image_path, dp.punch_in_timestamp,
             u.full_name, u.employee_id, u.role, u.designation, u.avatar_url,
-            a.id as attendance_id, a.check_in_time, a.status as attendance_status, a.distance_from_office
+            a.id as attendance_id, a.check_in_time, a.check_out_time, a.status as attendance_status, a.distance_from_office,
+            a.status_override, a.adjusted_at, a.adjustment_note
      FROM daily_punch_in_photos dp
      JOIN users u ON dp.user_id = u.id
      LEFT JOIN attendance a ON a.user_id = u.id AND a.date = dp.date
@@ -211,10 +213,11 @@ export async function getTodayPunchInRecords(dateStr) {
     const punchTime = r.check_in_time || r.punch_in_timestamp;
     const activeShift = await getActiveShiftForUser(r.user_id, targetDate);
     const classification = classifyAttendanceRecord(punchTime, activeShift, targetDate);
-    const isLate = classification.isLate || r.attendance_status === 'Late';
+    const isLate = resolveIsLate({ status: r.attendance_status, status_override: r.status_override }, classification);
 
     return {
       photo_id: r.photo_id,
+      attendance_id: r.attendance_id,
       user_id: r.user_id,
       date: r.date,
       full_name: r.full_name,
@@ -223,8 +226,13 @@ export async function getTodayPunchInRecords(dateStr) {
       designation: r.designation,
       punch_in_time: punchTime,
       status: isLate ? 'Late' : 'Present',
-      status_detail: classification.status,
+      // An Admin/HR override replaces the shift classification everywhere it's shown
+      status_detail: Number(r.status_override) === 1 ? (isLate ? 'Late' : 'Present') : classification.status,
       isLate,
+      check_out_time: r.check_out_time || null,
+      status_override: Number(r.status_override) === 1,
+      adjusted_at: r.adjusted_at || null,
+      adjustment_note: r.adjustment_note || null,
       distance_from_office: r.distance_from_office,
       photo_url: `/api/attendance/punch-in-photo/${r.photo_id}`
     };

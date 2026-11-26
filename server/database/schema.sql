@@ -185,6 +185,10 @@ CREATE TABLE IF NOT EXISTS attendance (
   distance_from_office DECIMAL(10,2) DEFAULT NULL,
   status               VARCHAR(50)   NOT NULL DEFAULT 'Present',   -- Present / Late / Out of Time / Field Visit ...
   notes                TEXT          DEFAULT NULL,
+  status_override      TINYINT(1)    NOT NULL DEFAULT 0,           -- 1 = status set by Admin/HR (wins over shift rules)
+  adjusted_by          VARCHAR(36)   DEFAULT NULL,                 -- last Admin/HR who corrected this check-in
+  adjusted_at          DATETIME      DEFAULT NULL,
+  adjustment_note      VARCHAR(255)  DEFAULT NULL,
   created_at           DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_attendance_user_date (user_id, date),
@@ -227,6 +231,18 @@ CREATE TABLE IF NOT EXISTS attendance_requests (
   KEY idx_att_req_status_created (status, created_at),
   CONSTRAINT fk_att_req_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_att_req_reviewer FOREIGN KEY (reviewed_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Company holidays: Sundays are always off; any other date is a holiday only when Admin/HR marks it.
+CREATE TABLE IF NOT EXISTS company_holidays (
+  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  holiday_date  DATE         NOT NULL,
+  name          VARCHAR(120) NOT NULL,
+  created_by    VARCHAR(36)  DEFAULT NULL,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_company_holiday_date (holiday_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS leave_requests (

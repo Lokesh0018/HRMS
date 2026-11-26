@@ -4,7 +4,7 @@ import {
   MapPin, Clock, ShieldCheck, AlertTriangle, CheckCircle,
   Loader2, LogIn, LogOut, Navigation, Cpu, Globe, RefreshCw,
   Sparkles, CheckCircle2, Radar, Compass, FileText, Send, X,
-  AlertCircle, ChevronRight, Lock, Check, UserCheck, Filter, Calendar
+  AlertCircle, ChevronRight, Lock, Check, UserCheck, Filter, Calendar, CalendarOff
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -13,6 +13,7 @@ import { useRealtimeEvent } from '../../context/WebSocketContext';
 import { getCurrentPosition, calculateDistance } from '../../utils/geo';
 import { getDeviceFingerprint } from '../../utils/deviceFingerprint';
 import FaceAttendanceModal from '../../components/modals/FaceAttendanceModal';
+import { useTodayHoliday } from '../../hooks/useTodayHoliday';
 import { getIndianTodayStr, formatISTDate, formatISTTime, formatISTDateTime, formatISTTime12h } from '../../utils/timezone';
 
 // Helper to normalize any date representation (ISO string, Date object, YYYY-MM-DD) to local calendar 'YYYY-MM-DD'
@@ -644,6 +645,8 @@ export default function Attendance() {
   };
 
   const isCheckedIn = !!todayAttendance?.check_in_time;
+  // Sundays and Admin-marked company holidays: punch-in is closed
+  const { holiday: todayHoliday } = useTodayHoliday();
   const isCheckedOut = !!todayAttendance?.check_out_time;
 
   // -------------------------------------------------------------
@@ -1008,7 +1011,17 @@ export default function Attendance() {
             )}
 
             <div className="flex flex-col sm:flex-row gap-3">
-              {!isCheckedIn ? (
+              {!isCheckedIn && todayHoliday ? (
+                <div role="status" className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-900">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-amber-600 ring-1 ring-amber-200" aria-hidden="true">
+                    <CalendarOff size={18} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#0B1B3A]">Punch-in is closed today</p>
+                    <p className="text-xs text-amber-900/80">{todayHoliday.isSunday ? 'Sunday is a weekly off.' : `${todayHoliday.name} is a company holiday.`} See you on the next working day.</p>
+                  </div>
+                </div>
+              ) : !isCheckedIn ? (
                 punchInState.canPunchIn ? (
                   <div className="w-full flex flex-col sm:flex-row gap-3">
                     <button

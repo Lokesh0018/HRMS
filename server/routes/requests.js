@@ -1,4 +1,5 @@
 import express from 'express';
+import { getHolidayForDate } from '../utils/holidays.js';
 import jwt from 'jsonwebtoken';
 import pool from '../config/db.js';
 import { JWT_SECRET } from '../config/index.js';
@@ -495,6 +496,18 @@ router.post('/attendance', authenticateToken, async (req, res) => {
 
   if (type !== 'Late Punch-In' && type !== 'Early Check-Out') {
     return res.status(400).json({ error: "Type must be either 'Late Punch-In' or 'Early Check-Out'." });
+  }
+
+  // No punch-in requests on Sundays or company holidays
+  if (type === 'Late Punch-In') {
+    const holiday = await getHolidayForDate(String(date).slice(0, 10));
+    if (holiday) {
+      return res.status(400).json({
+        error: holiday.isSunday ? 'Sunday is a weekly off — punch-in requests are closed.' : `${holiday.name} is a company holiday — punch-in requests are closed.`,
+        isHoliday: true,
+        holiday
+      });
+    }
   }
 
   try {

@@ -26,7 +26,12 @@ import {
 } from '../services/dailyPunchPhotoService.js';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../config/index.js';
-import { emitToRoles, emitToUser } from '../services/websocketService.js';
+import { emitToRoles, emitToUser, emitToAll } from '../services/websocketService.js';
+import { ensureAttendanceAdjustColumns, resolveIsLate } from '../services/attendanceAdjustService.js';
+import {
+  getCompanyHolidaysForYear, getHolidayForDate, upsertCompanyHoliday, deleteCompanyHoliday,
+  isValidDateStr, isSundayStr
+} from '../utils/holidays.js';
 import { 
   getActiveShiftForUser, 
   evaluateShiftPunchStatus, 
@@ -76,6 +81,9 @@ export function getIstTimeParts(d = new Date()) {
 
 const router = express.Router();
 
+// Admin check-in corrections need a few audit columns on `attendance`
+ensureAttendanceAdjustColumns().catch((err) => console.error('[attendance] could not add adjustment columns:', err.message));
+
 function calculateDistanceInMeters(lat1, lon1, lat2, lon2) {
   const R = 6371e3;
   const φ1 = (lat1 * Math.PI) / 180;
@@ -114,6 +122,20 @@ router.post('/check-in', authenticateToken, async (req, res) => {
     );
     const currentUser = userRows[0] || {};
     const isWorkFromHome = isUserWorkFromHome(currentUser.work_mode);
+
+    // Holidays: no punch-in on Sundays or Admin-marked company holidays
+    if (currentUser.role !== 'Admin') {
+      const holidayToday = await getHolidayForDate(getBusinessTodayStr());
+      if (holidayToday) {
+        return res.status(403).json({
+          error: holidayToday.isSunday
+            ? 'Today is Sunday — a weekly off. Punch-in is closed.'
+            : `Today is a company holiday (${holidayToday.name}). Punch-in is closed.`,
+          isHoliday: true,
+          holiday: holidayToday
+        });
+      }
+    }
 
     // Geolocation coordinate check for Onsite workforce
     const hasValidCoords = latitude !== undefined && longitude !== undefined && latitude !== null && longitude !== null && !isNaN(parseFloat(latitude)) && !isNaN(parseFloat(longitude));
@@ -1147,9 +1169,12 @@ router.get('/calendar', authenticateToken, async (req, res) => {
       "SELECT COUNT(*) as total_active FROM users WHERE (status != 'Terminated' OR status IS NULL) AND role IN ('Staff', 'Intern', 'Accountant', 'HR')"
     );
 
+    // Sundays and company holidays are not counted as attendance days
+    const holidayDates = new Set((await getCompanyHolidaysForYear(parseInt(monthTarget.slice(0, 4), 10))).map(h => h.date));
     const calendarMap = {};
     rows.forEach(r => {
       const dateStr = typeof r.date === 'string' ? r.date : new Date(r.date).toISOString().split('T')[0];
+      if (isSundayStr(dateStr) || holidayDates.has(dateStr)) return;
       calendarMap[dateStr] = r.present_count;
     });
 
@@ -1222,13 +1247,13 @@ router.get('/daily-details', authenticateToken, async (req, res) => {
     const presentEmployees = await Promise.all(attendanceRows.map(async (att) => {
       const activeShift = await getActiveShiftForUser(att.user_id, targetDate);
       const classification = classifyAttendanceRecord(att.check_in_time, activeShift, targetDate);
-      const isLate = classification.isLate || att.status === 'Late';
+      const isLate = resolveIsLate(att, classification);
       const effectiveStatus = (att.status === 'Late' || isLate) ? (classification.status === 'OutOfTime' ? 'OutOfTime' : 'Late') : (att.status || 'Present');
 
       return {
         ...att,
         status: isLate ? 'Late' : 'Present',
-        status_detail: classification.status,
+        status_detail: Number(att.status_override) === 1 ? (isLate ? 'Late' : 'Present') : classification.status,
         isLate,
         isOutOfTime: classification.isOutOfTime,
         punch_in_time: att.check_in_time || att.daily_photo_timestamp || null,
@@ -1242,11 +1267,29 @@ router.get('/daily-details', authenticateToken, async (req, res) => {
     // Compile absent list (active Staff/Interns who did not punch in)
     const absentEmployees = allActiveUsers.filter(u => !presentUserIds.has(u.id));
 
+    // Holiday (Sunday or company holiday): attendance is not considered for this date
+    const holiday = await getHolidayForDate(targetDate);
+    if (holiday) {
+      return res.json({
+        date: targetDate,
+        totalActive: allActiveUsers.length,
+        presentCount: 0,
+        absentCount: 0,
+        isHoliday: true,
+        holiday,
+        ignoredCheckIns: presentEmployees.length,
+        presentEmployees: presentEmployees.map(p => ({ ...p, ignoredForHoliday: true })),
+        absentEmployees: []
+      });
+    }
+
     res.json({
       date: targetDate,
       totalActive: allActiveUsers.length,
       presentCount: presentEmployees.length,
       absentCount: absentEmployees.length,
+      isHoliday: false,
+      holiday: null,
       presentEmployees,
       absentEmployees
     });
@@ -1265,9 +1308,12 @@ router.get('/today-punch-ins', authenticateToken, requireRoles(['Admin', 'HR']),
   try {
     const todayStr = getBusinessTodayStr();
     const records = await getTodayPunchInRecords(todayStr);
+    const holiday = await getHolidayForDate(todayStr);
     res.json({
       date: todayStr,
-      count: records.length,
+      count: holiday ? 0 : records.length,
+      isHoliday: Boolean(holiday),
+      holiday,
       punchIns: records
     });
   } catch (err) {
@@ -1459,20 +1505,148 @@ router.get('/logs', authenticateToken, requireRoles(['Admin', 'HR']), async (req
 });
 
 // ----------------------------------------------------------------
-// 10. GET /api/attendance/holidays
-// Fetch year-aware Indian public holidays
+// 9B. PUT /api/attendance/:id/adjust   (Admin/HR)
+// Correct a recorded check-in: punch-in time (HH:MM, IST) and/or status.
+//   body: { checkInTime?: 'HH:MM', status?: 'auto' | 'Present' | 'Late', note?: string }
+//   status 'auto'  -> re-classify from the employee's shift for the (new) time
+//   status Present/Late -> Admin/HR override that wins over shift rules
 // ----------------------------------------------------------------
-import { getIndianHolidaysForYear } from '../utils/holidays.js';
+router.put('/:id/adjust', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const attendanceId = parseInt(req.params.id, 10);
+  const { checkInTime, status, note } = req.body || {};
+  if (!Number.isInteger(attendanceId) || attendanceId <= 0) return res.status(400).json({ error: 'Invalid attendance record.' });
+  if (checkInTime === undefined && status === undefined) return res.status(400).json({ error: 'Nothing to change.' });
+  if (checkInTime !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(checkInTime))) return res.status(400).json({ error: 'Punch-in time must be HH:MM (24-hour).' });
+  if (status !== undefined && !['auto', 'Present', 'Late'].includes(status)) return res.status(400).json({ error: 'Status must be auto, Present or Late.' });
+  const cleanNote = note ? String(note).trim().slice(0, 255) : null;
 
-router.get('/holidays', authenticateToken, async (req, res) => {
-  const { year } = req.query;
   try {
-    const targetYear = parseInt(year) || new Date().getFullYear();
-    const holidays = getIndianHolidaysForYear(targetYear);
-    res.json({ year: targetYear, holidays });
+    await ensureAttendanceAdjustColumns();
+    const [rows] = await pool.query(
+      `SELECT a.id, a.user_id, DATE_FORMAT(a.date, '%Y-%m-%d') AS date_str,
+              DATE_FORMAT(a.check_in_time, '%H:%i') AS in_hm, a.check_out_time, a.status, a.status_override,
+              u.role AS user_role
+       FROM attendance a JOIN users u ON u.id = a.user_id WHERE a.id = ? LIMIT 1`,
+      [attendanceId]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Attendance record not found.' });
+    const rec = rows[0];
+    if (rec.user_role === 'HR' && req.user.role !== 'Admin') return res.status(403).json({ error: 'Only Admins can adjust HR attendance.' });
+    if (rec.user_id === req.user.id) return res.status(403).json({ error: 'You can’t adjust your own attendance.' });
+
+    const newHm = checkInTime !== undefined ? String(checkInTime) : rec.in_hm;
+    const newCheckIn = `${rec.date_str} ${newHm}:00`; // IST wall-clock (DB session is +05:30)
+
+    // Not in the future, and before any recorded check-out
+    const todayStr = getBusinessTodayStr();
+    if (rec.date_str === todayStr) {
+      const [[{ now_hm }]] = await pool.query("SELECT DATE_FORMAT(NOW(), '%H:%i') AS now_hm");
+      if (newHm > now_hm) return res.status(400).json({ error: 'Punch-in time can’t be later than now.' });
+    }
+    if (rec.check_out_time) {
+      const [[{ out_hm }]] = await pool.query("SELECT DATE_FORMAT(?, '%H:%i') AS out_hm", [rec.check_out_time]);
+      if (newHm >= out_hm) return res.status(400).json({ error: `Punch-in must be before the punch-out time (${out_hm}).` });
+    }
+
+    // Resolve status
+    let finalStatus;
+    let override;
+    if (status === 'Present' || status === 'Late') {
+      finalStatus = status;
+      override = 1;
+    } else if (status === 'auto' || Number(rec.status_override) !== 1) {
+      const shift = await getActiveShiftForUser(rec.user_id, rec.date_str);
+      const cls = classifyAttendanceRecord(new Date(`${rec.date_str}T${newHm}:00+05:30`), shift, rec.date_str);
+      finalStatus = cls.isLate ? 'Late' : 'Present';
+      override = 0;
+    } else {
+      finalStatus = rec.status; // keep an existing override when only the time changes
+      override = 1;
+    }
+
+    await pool.query(
+      `UPDATE attendance
+       SET check_in_time = ?,
+           status = ?,
+           status_override = ?,
+           working_hours = IF(check_out_time IS NULL, working_hours, ROUND(TIMESTAMPDIFF(SECOND, ?, check_out_time) / 3600, 2)),
+           adjusted_by = ?, adjusted_at = NOW(), adjustment_note = ?
+       WHERE id = ?`,
+      [newCheckIn, finalStatus, override, newCheckIn, req.user.id, cleanNote, attendanceId]
+    );
+
+    const payload = { attendanceId, userId: rec.user_id, date: rec.date_str, checkInTime: newCheckIn, status: finalStatus, statusOverride: Boolean(override) };
+    try {
+      emitToRoles(['Admin', 'HR'], 'attendance:adjusted', payload);
+      emitToUser(rec.user_id, 'attendance:adjusted', payload);
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] attendance:adjusted emission error:', wsErr.message);
+    }
+
+    res.json({ message: `Check-in updated to ${newHm} · ${finalStatus === 'Late' ? 'Late' : 'On time'}${override ? ' (set by admin)' : ''}.`, ...payload });
+  } catch (err) {
+    console.error('Adjust attendance error:', err);
+    res.status(500).json({ error: 'Error adjusting attendance.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 10. Holidays (Sunday = weekly off; other days only when Admin/HR marks them)
+//   GET    /api/attendance/holidays?year=YYYY   -> company holidays for the year
+//   GET    /api/attendance/holidays/today       -> today's status (for punch UI / banner)
+//   POST   /api/attendance/holidays             -> { date, name }   (Admin/HR)
+//   DELETE /api/attendance/holidays/:date                           (Admin/HR)
+// ----------------------------------------------------------------
+router.get('/holidays', authenticateToken, async (req, res) => {
+  try {
+    const targetYear = parseInt(req.query.year, 10) || new Date().getFullYear();
+    const holidays = await getCompanyHolidaysForYear(targetYear);
+    res.json({ year: targetYear, holidays, weeklyOff: ['Sunday'] });
   } catch (err) {
     console.error('Error fetching holidays:', err);
     res.status(500).json({ error: 'Error fetching holidays.' });
+  }
+});
+
+router.get('/holidays/today', authenticateToken, async (req, res) => {
+  try {
+    const date = getBusinessTodayStr();
+    const holiday = await getHolidayForDate(date);
+    res.json({ date, isHoliday: Boolean(holiday), holiday });
+  } catch (err) {
+    console.error('Error fetching today holiday status:', err);
+    res.status(500).json({ error: 'Error fetching holiday status.' });
+  }
+});
+
+router.post('/holidays', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const date = String(req.body?.date || '').trim();
+  const name = String(req.body?.name || '').trim().replace(/\s+/g, ' ');
+  if (!isValidDateStr(date)) return res.status(400).json({ error: 'A valid date (YYYY-MM-DD) is required.' });
+  if (isSundayStr(date)) return res.status(400).json({ error: 'Sundays are already a weekly off.' });
+  if (date < getBusinessTodayStr()) return res.status(400).json({ error: 'Holidays can only be marked for today or a future date.' });
+  if (name.length < 2 || name.length > 120) return res.status(400).json({ error: 'Holiday name must be 2–120 characters.' });
+  try {
+    const holiday = await upsertCompanyHoliday(date, name, req.user.id);
+    emitToAll('holidays:updated', { action: 'added', holiday });
+    res.json({ message: `${date} marked as a holiday: ${name}.`, holiday });
+  } catch (err) {
+    console.error('Error saving holiday:', err);
+    res.status(500).json({ error: 'Error saving holiday.' });
+  }
+});
+
+router.delete('/holidays/:date', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const date = String(req.params.date || '').trim();
+  if (!isValidDateStr(date)) return res.status(400).json({ error: 'A valid date (YYYY-MM-DD) is required.' });
+  try {
+    const removed = await deleteCompanyHoliday(date);
+    if (!removed) return res.status(404).json({ error: 'No holiday is marked on that date.' });
+    emitToAll('holidays:updated', { action: 'removed', date });
+    res.json({ message: `Holiday on ${date} removed.`, date });
+  } catch (err) {
+    console.error('Error removing holiday:', err);
+    res.status(500).json({ error: 'Error removing holiday.' });
   }
 });
 
@@ -1544,7 +1718,7 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
               DATE_FORMAT(a.date, '%Y-%m-%d') as date_str,
               a.check_in_time, a.check_out_time, a.working_hours,
               a.device_fingerprint, a.ip_address, a.latitude, a.longitude, a.distance_from_office,
-              a.status, a.notes,
+              a.status, a.notes, a.status_override,
               dp.id as daily_punch_photo_id, dp.punch_in_timestamp as daily_photo_timestamp
        FROM attendance a
        LEFT JOIN daily_punch_in_photos dp ON dp.user_id = a.user_id AND dp.date = a.date
@@ -1574,7 +1748,8 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
            DATE_FORMAT(requested_to_date, '%Y-%m') = ? OR
            (requested_from_date <= ? AND requested_to_date >= ?)
          )`,
-      [resolvedUserId, monthTarget, monthTarget, `${monthTarget}-31`, `${monthTarget}-01`]
+      // Real last day of the month (e.g. 2026-11-30) — '-31' is an invalid DATE in 30-day months and Feb
+      [resolvedUserId, monthTarget, monthTarget, `${monthTarget}-${String(new Date(yearNum, monthNum, 0).getDate()).padStart(2, '0')}`, `${monthTarget}-01`]
     );
 
     // 4. Fetch task reports / work done for this user in this month
@@ -1598,8 +1773,8 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
       }
     });
 
-    // 5. Fetch Indian public holidays
-    const holidaysList = getIndianHolidaysForYear(yearNum);
+    // 5. Company holidays (Admin-marked). Sundays are handled as weekly off below.
+    const holidaysList = await getCompanyHolidaysForYear(yearNum);
     const holidaysMap = {};
     holidaysList.forEach(h => {
       holidaysMap[h.date] = h;
@@ -1647,13 +1822,13 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
       let isLate = false;
       let isOutOfTime = false;
 
-      if (attRecord) {
+      if (attRecord && !holiday && !isWeekend) {
         isPresent = true;
         totalPresent++;
         const activeShift = await getActiveShiftForUser(resolvedUserId, dateStr);
         const classification = classifyAttendanceRecord(attRecord.check_in_time, activeShift, dateStr);
-        isLate = classification.isLate || attRecord.status === 'Late';
-        isOutOfTime = classification.isOutOfTime;
+        isLate = resolveIsLate(attRecord, classification);
+        isOutOfTime = Number(attRecord.status_override) === 1 ? false : classification.isOutOfTime;
         dayStatus = isLate ? 'Late' : (classification.status === 'Present' ? 'Present' : (attRecord.status || 'Present'));
       } else if (holiday) {
         dayStatus = 'Holiday';

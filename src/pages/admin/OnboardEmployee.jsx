@@ -350,8 +350,8 @@ export default function OnboardEmployee() {
           <form onSubmit={handleSubmit} className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
 
             {/* ---- Candidate list ---- */}
-            <section className="rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:sticky lg:top-4 lg:col-span-4">
-              <div className="border-b border-slate-100 p-4">
+            <section className="flex flex-col rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:sticky lg:top-6 lg:col-span-4 lg:max-h-[calc(100dvh-8rem)] lg:overflow-hidden">
+              <div className="shrink-0 border-b border-slate-100 p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="flex items-center gap-2 font-display text-[15px] font-bold text-[#0B1B3A]"><Users size={16} className="text-[#246BDE]" aria-hidden="true" /> Pending candidates</h2>
                   <button type="button" onClick={fetchEmployees} aria-label="Refresh list" title="Refresh" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
@@ -364,7 +364,7 @@ export default function OnboardEmployee() {
                   <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or email…" className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15" />
                 </label>
               </div>
-              <div role="radiogroup" aria-label="Choose a candidate" className="max-h-[440px] space-y-1 overflow-y-auto p-2">
+              <div role="radiogroup" aria-label="Choose a candidate" className="max-h-[440px] space-y-1 overflow-y-auto overscroll-contain p-2 lg:max-h-none lg:min-h-0 lg:flex-1">
                 {visiblePending.length === 0 ? (
                   <p className="px-3 py-6 text-center text-xs text-slate-500">No candidates match “{query}”.</p>
                 ) : visiblePending.map((emp) => {

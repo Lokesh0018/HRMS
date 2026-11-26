@@ -614,6 +614,8 @@ export default function AdminOverview() {
 
   const [employees, setEmployees] = useState([]);
   const [todayPunchIns, setTodayPunchIns] = useState([]);
+  // Sunday / company holiday: today's check-ins are not counted
+  const [todayHoliday, setTodayHoliday] = useState(null);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [attendanceRequests, setAttendanceRequests] = useState([]);
   const [fieldVisitRequests, setFieldVisitRequests] = useState([]);
@@ -647,7 +649,7 @@ export default function AdminOverview() {
 
     await Promise.allSettled([
       run('employees', api.get('/employees'), (d) => setEmployees(d.employees || [])),
-      run('attendance', api.get('/attendance/today-punch-ins'), (d) => setTodayPunchIns(d.punchIns || [])),
+      run('attendance', api.get('/attendance/today-punch-ins'), (d) => { setTodayHoliday(d.holiday || null); setTodayPunchIns(d.isHoliday ? [] : (d.punchIns || [])); }),
       run('leaves', api.get('/requests/admin/active'), (d) => setLeaveRequests(d.activeRequests || [])),
       run('attendanceRequests', api.get('/requests/attendance/admin/active'), (d) => setAttendanceRequests(d.activeRequests || [])),
       run('fieldVisits', api.get('/requests/field-visit/admin/active'), (d) => setFieldVisitRequests(d.activeRequests || [])),
@@ -742,7 +744,7 @@ export default function AdminOverview() {
     return { onLeaveTodayCount: today.size, upcomingLeaveCount: upcoming.size };
   }, [approvedLeaves, todayStart]);
 
-  const notCheckedInCount = Math.max(0, activeEmployeesCount - presentCount - onLeaveTodayCount);
+  const notCheckedInCount = todayHoliday ? 0 : Math.max(0, activeEmployeesCount - presentCount - onLeaveTodayCount);
   const attendanceRate = pct(presentCount, activeEmployeesCount);
 
   const allTrendDays = useMemo(() => lastWorkingDays(Math.max(...RANGES), now).map((d) => {

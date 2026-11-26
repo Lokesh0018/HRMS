@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import { ProtectedAvatar, ProtectedImage } from '../../utils/fileClient';
 import { IST_TIMEZONE, formatISTTime12h } from '../../utils/timezone';
@@ -21,7 +20,6 @@ function formatToIST12h(timeVal) {
 
 export default function AttendanceLog() {
   const { user, token } = useAuth();
-  const { themeConfig } = useTheme();
 
   const isAdmin = user?.role === 'Admin';
   const isPrivileged = user?.role === 'Admin' || user?.role === 'HR';
@@ -48,6 +46,11 @@ export default function AttendanceLog() {
   const [loadingTodayPunchIns, setLoadingTodayPunchIns] = useState(true);
   const [sseConnected, setSseConnected] = useState(false);
   const [previewModal, setPreviewModal] = useState({ isOpen: false, punch: null });
+  const [showAllPunches, setShowAllPunches] = useState(false);
+  // Correct a check-in from the photo preview (time + status)
+  const [adjust, setAdjust] = useState({ time: '', status: 'auto', note: '', saving: false, error: '', saved: '' });
+  // Mark/remove a company holiday for the selected date
+  const [holidayForm, setHolidayForm] = useState({ open: false, name: '', saving: false, error: '' });
 
   const [statusTab, setStatusTab] = useState('all'); // 'all' | 'present' | 'absent'
   const [roleFilter, setRoleFilter] = useState('all'); // 'all' | 'Staff' | 'Intern'
@@ -55,6 +58,14 @@ export default function AttendanceLog() {
 
   const [loadingCalendar, setLoadingCalendar] = useState(true);
   const [loadingDaily, setLoadingDaily] = useState(true);
+
+  // Esc closes the photo preview
+  useEffect(() => {
+    if (!previewModal.isOpen) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setPreviewModal({ isOpen: false, punch: null }); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [previewModal.isOpen]);
 
   // Real-Time WebSocket Listeners for Attendance & Workforce Synchronization
   useRealtimeEvent('attendance:punch-in', (rawPayload) => {
@@ -365,1039 +376,759 @@ export default function AttendanceLog() {
     }
   };
 
+  // A check-in was corrected (here or in another admin tab)
+  useRealtimeEvent('attendance:adjusted', () => {
+    fetchTodayPunchIns();
+    fetchDailyDetails();
+    fetchCalendarData();
+    if (selectedEmployeeId) fetchUserCalendar(selectedEmployeeId, currentMonth);
+  }, [selectedEmployeeId, currentMonth, selectedDate]);
+
+  // Holidays changed (here or in another admin tab) -> refresh calendars
+  useRealtimeEvent('holidays:updated', () => {
+    fetchCalendarData();
+    fetchDailyDetails();
+    if (selectedEmployeeId) fetchUserCalendar(selectedEmployeeId, currentMonth);
+  }, [selectedEmployeeId, currentMonth, selectedDate]);
+
+  const refreshAfterHolidayChange = () => {
+    fetchCalendarData();
+    if (selectedEmployeeId) fetchUserCalendar(selectedEmployeeId, currentMonth);
+  };
+
+  const saveHoliday = async (e) => {
+    e?.preventDefault();
+    const name = holidayForm.name.trim();
+    if (name.length < 2) { setHolidayForm((f) => ({ ...f, error: 'Give the holiday a name (at least 2 characters).' })); return; }
+    setHolidayForm((f) => ({ ...f, saving: true, error: '' }));
+    try {
+      await api.post('/attendance/holidays', { date: selectedDate, name });
+      setHolidayForm({ open: false, name: '', saving: false, error: '' });
+      refreshAfterHolidayChange();
+    } catch (err) {
+      setHolidayForm((f) => ({ ...f, saving: false, error: err.data?.error || err.message || 'Couldn’t save the holiday.' }));
+    }
+  };
+
+  const removeHoliday = async () => {
+    setHolidayForm((f) => ({ ...f, saving: true, error: '' }));
+    try {
+      await api.delete(`/attendance/holidays/${selectedDate}`);
+      setHolidayForm({ open: false, name: '', saving: false, error: '' });
+      refreshAfterHolidayChange();
+    } catch (err) {
+      setHolidayForm((f) => ({ ...f, saving: false, error: err.data?.error || err.message || 'Couldn’t remove the holiday.' }));
+    }
+  };
+
+  /* ---------------- View helpers (presentation only) ---------------- */
+  const monthLabel = new Date(currentMonth + '-01T00:00:00').toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+  const dateLabel = new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+  const localToday = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  const isSundayDate = (ds) => new Date(ds + 'T00:00:00').getDay() === 0;
+  const selectedIsSunday = isSundayDate(selectedDate);
+  const selectedIsPast = selectedDate < localToday;
+  const isLateRow = (p) => p.status === 'Late' || p.isLate || p.status_detail === 'OutOfTime';
+  const dayIsHoliday = Boolean(dailyDetails.isHoliday);
+  const lateCount = dayIsHoliday ? 0 : dailyDetails.presentEmployees.filter(isLateRow).length;
+  const onTimeCount = Math.max(0, dailyDetails.presentCount - lateCount);
+  const attendancePct = dailyDetails.totalActive > 0 ? Math.round((dailyDetails.presentCount / dailyDetails.totalActive) * 100) : 0;
+  const maxDayCount = Math.max(1, ...Object.values(calendarSummary).map((v) => (typeof v === 'number' ? v : (v?.present_count || 0))));
+  const visiblePunches = showAllPunches ? todayPunchIns : todayPunchIns.slice(0, 8);
+
+  const clearSelection = () => { setSelectedEmployeeId(null); setUserCalendarData(null); };
+  const toISTHm = (t) => {
+    if (!t) return '';
+    const d = new Date(t);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('en-GB', { timeZone: IST_TIMEZONE || 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+  const openPreview = (item, photoUrl) => {
+    const punchTime = item.punch_in_time || item.check_in_time || item.daily_photo_timestamp || null;
+    setPreviewModal({ isOpen: true, punch: { ...item, ...(photoUrl ? { photo_url: photoUrl } : {}), punch_in_time: punchTime, check_in_time: punchTime } });
+    setAdjust({ time: toISTHm(punchTime), status: isLateRow(item) ? 'Late' : 'Present', note: '', saving: false, error: '', saved: '' });
+  };
+
+  const saveAdjustment = async (e) => {
+    e.preventDefault();
+    const punch = previewModal.punch;
+    const attendanceId = punch?.attendance_id ?? punch?.id;
+    if (!attendanceId) { setAdjust((a) => ({ ...a, error: 'This check-in can’t be edited (no attendance record found).' })); return; }
+    const originalHm = toISTHm(punch.punch_in_time);
+    const currentStatus = isLateRow(punch) ? 'Late' : 'Present';
+    const payload = {};
+    if (adjust.time && adjust.time !== originalHm) payload.checkInTime = adjust.time;
+    if (adjust.status !== currentStatus) payload.status = adjust.status;          // admin picked a status -> override
+    else if (payload.checkInTime && !punch.status_override) payload.status = 'auto'; // only time moved -> re-check vs shift
+    if (!payload.checkInTime && !payload.status) { setAdjust((a) => ({ ...a, error: 'Change the time or status first.' })); return; }
+    setAdjust((a) => ({ ...a, saving: true, error: '', saved: '' }));
+    try {
+      const res = await api.put(`/attendance/${attendanceId}/adjust`, payload);
+      const newTime = res?.checkInTime ? new Date(`${res.checkInTime.replace(' ', 'T')}+05:30`).toISOString() : punch.punch_in_time;
+      setPreviewModal((m) => ({ ...m, punch: { ...m.punch, punch_in_time: newTime, check_in_time: newTime, status: res?.status || m.punch.status, isLate: res?.status === 'Late', status_detail: res?.status === 'Late' ? 'Late' : 'Present', status_override: Boolean(res?.statusOverride) } }));
+      setAdjust((a) => ({ ...a, saving: false, note: '', time: res?.checkInTime ? res.checkInTime.slice(11, 16) : a.time, status: res?.status === 'Late' ? 'Late' : 'Present', saved: res?.message || 'Check-in updated.' }));
+      fetchTodayPunchIns();
+      fetchDailyDetails();
+      fetchCalendarData();
+      if (selectedEmployeeId) fetchUserCalendar(selectedEmployeeId, currentMonth);
+    } catch (err) {
+      setAdjust((a) => ({ ...a, saving: false, error: err.data?.error || err.message || 'Couldn’t update the check-in.' }));
+    }
+  };
+
+  const ROLE_TONE = {
+    Staff: 'bg-blue-50 text-[#1A56B7] border-blue-100',
+    Intern: 'bg-sky-50 text-sky-700 border-sky-100',
+    HR: 'bg-indigo-50 text-indigo-700 border-indigo-100',
+    Accountant: 'bg-teal-50 text-teal-700 border-teal-100'
+  };
+  const card = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
+  const navBtn = 'flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-[#246BDE]';
+
+  const kpis = [
+    { label: 'Present', value: dailyDetails.presentCount, note: dayIsHoliday ? `Holiday · ${dailyDetails.ignoredCheckIns || 0} early check-in${dailyDetails.ignoredCheckIns === 1 ? '' : 's'} not counted` : `${attendancePct}% of ${dailyDetails.totalActive} active`, icon: UserCheck, tone: 'bg-emerald-50 text-emerald-600 border-emerald-100' },
+    { label: 'Absent / off', value: dailyDetails.absentCount, note: selectedIsSunday ? 'Sunday · weekly off' : selectedHoliday ? `Holiday · ${selectedHoliday.name}` : 'Not checked in', icon: UserX, tone: 'bg-rose-50 text-rose-600 border-rose-100' },
+    { label: 'On time', value: onTimeCount, note: 'Checked in within shift', icon: CheckCircle2, tone: 'bg-blue-50 text-[#246BDE] border-blue-100' },
+    { label: 'Late', value: lateCount, note: dailyDetails.presentCount ? `${Math.round((lateCount / dailyDetails.presentCount) * 100)}% of check-ins` : 'No check-ins yet', icon: Clock, tone: 'bg-amber-50 text-amber-600 border-amber-100' }
+  ];
+
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-7xl mx-auto pb-12">
-      
-      {/* Header */}
-      <div className="vibrant-glass-card p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-blue-400/15 via-indigo-500/10 to-transparent rounded-full blur-3xl pointer-events-none"></div>
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
 
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="p-2 rounded-2xl shadow-xs" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <CalendarIcon size={20} />
-            </div>
-            <span className="text-xs font-black uppercase tracking-widest" style={{ color: themeConfig.primary }}>
-              Workforce Attendance & National Calendar
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
-            Calendar Attendance & Holiday Log
-          </h1>
-          <p className="text-slate-500 text-xs sm:text-sm mt-1 font-medium">
-            Click any Employee or Intern from the right-side console to view their complete individual monthly attendance directly across the calendar.
-          </p>
-        </div>
-
-        {/* Interactive Month Navigator & Specific Date Picker */}
-        <div className="flex flex-wrap items-center gap-3 relative z-10">
-          
-          {/* Shift Month Navigator */}
-          <div className="flex items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
-            <button 
-              type="button"
-              onClick={handlePrevMonth} 
-              className="p-1.5 rounded-xl hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-              title="Previous Month"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <span className="font-mono text-xs font-black text-slate-950 px-2 min-w-[80px] text-center">
-              {new Date(currentMonth + '-01').toLocaleString('default', { month: 'short', year: 'numeric' })}
-            </span>
-            <button 
-              type="button"
-              onClick={handleNextMonth} 
-              className="p-1.5 rounded-xl hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-              title="Next Month"
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-
-          {/* Specific Date Picker */}
-          <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-2xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold text-slate-500">Pick Date:</span>
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="bg-transparent border-0 font-bold text-xs text-slate-900 focus:outline-none cursor-pointer"
-            />
-          </div>
-
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* ADMIN & HR DASHBOARD: TODAY'S PUNCH-IN BIOMETRIC PHOTO SHOWCASE SECTION     */}
-      {/* ========================================================================= */}
-      {isPrivileged && (
-        <div className="vibrant-glass-card p-6 sm:p-8 space-y-6 relative overflow-hidden border border-sky-100 shadow-xl shadow-sky-500/5">
-          {/* Ambient Glow */}
-          <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-sky-400/10 via-indigo-400/5 to-transparent rounded-full blur-3xl pointer-events-none"></div>
-
-          {/* Section Title & Real-Time Status Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10 pb-4 border-b border-slate-100/90">
-            <div className="flex items-center gap-3">
-              <div 
-                className="p-3 rounded-2xl shadow-sm text-white flex items-center justify-center"
-                style={{ background: themeConfig.gradient }}
-              >
-                <Camera size={22} className="stroke-[2.2]" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-black text-slate-950 tracking-tight">
-                    Today's Punch-In
-                  </h2>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-sky-100 text-sky-800 border border-sky-200">
-                    Live Photo Stream
+      {/* ================= Banner ================= */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
+        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
+        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
+        <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="max-w-2xl space-y-1.5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+              <CalendarDays size={12} className="text-blue-300" aria-hidden="true" /> Attendance
+              {isPrivileged && (
+                <>
+                  <span className="text-white/30" aria-hidden="true">•</span>
+                  <span className="inline-flex items-center gap-1.5 font-normal normal-case tracking-normal text-slate-300">
+                    <span className={`h-1.5 w-1.5 rounded-full ${sseConnected ? 'animate-pulse bg-emerald-400' : 'bg-slate-400'}`} aria-hidden="true" />
+                    {sseConnected ? 'Live' : 'Connecting…'}
                   </span>
-                </div>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Verified facial recognition frames captured during today's successful staff & intern check-ins.
-                </p>
+                </>
+              )}
+            </div>
+            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Attendance Log</h1>
+            <p className="text-xs text-slate-300 lg:text-sm">Pick a day to see who checked in, or pick an employee to see their whole month.</p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            <label className="flex h-10 items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3 text-xs text-slate-200 transition-colors focus-within:border-white/40 hover:bg-white/15">
+              <CalendarIcon size={15} className="text-blue-300" aria-hidden="true" />
+              <span className="sr-only">Pick a date</span>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+                className="cursor-pointer bg-transparent text-xs font-semibold text-white outline-none [color-scheme:dark]"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => setSelectedDate(localToday)}
+              disabled={selectedDate === localToday}
+              className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default disabled:opacity-60"
+            >
+              <RotateCcw size={14} aria-hidden="true" /> Today
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* ================= Day summary ================= */}
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5" aria-label={`Summary for ${dateLabel}`}>
+        {kpis.map((k) => (
+          <div key={k.label} className={`${card} flex flex-col justify-between p-4 sm:p-5`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{k.label}</span>
+                {loadingDaily && !dailyDetails.totalActive
+                  ? <span className="mt-1.5 block h-7 w-12 animate-pulse rounded-md bg-slate-100" />
+                  : <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#0F172A]">{k.value}</p>}
+              </div>
+              <span className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border sm:flex ${k.tone}`}>
+                <k.icon size={19} aria-hidden="true" />
+              </span>
+            </div>
+            <p className="mt-3 truncate border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">{k.note}</p>
+          </div>
+        ))}
+      </section>
+
+      {/* ================= Today's check-in photos (Admin/HR) ================= */}
+      {isPrivileged && (
+        <section className={`${card} p-4 sm:p-5`}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Camera size={18} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
+              <div className="min-w-0">
+                <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">Today’s check-in photos</h2>
+                <p className="mt-0.5 text-xs text-slate-500">Face-verified frames captured at punch-in. Select one to inspect.</p>
               </div>
             </div>
-
-            {/* Live SSE Telemetry Indicator */}
-            <div className="flex items-center gap-3 self-start sm:self-auto">
-              <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-white border border-slate-200 shadow-xs">
-                <span className={`w-2.5 h-2.5 rounded-full ${sseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'}`}></span>
-                <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
-                  {sseConnected ? 'Live Real-Time Active' : 'Connecting Stream...'}
-                </span>
-              </div>
-
-              <div className="px-3.5 py-1.5 rounded-2xl bg-slate-950 text-white font-mono text-xs font-black shadow-xs">
-                <span>{todayPunchIns.length} Punched In Today</span>
-              </div>
+            <div className="flex items-center gap-2">
+              <span className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-semibold ${sseConnected ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-500'}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${sseConnected ? 'animate-pulse bg-emerald-500' : 'bg-slate-400'}`} aria-hidden="true" />
+                {sseConnected ? 'Live' : 'Connecting…'}
+              </span>
+              <span className="inline-flex h-7 items-center rounded-full bg-[#0B1B3A] px-2.5 text-[11.5px] font-semibold tabular-nums text-white">{todayPunchIns.length} checked in</span>
             </div>
           </div>
 
-          {/* Cards Grid */}
           {loadingTodayPunchIns ? (
-            <div className="py-16 text-center text-slate-400 font-bold">
-              <Loader2 size={28} className="animate-spin mx-auto mb-3 text-sky-600" />
-              <span>Fetching today's biometric punch-in captures...</span>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" aria-hidden="true">
+              {Array.from({ length: 6 }).map((_, i) => <div key={i} className="aspect-[4/5] animate-pulse rounded-xl bg-slate-100" />)}
             </div>
           ) : todayPunchIns.length === 0 ? (
-            <div className="py-14 text-center p-8 rounded-3xl bg-slate-50/60 border border-dashed border-slate-200 space-y-3">
-              <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 shadow-xs flex items-center justify-center mx-auto text-slate-400">
-                <ScanFace size={28} />
-              </div>
-              <div className="max-w-md mx-auto">
-                <h4 className="text-sm font-black text-slate-800">
-                  No personnel have punched in today.
-                </h4>
-                <p className="text-xs text-slate-500 mt-1 font-medium leading-relaxed">
-                  Verified camera frames will appear here in real-time the moment an authorized employee (Staff, Intern, Accountant, or HR) completes biometric face verification and punch-in.
-                </p>
-              </div>
+            <div className="mt-4 flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 px-4 py-10 text-center">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]"><ScanFace size={20} aria-hidden="true" /></span>
+              <p className="mt-3 text-sm font-semibold text-[#0F172A]">No check-ins yet today</p>
+              <p className="mt-1 max-w-sm text-xs text-slate-500">Photos appear here the moment someone passes face verification at punch-in.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-              {todayPunchIns.map((item) => {
-                const isLate = item.status === 'Late';
-
-                return (
-                  <div
-                    key={item.photo_id || item.user_id}
-                    className="group relative bg-white rounded-3xl border border-slate-200/90 shadow-md hover:shadow-xl hover:border-sky-300 transition-all duration-300 overflow-hidden flex flex-col justify-between"
-                  >
-                    {/* Live Camera Frame Container */}
-                    <div className="relative aspect-4/3 bg-slate-950 overflow-hidden">
-                      <ProtectedImage
-                        src={item.photo_url}
-                        alt={`${item.full_name}'s Punch-In Capture`}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        fallback={
-                          <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-mono">
-                            No Frame
-                          </div>
-                        }
-                      />
-
-                      {/* Top Badges Overlay */}
-                      <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between pointer-events-none">
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider backdrop-blur-md shadow-xs ${
-                          item.role === 'Intern' 
-                            ? 'bg-purple-600/90 text-white border border-purple-400/40' 
-                            : item.role === 'Accountant'
-                              ? 'bg-emerald-600/90 text-white border border-emerald-400/40'
-                              : item.role === 'HR'
-                                ? 'bg-rose-600/90 text-white border border-rose-400/40'
-                                : 'bg-blue-600/90 text-white border border-blue-400/40'
-                        }`}>
-                          {item.role}
-                        </span>
-
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider backdrop-blur-md shadow-xs ${
-                          isLate
-                            ? 'bg-amber-500/90 text-white border border-amber-300/40'
-                            : 'bg-emerald-600/90 text-white border border-emerald-400/40'
-                        }`}>
-                          {isLate ? 'Late' : 'On Time'}
-                        </span>
-                      </div>
-
-                      {/* Click-to-Zoom Action Overlay */}
+            <>
+              <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                {visiblePunches.map((item) => {
+                  const late = isLateRow(item);
+                  return (
+                    <li key={item.photo_id || item.user_id}>
                       <button
                         type="button"
-                        onClick={() => {
-                          const punchTime = item.punch_in_time || item.check_in_time || item.daily_photo_timestamp || null;
-                          setPreviewModal({ 
-                            isOpen: true, 
-                            punch: { 
-                              ...item, 
-                              punch_in_time: punchTime, 
-                              check_in_time: punchTime 
-                            } 
-                          });
-                        }}
-                        className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 flex items-center justify-center gap-2 text-white font-bold text-xs backdrop-blur-xs transition-opacity cursor-pointer"
+                        onClick={() => openPreview(item)}
+                        aria-label={`Inspect check-in photo of ${item.full_name}`}
+                        className={`group block w-full cursor-pointer overflow-hidden rounded-xl border bg-white text-left transition-[border-color,box-shadow] hover:border-[#9CC0F5] hover:shadow-[0_10px_24px_-16px_rgba(36,107,222,0.6)] focus-visible:outline-2 focus-visible:outline-[#246BDE] ${item.isNew ? 'border-emerald-300 ring-2 ring-emerald-200' : 'border-[#E2E8F0]'}`}
                       >
-                        <Maximize2 size={16} />
-                        <span>Inspect Frame</span>
-                      </button>
-
-                      {/* Bottom Live Watermark inside frame */}
-                      <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between pointer-events-none">
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-950/75 backdrop-blur-md text-[9px] font-mono font-bold text-emerald-400 flex items-center gap-1 border border-white/10">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                          <span>Verified Live</span>
-                        </span>
-                        <span className="text-[9px] font-mono text-white/80 bg-slate-950/70 backdrop-blur-md px-1.5 py-0.5 rounded">
-                          {formatToIST12h(item.punch_in_time)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Personnel Info Footer */}
-                    <div className="p-4 space-y-2.5 bg-gradient-to-b from-white to-slate-50/60">
-                      <div>
-                        <h4 className="text-sm font-black text-slate-950 truncate" title={item.full_name}>
-                          {item.full_name}
-                        </h4>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-[11px] font-mono font-bold text-slate-500 truncate">
-                            {item.employee_id || 'ID N/A'}
+                        <div className="relative aspect-[4/3] bg-[#0B1B3A]">
+                          <ProtectedImage
+                            src={item.photo_url}
+                            alt=""
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                            fallback={<div className="flex h-full w-full items-center justify-center text-[11px] text-slate-400">No photo</div>}
+                          />
+                          <span className={`absolute right-2 top-2 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm ${late ? 'bg-amber-500' : 'bg-emerald-600'}`}>
+                            {late ? 'Late' : 'On time'}
                           </span>
-                          {item.designation && (
-                            <>
-                              <span className="text-slate-300">•</span>
-                              <span className="text-[11px] text-slate-500 truncate font-medium">
-                                {item.designation}
-                              </span>
-                            </>
-                          )}
+                          <span className="absolute bottom-2 left-2 rounded-md bg-[#07152F]/75 px-1.5 py-0.5 font-mono text-[10px] text-white backdrop-blur-sm">{formatToIST12h(item.punch_in_time)}</span>
+                          <span className="absolute inset-0 flex items-center justify-center bg-[#07152F]/35 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true">
+                            <Maximize2 size={18} className="text-white" />
+                          </span>
                         </div>
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between text-xs">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                          <Clock size={11} className="text-slate-500" />
-                          <span>Punch-In Time</span>
-                        </span>
-                        <span className="font-mono font-black text-slate-900">
-                          {formatToIST12h(item.punch_in_time)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                        <div className="px-2.5 py-2">
+                          <p className="truncate text-xs font-semibold text-[#0F172A]">{item.full_name}</p>
+                          <p className="truncate text-[10.5px] text-slate-500">{item.designation || item.role}{item.employee_id ? ` · ${item.employee_id}` : ''}</p>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {todayPunchIns.length > 8 && (
+                <div className="mt-3 flex justify-center">
+                  <button type="button" onClick={() => setShowAllPunches((v) => !v)} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                    <ChevronDown size={14} className={`transition-transform ${showAllPunches ? 'rotate-180' : ''}`} aria-hidden="true" />
+                    {showAllPunches ? 'Show fewer' : `Show all ${todayPunchIns.length}`}
+                  </button>
+                </div>
+              )}
+            </>
           )}
-        </div>
+        </section>
       )}
 
-      {/* ========================================================================= */}
-      {/* MAIN LAYOUT: LEFT CALENDAR (7 COLS) + RIGHT EMPLOYEE CONSOLE (5 COLS)     */}
-      {/* ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        
-        {/* ======================================================================= */}
-        {/* LEFT COLUMN: INTERACTIVE CALENDAR + SELECTED EMPLOYEE MONTHLY TOTALS    */}
-        {/* ======================================================================= */}
-        <div className="lg:col-span-7 space-y-6">
-          
-          <div className="vibrant-glass-card p-6 sm:p-8 space-y-4">
-            {/* Header & Mode Status */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                    {selectedEmployeeId ? 'Individual Attendance Calendar' : 'Workforce Overview Grid'}
-                  </span>
-                  {selectedEmployeeId && (
-                    <span className="px-2 py-0.2 rounded-full text-[9px] font-black uppercase bg-blue-100 text-blue-800 border border-blue-200 shadow-2xs">
-                      Filtered: {selectedMember?.full_name || 'Selected Employee'}
-                    </span>
-                  )}
-                </div>
+      {/* ================= Calendar + roster ================= */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
 
-                <h2 className="text-base font-black text-slate-950 mt-0.5">
-                  {selectedEmployeeId 
-                    ? `${selectedMember?.full_name || 'Employee'}'s ${new Date(currentMonth + '-01').toLocaleString('default', { month: 'long', year: 'numeric' })} Attendance`
-                    : `${new Date(currentMonth + '-01').toLocaleString('default', { month: 'long', year: 'numeric' })} Presence Grid`
-                  }
+        {/* ---------- Calendar ---------- */}
+        <div className="flex flex-col gap-5 lg:col-span-7 xl:col-span-8">
+          <section className={`${card} p-4 sm:p-5`}>
+            <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {selectedEmployeeId ? 'Individual calendar' : 'Team overview'}
+                </p>
+                <h2 className="mt-0.5 truncate font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">
+                  {selectedEmployeeId ? `${selectedMember?.full_name || 'Employee'} · ${monthLabel}` : monthLabel}
                 </h2>
               </div>
-
-              {/* Legend & Clear Filter Button */}
-              <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold">
-                <span className="flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200/60 shadow-2xs">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span> Present
-                </span>
-                
+              <div className="flex items-center gap-2">
                 {selectedEmployeeId && (
-                  <span className="flex items-center gap-1 text-rose-700 bg-rose-50 px-2 py-0.5 rounded-lg border border-rose-200/60 shadow-2xs">
-                    <span className="w-2 h-2 rounded-full bg-rose-500"></span> Absent
-                  </span>
-                )}
-
-                <span className="flex items-center gap-1 text-amber-800 bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-200/60 shadow-2xs">
-                  <span className="w-2 h-2 rounded-full bg-amber-500"></span> Holiday
-                </span>
-
-                {selectedEmployeeId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedEmployeeId(null);
-                      setUserCalendarData(null);
-                    }}
-                    className="flex items-center gap-1 text-[11px] text-slate-600 hover:text-slate-950 bg-white hover:bg-slate-100 px-2.5 py-1 rounded-xl border border-slate-200 transition-colors cursor-pointer shadow-2xs ml-1"
-                    title="Reset to All Workforce Overview"
-                  >
-                    <RotateCcw size={12} />
-                    <span>View All</span>
+                  <button type="button" onClick={clearSelection} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                    <X size={13} aria-hidden="true" /> Show everyone
                   </button>
                 )}
+                <div className="flex items-center rounded-lg border border-slate-200 bg-white">
+                  <button type="button" onClick={handlePrevMonth} aria-label="Previous month" className={navBtn}><ChevronLeft size={16} aria-hidden="true" /></button>
+                  <span className="min-w-[96px] px-1 text-center text-xs font-semibold tabular-nums text-[#0F172A]">
+                    {new Date(currentMonth + '-01T00:00:00').toLocaleString('en-IN', { month: 'short', year: 'numeric' })}
+                  </span>
+                  <button type="button" onClick={handleNextMonth} aria-label="Next month" className={navBtn}><ChevronRight size={16} aria-hidden="true" /></button>
+                </div>
               </div>
             </div>
 
-            {/* Day of Week Headers */}
-            <div className="grid grid-cols-7 text-center font-black text-[11px] text-slate-400 uppercase tracking-wider py-1">
-              <span>Sun</span>
-              <span>Mon</span>
-              <span>Tue</span>
-              <span>Wed</span>
-              <span>Thu</span>
-              <span>Fri</span>
-              <span>Sat</span>
+            {/* Legend */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 text-[11px] text-slate-600">
+              {selectedEmployeeId ? (
+                <>
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-emerald-500" aria-hidden="true" />Present</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-amber-500" aria-hidden="true" />Late</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-rose-500" aria-hidden="true" />Absent</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-indigo-500" aria-hidden="true" />Leave</span>
+                </>
+              ) : (
+                <span className="flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full bg-[#246BDE]" aria-hidden="true" />Check-ins that day</span>
+              )}
+              <span className="flex items-center gap-1.5"><Flag size={11} className="text-amber-600" aria-hidden="true" />Company holiday</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] ring-2 ring-[#246BDE]" aria-hidden="true" />Today</span>
             </div>
 
-            {/* Calendar Day Tiles */}
+            {/* Weekdays */}
+            <div className="grid grid-cols-7 gap-1.5 pb-1.5 text-center text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 sm:gap-2" aria-hidden="true">
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <span key={d}>{d}</span>)}
+            </div>
+
             {loadingCalendar || (selectedEmployeeId && loadingUserCalendar) ? (
-              <div className="py-24 text-center text-slate-400 font-bold">
-                <Loader2 size={32} className="animate-spin mx-auto mb-2 text-blue-600" />
-                <span>Loading calendar attendance records...</span>
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2" aria-hidden="true">
+                {Array.from({ length: 35 }).map((_, i) => <div key={i} className="h-16 animate-pulse rounded-lg bg-slate-50 sm:h-20" />)}
               </div>
             ) : (
-              <div className="grid grid-cols-7 gap-2">
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2" role="grid" aria-label={`${monthLabel} calendar`}>
                 {daysGrid.map((item, idx) => {
-                  if (!item) {
-                    return <div key={`blank-${idx}`} className="h-16 sm:h-20 rounded-2xl bg-slate-50/40"></div>;
-                  }
+                  if (!item) return <div key={`blank-${idx}`} className="h-16 sm:h-20" aria-hidden="true" />;
 
                   const isSelected = selectedDate === item.dateStr;
+                  const isToday = item.dateStr === localToday;
                   const holiday = holidays[item.dateStr];
 
-                  // =================================================================
-                  // INDIVIDUAL EMPLOYEE MODE: DIRECT GREEN / RED CELL VISUALIZATION
-                  // =================================================================
+                  // ---- Individual mode ----
                   if (selectedEmployeeId) {
                     const dayData = userCalendarData?.days?.[item.dateStr];
                     const isPresent = dayData?.isPresent;
                     const isAbsent = dayData?.isAbsent;
                     const isLeave = dayData?.status === 'Leave';
                     const isWeekend = dayData?.isWeekend;
-                    const isHoliday = !!(dayData?.holiday || holiday);
+                    const hol = dayData?.holiday || holiday;
                     const isLate = dayData?.isLate ?? (dayData?.status_detail === 'Late' || dayData?.status === 'Late' || dayData?.status_detail === 'OutOfTime');
+                    const state = isPresent ? (isLate ? 'late' : 'present') : isAbsent ? 'absent' : hol ? 'holiday' : isLeave ? 'leave' : isWeekend ? 'weekend' : 'none';
+                    const tone = {
+                      present: 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
+                      late: 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100',
+                      absent: 'border-rose-200 bg-rose-50 text-rose-900 hover:bg-rose-100',
+                      holiday: 'border-amber-200 bg-amber-50/60 text-amber-900 hover:bg-amber-100/70',
+                      leave: 'border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100',
+                      weekend: 'border-slate-100 bg-slate-50 text-slate-400 hover:bg-slate-100',
+                      none: 'border-slate-100 bg-white text-slate-600 hover:border-slate-200 hover:bg-slate-50'
+                    }[state];
+                    const label = {
+                      present: dayData?.status_detail === 'OutOfTime' ? 'Out of time' : 'Present',
+                      late: dayData?.status_detail === 'OutOfTime' ? 'Out of time' : 'Late',
+                      absent: 'Absent', holiday: hol?.name, leave: 'Leave', weekend: 'Off', none: ''
+                    }[state];
+                    const dot = { present: 'bg-emerald-500', late: 'bg-amber-500', absent: 'bg-rose-500', leave: 'bg-indigo-500' }[state];
 
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={item.dateStr}
                         onClick={() => setSelectedDate(item.dateStr)}
-                        className={`min-h-[64px] sm:h-20 p-1.5 sm:p-2 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between relative overflow-hidden ${
-                          isSelected 
-                            ? 'ring-2 ring-blue-500 shadow-md bg-white border-blue-400 scale-102 z-10' 
-                            : isPresent
-                              ? 'bg-emerald-100/90 border-emerald-400 text-emerald-950 hover:bg-emerald-200/80 shadow-2xs'
-                              : isAbsent
-                                ? 'bg-rose-100/90 border-rose-400 text-rose-950 hover:bg-rose-200/80 shadow-2xs'
-                                : isHoliday
-                                  ? 'bg-amber-100/90 border-amber-400 text-amber-950 hover:bg-amber-200/80 shadow-2xs'
-                                  : isLeave
-                                    ? 'bg-indigo-100/90 border-indigo-400 text-indigo-950 hover:bg-indigo-200/80 shadow-2xs'
-                                    : isWeekend
-                                      ? 'bg-slate-100/70 border-slate-200/80 text-slate-400 hover:bg-slate-100'
-                                      : 'bg-white/80 border-slate-200/80 hover:bg-white hover:border-slate-300'
-                        }`}
+                        aria-pressed={isSelected}
+                        aria-label={`${item.dayNumber}: ${label || 'No record'}${dayData?.check_in_time ? `, in at ${formatToIST12h(dayData.check_in_time)}` : ''}`}
+                        className={`relative flex h-16 cursor-pointer flex-col justify-between rounded-lg border p-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] sm:h-20 sm:p-2 ${tone} ${isSelected ? 'ring-2 ring-[#0B1B3A] ring-offset-1' : isToday ? 'ring-2 ring-[#246BDE]/70' : ''}`}
                       >
-                        {/* Tile Header: Day Number & Status Dot */}
-                        <div className="flex items-center justify-between">
-                          <span className={`text-xs font-mono font-black ${
-                            isSelected 
-                              ? 'text-blue-600' 
-                              : isPresent 
-                                ? 'text-emerald-950' 
-                                : isAbsent 
-                                  ? 'text-rose-950' 
-                                  : isHoliday 
-                                    ? 'text-amber-950' 
-                                    : isLeave 
-                                      ? 'text-indigo-950' 
-                                      : 'text-slate-600'
-                          }`}>
-                            {item.dayNumber}
-                          </span>
-                          
-                          <div className="flex items-center gap-1">
-                            {isHoliday && (
-                              <span className="text-[10px]" title={`Indian Public Holiday: ${dayData?.holiday?.name || holiday?.name}`}>🇮🇳</span>
-                            )}
-                            {isPresent && (
-                              <span className="w-2 h-2 rounded-full bg-emerald-600 shadow-xs" title={isLate ? 'Late Punch-In' : 'Present'}></span>
-                            )}
-                            {isAbsent && (
-                              <span className="w-2 h-2 rounded-full bg-rose-600 shadow-xs" title="Absent"></span>
-                            )}
-                            {isLeave && (
-                              <span className="w-2 h-2 rounded-full bg-indigo-600 shadow-xs" title="Approved Leave"></span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Tile Body: Status Badge / Info */}
-                        <div className="mt-auto">
-                          {isPresent ? (
-                            <div className="space-y-0.5">
-                              <span className={`text-[8px] sm:text-[9px] font-black px-1.5 py-0.5 rounded block truncate text-center leading-tight shadow-2xs ${
-                                isLate 
-                                  ? 'bg-amber-300/90 text-amber-950 border border-amber-400/60' 
-                                  : 'bg-emerald-300/90 text-emerald-950 border border-emerald-400/60'
-                              }`}>
-                                {dayData?.status_detail === 'OutOfTime' ? 'Out of Time' : (isLate ? 'Late' : 'Present')}
-                              </span>
-                              {dayData?.check_in_time && (
-                                <span className="hidden sm:block text-[8px] font-mono text-emerald-900 font-bold truncate text-center">
-                                  {formatToIST12h(dayData.check_in_time)}
-                                </span>
-                              )}
-                            </div>
-                          ) : isAbsent ? (
-                            <span className="text-[8px] sm:text-[9px] font-black text-rose-950 bg-rose-300/90 border border-rose-400/60 px-1.5 py-0.5 rounded block truncate text-center leading-tight shadow-2xs">
-                              Absent
-                            </span>
-                          ) : isHoliday ? (
-                            <span className="text-[8px] font-black text-amber-950 bg-amber-300/90 border border-amber-400/60 px-1 py-0.5 rounded block truncate text-center leading-tight shadow-2xs">
-                              {dayData?.holiday?.name || holiday?.name}
-                            </span>
-                          ) : isLeave ? (
-                            <span className="text-[8px] sm:text-[9px] font-black text-indigo-950 bg-indigo-300/90 border border-indigo-400/60 px-1 py-0.5 rounded block truncate text-center leading-tight shadow-2xs">
-                              Leave
-                            </span>
-                          ) : isWeekend ? (
-                            <span className="text-[8px] font-bold text-slate-400 block text-center truncate">
-                              Weekend
-                            </span>
-                          ) : (
-                            <span className="text-[9px] font-mono text-slate-300 text-center block">--</span>
-                          )}
-                        </div>
-                      </div>
+                        <span className="flex items-center justify-between">
+                          <span className={`text-xs font-semibold tabular-nums ${isToday ? 'text-[#1A56B7]' : ''}`}>{item.dayNumber}</span>
+                          {hol ? <Flag size={11} className="text-amber-600" aria-hidden="true" /> : dot ? <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" /> : null}
+                        </span>
+                        {label && <span className="truncate text-[9.5px] font-semibold leading-tight sm:text-[10.5px]">{label}</span>}
+                        {(state === 'present' || state === 'late') && dayData?.check_in_time && (
+                          <span className="hidden truncate font-mono text-[9.5px] opacity-80 sm:block">{formatToIST12h(dayData.check_in_time)}</span>
+                        )}
+                      </button>
                     );
                   }
 
-                  // =================================================================
-                  // ALL WORKFORCE OVERVIEW MODE: COMPANY COUNTS PER DAY
-                  // =================================================================
+                  // ---- Team overview mode ----
                   const summary = calendarSummary[item.dateStr];
                   const presentCount = typeof summary === 'number' ? summary : (summary?.present_count || 0);
-                  const hasAttendance = presentCount > 0;
+                  const share = Math.round((presentCount / maxDayCount) * 100);
+                  const isWeekend = new Date(item.dateStr + 'T00:00:00').getDay() === 0;
 
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={item.dateStr}
                       onClick={() => setSelectedDate(item.dateStr)}
-                      className={`min-h-[64px] sm:h-20 p-1.5 sm:p-2 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between relative overflow-hidden ${
-                        isSelected 
-                          ? 'ring-2 ring-blue-500 shadow-md bg-white border-blue-400 scale-102 z-10' 
+                      aria-pressed={isSelected}
+                      aria-label={`${item.dayNumber}: ${holiday ? holiday.name : isWeekend ? 'Sunday, weekly off' : `${presentCount} checked in`}`}
+                      className={`relative flex h-16 cursor-pointer flex-col justify-between rounded-lg border p-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] sm:h-20 sm:p-2 ${
+                        isSelected
+                          ? 'border-[#0B1B3A] bg-[#0B1B3A] text-white'
                           : holiday
-                            ? 'bg-amber-50/70 border-amber-300 hover:bg-amber-100/60'
-                            : 'bg-white/80 border-slate-200/80 hover:bg-white hover:border-slate-300'
-                      }`}
+                            ? 'border-amber-200 bg-amber-50/60 hover:bg-amber-100/70'
+                            : isWeekend
+                              ? 'border-slate-100 bg-slate-50/70 hover:bg-slate-100'
+                              : 'border-slate-100 bg-white hover:border-slate-200 hover:bg-slate-50'
+                      } ${isToday && !isSelected ? 'ring-2 ring-[#246BDE]/70' : ''}`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className={`text-xs font-mono font-black ${
-                          isSelected ? 'text-blue-600' : holiday ? 'text-amber-800' : 'text-slate-700'
-                        }`}>
-                          {item.dayNumber}
-                        </span>
-                        
-                        <div className="flex items-center gap-1">
-                          {holiday && (
-                            <span className="text-[9px]" title={`Indian Public Holiday: ${holiday.name}`}>🇮🇳</span>
-                          )}
-                          {hasAttendance && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-xs"></span>
-                          )}
-                        </div>
-                      </div>
-
+                      <span className="flex items-center justify-between">
+                        <span className={`text-xs font-semibold tabular-nums ${isSelected ? 'text-white' : isToday ? 'text-[#1A56B7]' : holiday ? 'text-amber-800' : 'text-slate-700'}`}>{item.dayNumber}</span>
+                        {holiday && <Flag size={11} className={isSelected ? 'text-amber-300' : 'text-amber-600'} aria-hidden="true" />}
+                      </span>
                       {holiday ? (
-                        <span className="text-[8px] font-black text-amber-800 truncate block bg-amber-200/60 px-1 py-0.5 rounded leading-tight">
-                          {holiday.name}
+                        <span className={`truncate text-[9.5px] font-semibold leading-tight sm:text-[10.5px] ${isSelected ? 'text-amber-200' : 'text-amber-800'}`}>{holiday.name}</span>
+                      ) : presentCount > 0 ? (
+                        <span className="space-y-1">
+                          <span className={`block text-right text-[10.5px] font-semibold tabular-nums ${isSelected ? 'text-white' : 'text-[#0F172A]'}`}>{presentCount}<span className={`ml-0.5 font-normal ${isSelected ? 'text-blue-200' : 'text-slate-400'}`}> in</span></span>
+                          <span className={`block h-1 overflow-hidden rounded-full ${isSelected ? 'bg-white/20' : 'bg-slate-100'}`}>
+                            <span className={`block h-full rounded-full ${isSelected ? 'bg-white' : 'bg-[#246BDE]'}`} style={{ width: `${Math.max(8, share)}%` }} />
+                          </span>
                         </span>
+                      ) : isWeekend ? (
+                        <span className={`text-[9.5px] font-semibold sm:text-[10.5px] ${isSelected ? 'text-blue-200' : 'text-slate-400'}`}>Off</span>
                       ) : (
-                        <div className="text-[10px] font-mono text-right">
-                          {hasAttendance ? (
-                            <span className="text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded-md">
-                              {presentCount} In
-                            </span>
-                          ) : (
-                            <span className="text-slate-300 font-medium">--</span>
-                          )}
-                        </div>
+                        <span className={`text-right text-[10px] ${isSelected ? 'text-blue-200' : 'text-slate-300'}`}>—</span>
                       )}
-                    </div>
+                    </button>
                   );
                 })}
               </div>
             )}
-          </div>
+          </section>
 
-          {/* ========================================================================= */}
-          {/* MONTH-SPECIFIC TOTALS DIRECTLY BELOW THE CALENDAR                          */}
-          {/* Represents strictly: SELECTED EMPLOYEE + CURRENTLY DISPLAYED MONTH        */}
-          {/* ========================================================================= */}
+          {/* ---------- Selected employee: month totals ---------- */}
           {selectedEmployeeId && (
-            <div className="vibrant-glass-card p-6 space-y-4 border border-blue-200/90 shadow-xl shadow-blue-500/5 animate-in fade-in duration-300">
-              
-              {/* Selected Employee Banner Header */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black text-base shrink-0 overflow-hidden shadow-md">
-                    <ProtectedAvatar
-                      src={selectedMember?.avatar_url}
-                      alt={selectedMember?.full_name}
-                      fallback={selectedMember?.full_name?.charAt(0) || 'U'}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                      Selected Employee
-                    </span>
+            <section className={`${card} overflow-hidden`}>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 sm:p-5">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-50 text-sm font-semibold text-[#1A56B7] ring-1 ring-slate-200">
+                    <ProtectedAvatar src={selectedMember?.avatar_url} alt={selectedMember?.full_name} fallback={selectedMember?.full_name?.charAt(0) || 'U'} className="h-full w-full rounded-full object-cover" />
+                  </span>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-lg font-black text-slate-950">
-                        {selectedMember?.full_name || 'Selected Employee'}
-                      </h3>
-                      <span className={`px-2 py-0.2 rounded-md text-[9px] font-black uppercase tracking-wider ${
-                        selectedMember?.role === 'Intern'
-                          ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                          : 'bg-blue-100 text-blue-800 border border-blue-200'
-                      }`}>
-                        {selectedMember?.role}
-                      </span>
+                      <h3 className="truncate font-display text-[16px] font-bold text-[#0B1B3A]">{selectedMember?.full_name || 'Selected employee'}</h3>
+                      {selectedMember?.role && <span className={`rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold ${ROLE_TONE[selectedMember.role] || 'border-slate-200 bg-slate-50 text-slate-600'}`}>{selectedMember.role}</span>}
                     </div>
-                    <div className="flex items-center gap-2 text-xs font-medium text-slate-500 mt-0.5">
-                      <span className="font-mono font-bold text-slate-700">{selectedMember?.employee_id || 'ID N/A'}</span>
-                      {selectedMember?.designation && (
-                        <>
-                          <span>•</span>
-                          <span>{selectedMember.designation}</span>
-                        </>
-                      )}
-                    </div>
+                    <p className="truncate text-xs text-slate-500">{[selectedMember?.employee_id, selectedMember?.designation].filter(Boolean).join(' · ') || '—'}</p>
                   </div>
                 </div>
-
-                <div className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white font-mono text-xs font-black shadow-xs self-start sm:self-auto">
-                  <span>{new Date(currentMonth + '-01').toLocaleString('default', { month: 'long', year: 'numeric' })} Totals</span>
-                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">{monthLabel}</span>
               </div>
-
-              {/* Exact Month-Specific Present & Absent Metric Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                
-                {/* Total Present */}
-                <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 to-emerald-100/60 border border-emerald-300 shadow-sm space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                      Total Present
-                    </span>
-                    <div className="p-1 rounded-lg bg-emerald-200 text-emerald-900">
-                      <CheckCircle2 size={15} />
-                    </div>
-                  </div>
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-3xl font-black text-emerald-950 font-mono">
-                      {userCalendarData?.totalPresent ?? 0}
-                    </span>
-                    <span className="text-xs font-bold text-emerald-800">Days</span>
-                  </div>
-                  <span className="text-[10px] text-emerald-700 font-medium block">
-                    Verified {new Date(currentMonth + '-01').toLocaleString('default', { month: 'short' })} check-ins
-                  </span>
-                </div>
-
-                {/* Total Absent */}
-                <div className="p-4 rounded-2xl bg-gradient-to-br from-rose-50 to-rose-100/60 border border-rose-300 shadow-sm space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-rose-800">
-                      Total Absent
-                    </span>
-                    <div className="p-1 rounded-lg bg-rose-200 text-rose-900">
-                      <UserX size={15} />
-                    </div>
-                  </div>
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-3xl font-black text-rose-950 font-mono">
-                      {userCalendarData?.totalAbsent ?? 0}
-                    </span>
-                    <span className="text-xs font-bold text-rose-800">Days</span>
-                  </div>
-                  <span className="text-[10px] text-rose-700 font-medium block">
-                    Working days unrecorded
-                  </span>
-                </div>
-
-                {/* Approved Leaves */}
-                <div className="p-4 rounded-2xl bg-gradient-to-br from-indigo-50 to-indigo-100/60 border border-indigo-300 shadow-sm space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-indigo-800">
-                      Approved Leaves
-                    </span>
-                    <div className="p-1 rounded-lg bg-indigo-200 text-indigo-900">
-                      <CalendarIcon size={15} />
-                    </div>
-                  </div>
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-3xl font-black text-indigo-950 font-mono">
-                      {userCalendarData?.totalLeaves ?? 0}
-                    </span>
-                    <span className="text-xs font-bold text-indigo-800">Days</span>
-                  </div>
-                  <span className="text-[10px] text-indigo-700 font-medium block">
-                    HR-approved time off
-                  </span>
-                </div>
-
-                {/* Total Working Days */}
-                <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-50 to-slate-100/60 border border-slate-300 shadow-sm space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-700">
-                      Working Days
-                    </span>
-                    <div className="p-1 rounded-lg bg-slate-200 text-slate-700">
-                      <Briefcase size={15} />
-                    </div>
-                  </div>
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-3xl font-black text-slate-950 font-mono">
-                      {userCalendarData?.totalWorkingDays ?? 0}
-                    </span>
-                    <span className="text-xs font-bold text-slate-700">Days</span>
-                  </div>
-                  <span className="text-[10px] text-slate-500 font-medium block">
-                    Excl. weekends & holidays
-                  </span>
-                </div>
-
-              </div>
-
-            </div>
-          )}
-
-        </div>
-
-        {/* ======================================================================= */}
-        {/* RIGHT COLUMN: EXISTING EMPLOYEE / INTERN CONSOLE                        */}
-        {/* Clicking ANY employee card connects immediately to the Left Calendar   */}
-        {/* ======================================================================= */}
-        <div className="lg:col-span-5 vibrant-glass-card p-6 sm:p-8 space-y-4 flex flex-col justify-between">
-          <div className="space-y-3.5">
-            
-            {/* Console Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
-                  Employee Console
-                </span>
-                <h3 className="text-base font-black text-slate-950">
-                  {new Date(selectedDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
-                </h3>
-              </div>
-
-              <div className="flex gap-2">
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 shadow-2xs">
-                  {dailyDetails.presentCount} Present
-                </span>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-rose-100 text-rose-800 border border-rose-200 shadow-2xs">
-                  {dailyDetails.absentCount} Absent
-                </span>
-              </div>
-            </div>
-
-            {/* Indian Public Holiday Banner */}
-            {selectedHoliday && (
-              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs space-y-1 shadow-2xs">
-                <div className="flex items-center gap-1.5 font-black text-amber-900">
-                  <span className="text-base">🇮🇳</span>
-                  <span>National / Public Holiday: {selectedHoliday.name}</span>
-                </div>
-                <p className="text-[11px] text-amber-800 font-medium">
-                  {selectedHoliday.type} observed across India. Official office holiday.
-                </p>
-              </div>
-            )}
-
-            {/* Helper Tip */}
-            <div className="p-2.5 rounded-2xl bg-sky-50/80 border border-sky-200/80 text-sky-950 text-xs flex items-center justify-between">
-              <span className="text-[11px] font-medium text-sky-800 flex items-center gap-1.5">
-                <Sparkles size={13} className="text-sky-600 shrink-0" />
-                <span>Click any employee below to visualize their calendar.</span>
-              </span>
-              {selectedEmployeeId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedEmployeeId(null);
-                    setUserCalendarData(null);
-                  }}
-                  className="text-[10px] font-black text-sky-700 hover:text-sky-900 underline cursor-pointer shrink-0 ml-2"
-                >
-                  Clear Selection
-                </button>
-              )}
-            </div>
-
-            {/* Filter Tabs & Search Bar */}
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between gap-2">
-                {/* Status Tabs */}
-                <div className="flex p-1 bg-slate-100 rounded-xl text-xs font-bold w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={() => setStatusTab('all')}
-                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                      statusTab === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
-                    }`}
-                  >
-                    All ({dailyDetails.totalActive})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatusTab('present')}
-                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                      statusTab === 'present' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500 hover:text-emerald-700'
-                    }`}
-                  >
-                    Present ({dailyDetails.presentCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatusTab('absent')}
-                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                      statusTab === 'absent' ? 'bg-white text-rose-700 shadow-xs' : 'text-slate-500 hover:text-rose-700'
-                    }`}
-                  >
-                    Absent ({dailyDetails.absentCount})
-                  </button>
-                </div>
-
-                {/* Role Dropdown */}
-                <select
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
-                  className="p-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none cursor-pointer"
-                >
-                  <option value="all">All Roles</option>
-                  <option value="Staff">Staff</option>
-                  <option value="Intern">Intern</option>
-                  <option value="Accountant">Accountant</option>
-                  <option value="HR">HR</option>
-                </select>
-              </div>
-
-              {/* Search input */}
-              <div className="relative">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search employee by name / ID..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
-                />
-              </div>
-            </div>
-
-            {/* Existing Attendance Roster List (Clickable to select employee) */}
-            <div className="space-y-2.5 mt-2 max-h-[420px] overflow-y-auto pr-1">
-              {loadingDaily ? (
-                <div className="py-16 text-center text-slate-400 font-bold">
-                  <Loader2 size={24} className="animate-spin mx-auto mb-2 text-cyan-600" />
-                  <span>Loading workforce records...</span>
-                </div>
-              ) : totalFilteredCount === 0 ? (
-                <div className="py-12 text-center text-slate-400 font-medium text-xs">
-                  No personnel matching the current search / filter criteria.
+              {!loadingUserCalendar && !userCalendarData ? (
+                <div role="alert" className="flex items-center justify-between gap-3 px-4 py-4 text-xs text-rose-800 sm:px-5">
+                  <span className="flex items-center gap-2"><AlertCircle size={15} className="shrink-0 text-rose-600" aria-hidden="true" /> Couldn’t load this month’s totals.</span>
+                  <button type="button" onClick={() => fetchUserCalendar(selectedEmployeeId, currentMonth)} className="cursor-pointer rounded-md px-2 py-1 font-semibold text-rose-700 hover:bg-rose-50">Retry</button>
                 </div>
               ) : (
-                <>
-                  {/* Present Roster Section */}
-                  {(statusTab === 'all' || statusTab === 'present') && filteredPresent.map((p) => {
-                    const empUserId = p.user_id || p.id;
-                    const isSelected = selectedEmployeeId === empUserId;
-
-                    return (
-                      <div 
-                        key={p.id || empUserId}
-                        onClick={() => handleSelectEmployee(empUserId)}
-                        className={`p-3 rounded-2xl transition-all cursor-pointer space-y-2 border ${
-                          isSelected
-                            ? 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-500/30 shadow-md scale-[1.01]'
-                            : 'bg-white border-emerald-200 shadow-2xs hover:border-emerald-300 hover:bg-emerald-50/20'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2.5">
-                            {/* Live Biometric Photo (Admin) or Avatar */}
-                            <div className="relative w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden border border-emerald-300 shadow-2xs">
-                              {p.daily_punch_in_photo_url ? (
-                                <div
-                                  className="w-full h-full cursor-pointer"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const punchTime = p.punch_in_time || p.check_in_time || p.daily_photo_timestamp || null;
-                                    setPreviewModal({ 
-                                      isOpen: true, 
-                                      punch: { 
-                                        ...p, 
-                                        photo_url: p.daily_punch_in_photo_url,
-                                        punch_in_time: punchTime,
-                                        check_in_time: punchTime
-                                      } 
-                                    });
-                                  }}
-                                >
-                                  <ProtectedImage 
-                                    src={p.daily_punch_in_photo_url} 
-                                    alt="" 
-                                    className="w-full h-full object-cover"
-                                    fallback={<span>{p.full_name?.charAt(0) || 'U'}</span>}
-                                  />
-                                </div>
-                              ) : (
-                                <ProtectedAvatar
-                                  src={p.avatar_url}
-                                  alt={p.full_name}
-                                  fallback={p.full_name?.charAt(0)}
-                                  className="w-full h-full object-cover"
-                                />
-                              )}
-                            </div>
-
-                            <div>
-                              <div className="flex items-center gap-1.5">
-                                <strong className="text-xs font-black text-slate-950 block leading-tight">
-                                  {p.full_name}
-                                </strong>
-                                {isSelected && (
-                                  <span className="px-1.5 py-0.2 rounded text-[8px] font-black uppercase bg-blue-600 text-white shadow-2xs">
-                                    Calendar Active
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-[10px] text-slate-400 font-mono">
-                                {p.role} • {p.employee_id || 'ID N/A'}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            {p.daily_punch_in_photo_url && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const punchTime = p.punch_in_time || p.check_in_time || p.daily_photo_timestamp || null;
-                                  setPreviewModal({ 
-                                    isOpen: true, 
-                                    punch: { 
-                                      ...p, 
-                                      photo_url: p.daily_punch_in_photo_url,
-                                      punch_in_time: punchTime,
-                                      check_in_time: punchTime
-                                    } 
-                                  });
-                                }}
-                                className="px-1.5 py-0.5 rounded text-[8px] font-black bg-sky-100 text-sky-800 border border-sky-200 cursor-pointer hover:bg-sky-200"
-                              >
-                                📷 Photo
-                              </button>
-                            )}
-                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
-                              (p.status === 'Late' || p.isLate || p.status_detail === 'OutOfTime')
-                                ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                                : 'bg-emerald-100 text-emerald-800'
-                            }`}>
-                              {p.status_detail === 'OutOfTime' ? 'Out of Time' : (p.status || 'Present')}
-                            </span>
-                          </div>
+              <dl className="grid grid-cols-2 divide-slate-100 sm:grid-cols-4 sm:divide-x">
+                {[
+                  { label: 'Present', value: userCalendarData?.totalPresent ?? 0, color: 'text-emerald-600', bar: 'bg-emerald-500' },
+                  { label: 'Absent', value: userCalendarData?.totalAbsent ?? 0, color: 'text-rose-600', bar: 'bg-rose-500' },
+                  { label: 'Leave', value: userCalendarData?.totalLeaves ?? 0, color: 'text-indigo-600', bar: 'bg-indigo-500' },
+                  { label: 'Working days', value: userCalendarData?.totalWorkingDays ?? 0, color: 'text-[#0B1B3A]', bar: 'bg-slate-400' }
+                ].map((m) => {
+                  const wd = userCalendarData?.totalWorkingDays || 0;
+                  const pctOf = m.label !== 'Working days' && wd ? Math.round((m.value / wd) * 100) : null;
+                  return (
+                    <div key={m.label} className="border-b border-slate-100 px-4 py-4 sm:border-b-0 sm:px-5">
+                      <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{m.label}</dt>
+                      <dd className="mt-1 flex items-baseline gap-1.5">
+                        <span className={`font-display text-2xl font-bold tabular-nums ${m.color}`}>{loadingUserCalendar ? '–' : m.value}</span>
+                        <span className="text-xs text-slate-500">day{m.value === 1 ? '' : 's'}</span>
+                      </dd>
+                      {pctOf !== null ? (
+                        <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                          <div className={`h-full rounded-full ${m.bar}`} style={{ width: `${Math.min(100, pctOf)}%` }} />
                         </div>
-
-                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 pt-1 border-t border-slate-100">
-                          <span>In: <strong className="text-slate-800">{formatToIST12h(p.check_in_time)}</strong></span>
-                          <span>Out: <strong className="text-slate-800">{formatToIST12h(p.check_out_time)}</strong></span>
-                          <span className="text-sky-600 font-bold">{p.working_hours ? `${p.working_hours} hrs` : 'In Progress'}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  {/* Absent Roster Section */}
-                  {(statusTab === 'all' || statusTab === 'absent') && filteredAbsent.map((ab) => {
-                    const empUserId = ab.id;
-                    const isSelected = selectedEmployeeId === empUserId;
-
-                    return (
-                      <div 
-                        key={ab.id}
-                        onClick={() => handleSelectEmployee(empUserId)}
-                        className={`p-3 rounded-2xl transition-all cursor-pointer space-y-1 border ${
-                          isSelected
-                            ? 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-500/30 shadow-md scale-[1.01]'
-                            : 'bg-slate-50/80 border-slate-200 hover:border-slate-300 hover:bg-slate-100/60'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-lg bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
-                              <ProtectedAvatar
-                                src={ab.avatar_url}
-                                alt={ab.full_name}
-                                fallback={ab.full_name?.charAt(0)}
-                                className="w-full h-full object-cover"
-                              />
-                            </div>
-                            <div>
-                              <div className="flex items-center gap-1.5">
-                                <strong className="text-xs font-bold text-slate-800 block leading-tight">
-                                  {ab.full_name}
-                                </strong>
-                                {isSelected && (
-                                  <span className="px-1.5 py-0.2 rounded text-[8px] font-black uppercase bg-blue-600 text-white shadow-2xs">
-                                    Calendar Active
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-[10px] text-slate-400 font-mono">{ab.role} • {ab.employee_id}</span>
-                            </div>
-                          </div>
-
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-slate-200 text-slate-600 uppercase">
-                            {selectedHoliday ? 'Holiday / Off' : 'Absent / Off'}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </>
+                      ) : (
+                        <p className="mt-1.5 text-[11px] text-slate-400">Excl. Sundays &amp; holidays</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </dl>
               )}
-            </div>
-
-          </div>
+            </section>
+          )}
         </div>
 
+        {/* ---------- Day roster ---------- */}
+        {/* Sticky on desktop, but never taller than the visible scroll area (a taller sticky box 'bounces' while scrolling) */}
+        <section className={`${card} flex flex-col lg:sticky lg:top-6 lg:col-span-5 lg:max-h-[calc(100dvh-8rem)] lg:overflow-hidden xl:col-span-4`}>
+          <div className="shrink-0 border-b border-slate-100 p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Who’s in</p>
+                <h2 className="mt-0.5 truncate font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{dateLabel}</h2>
+              </div>
+              {selectedDate === localToday && <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#1A56B7]">Today</span>}
+            </div>
+
+            {/* Holiday status + Admin/HR controls for the selected date */}
+            {selectedIsSunday ? (
+              <p className="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                <Flag size={14} className="mt-px shrink-0 text-slate-500" aria-hidden="true" />
+                <span><strong className="font-semibold">Sunday</strong> — weekly off. Punch-in is closed.</span>
+              </p>
+            ) : selectedHoliday ? (
+              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="flex items-start gap-2">
+                    <Flag size={14} className="mt-px shrink-0 text-amber-600" aria-hidden="true" />
+                    <span><strong className="font-semibold">{selectedHoliday.name}</strong> — company holiday. Punch-in is closed.</span>
+                  </p>
+                  {isPrivileged && !selectedIsPast && (
+                    <button type="button" onClick={removeHoliday} disabled={holidayForm.saving} className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-amber-300 bg-white px-2 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-60">
+                      {holidayForm.saving ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <X size={12} aria-hidden="true" />} Remove
+                    </button>
+                  )}
+                </div>
+                {holidayForm.error && <p role="alert" className="mt-1.5 text-[11px] font-medium text-rose-700">{holidayForm.error}</p>}
+              </div>
+            ) : isPrivileged && !selectedIsPast ? (
+              holidayForm.open && holidayForm.date === selectedDate ? (
+                <form onSubmit={saveHoliday} className="mt-3 rounded-lg border border-[#BFD3F5] bg-blue-50/50 p-3">
+                  <label htmlFor="holiday-name" className="text-[11px] font-semibold text-slate-700">Holiday name for {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</label>
+                  <div className="mt-1.5 flex gap-2">
+                    <input
+                      id="holiday-name"
+                      autoFocus
+                      maxLength={120}
+                      value={holidayForm.name}
+                      onChange={(e) => setHolidayForm((f) => ({ ...f, name: e.target.value, error: '' }))}
+                      onKeyDown={(e) => { if (e.key === 'Escape') setHolidayForm({ open: false, name: '', saving: false, error: '' }); }}
+                      placeholder="e.g. Diwali, Office maintenance"
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:ring-2 focus:ring-[#246BDE]/15"
+                    />
+                    <button type="submit" disabled={holidayForm.saving} className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#246BDE] px-3 text-xs font-semibold text-white hover:bg-[#1A56B7] disabled:opacity-60">
+                      {holidayForm.saving ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Check size={13} aria-hidden="true" />} Save
+                    </button>
+                    <button type="button" onClick={() => setHolidayForm({ open: false, name: '', saving: false, error: '' })} aria-label="Cancel" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50">
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-500">No one will be able to punch in on this day.</p>
+                  {holidayForm.error && <p role="alert" className="mt-1 text-[11px] font-medium text-rose-700">{holidayForm.error}</p>}
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setHolidayForm({ open: true, date: selectedDate, name: '', saving: false, error: '' })}
+                  className="mt-3 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-50"
+                >
+                  <Flag size={13} aria-hidden="true" /> Mark {selectedDate === localToday ? 'today' : 'this day'} as a holiday
+                </button>
+              )
+            ) : null}
+
+            {/* Status tabs */}
+            <div role="radiogroup" aria-label="Filter by status" className="mt-3 grid grid-cols-3 rounded-lg bg-slate-100 p-0.5 text-xs">
+              {[
+                { v: 'all', label: 'All', n: dailyDetails.totalActive, on: 'text-[#0F172A]' },
+                { v: 'present', label: 'Present', n: dailyDetails.presentCount, on: 'text-emerald-700' },
+                { v: 'absent', label: 'Absent', n: dailyDetails.absentCount, on: 'text-rose-700' }
+              ].map((t) => {
+                const on = statusTab === t.v;
+                return (
+                  <button key={t.v} type="button" role="radio" aria-checked={on} onClick={() => setStatusTab(t.v)} className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${on ? `bg-white font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${t.on}` : 'font-medium text-slate-600 hover:text-slate-900'}`}>
+                    {t.label} <span className="tabular-nums text-[10.5px] opacity-70">{t.n}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-2.5 flex gap-2">
+              <label className="relative block min-w-0 flex-1">
+                <span className="sr-only">Search employees</span>
+                <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <input type="search" placeholder="Search name, ID or email…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15" />
+              </label>
+              <label className="sr-only" htmlFor="att-role">Role</label>
+              <select id="att-role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="h-9 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 outline-none focus:border-[#246BDE]">
+                <option value="all">All roles</option>
+                <option value="Staff">Staff</option>
+                <option value="Intern">Intern</option>
+                <option value="Accountant">Accountant</option>
+                <option value="HR">HR</option>
+              </select>
+            </div>
+            <p className="mt-2.5 text-[11px] text-slate-500">Select someone to show their month on the calendar.</p>
+          </div>
+
+          <div className={`max-h-[560px] overflow-y-auto overscroll-contain p-2 transition-opacity lg:max-h-none lg:min-h-0 lg:flex-1 ${loadingDaily && dailyDetails.totalActive ? 'opacity-60' : ''}`} aria-busy={loadingDaily}>
+            {loadingDaily && !dailyDetails.totalActive ? (
+              <div className="space-y-2 p-2" aria-hidden="true">
+                {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-14 animate-pulse rounded-lg bg-slate-50" />)}
+              </div>
+            ) : totalFilteredCount === 0 ? (
+              <p className="px-4 py-10 text-center text-xs text-slate-500">No one matches these filters.</p>
+            ) : (
+              <ul className="space-y-1">
+                {(statusTab === 'all' || statusTab === 'present') && filteredPresent.map((p) => {
+                  const empUserId = p.user_id || p.id;
+                  const on = selectedEmployeeId === empUserId;
+                  const late = isLateRow(p);
+                  return (
+                    <li key={p.id || empUserId} className={`rounded-lg border transition-colors ${on ? 'border-[#9CC0F5] bg-blue-50/70' : 'border-transparent hover:bg-slate-50'}`}>
+                      <div className="flex items-center gap-2.5 px-2.5 py-2">
+                        {p.daily_punch_in_photo_url ? (
+                          <button type="button" onClick={() => openPreview(p, p.daily_punch_in_photo_url)} aria-label={`View check-in photo of ${p.full_name}`} className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-lg ring-1 ring-emerald-200 focus-visible:outline-2 focus-visible:outline-[#246BDE]">
+                            <ProtectedImage src={p.daily_punch_in_photo_url} alt="" className="h-full w-full object-cover" fallback={<span className="flex h-full w-full items-center justify-center bg-emerald-50 text-xs font-semibold text-emerald-700">{p.full_name?.charAt(0) || 'U'}</span>} />
+                            <span className="absolute bottom-0.5 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-white/90"><Camera size={8} className="text-slate-600" aria-hidden="true" /></span>
+                          </button>
+                        ) : (
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-emerald-50 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                            <ProtectedAvatar src={p.avatar_url} alt={p.full_name} fallback={p.full_name?.charAt(0)} className="h-full w-full object-cover" />
+                          </span>
+                        )}
+                        <button type="button" onClick={() => handleSelectEmployee(empUserId)} aria-pressed={on} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#246BDE]">
+                          <span className="min-w-0 flex-1">
+                            <span className={`block truncate text-[13px] font-semibold ${on ? 'text-[#1A56B7]' : 'text-[#0F172A]'}`}>{p.full_name}</span>
+                            <span className="block truncate font-mono text-[10.5px] text-slate-500">
+                              In {formatToIST12h(p.check_in_time)} · Out {formatToIST12h(p.check_out_time)}{p.working_hours ? ` · ${p.working_hours} h` : ''}
+                            </span>
+                          </span>
+                          {p.ignoredForHoliday ? (
+                            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-500" title="Checked in before this day was marked as a holiday — not counted">Not counted</span>
+                          ) : (
+                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${late ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>
+                              {p.status_detail === 'OutOfTime' ? 'Out of time' : late ? 'Late' : 'Present'}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+
+                {(statusTab === 'all' || statusTab === 'absent') && filteredAbsent.map((ab) => {
+                  const on = selectedEmployeeId === ab.id;
+                  return (
+                    <li key={ab.id} className={`rounded-lg border transition-colors ${on ? 'border-[#9CC0F5] bg-blue-50/70' : 'border-transparent hover:bg-slate-50'}`}>
+                      <button type="button" onClick={() => handleSelectEmployee(ab.id)} aria-pressed={on} className="flex w-full cursor-pointer items-center gap-2.5 px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-[#246BDE]">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100 text-xs font-semibold text-slate-500 ring-1 ring-slate-200 grayscale">
+                          <ProtectedAvatar src={ab.avatar_url} alt={ab.full_name} fallback={ab.full_name?.charAt(0)} className="h-full w-full object-cover" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate text-[13px] font-semibold ${on ? 'text-[#1A56B7]' : 'text-slate-700'}`}>{ab.full_name}</span>
+                          <span className="block truncate font-mono text-[10.5px] text-slate-400">{ab.role}{ab.employee_id ? ` · ${ab.employee_id}` : ''}</span>
+                        </span>
+                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-500">{selectedIsSunday ? 'Off' : selectedHoliday ? 'Holiday' : 'Absent'}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
       </div>
 
-      {/* Biometric Frame Inspection Modal */}
+      {/* ================= Photo inspection modal ================= */}
       {previewModal.isOpen && previewModal.punch && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="w-full max-w-lg bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden space-y-4">
-            
-            {/* Modal Header */}
-            <div className="flex items-center justify-between p-5 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-sky-50 text-sky-700">
-                  <ShieldCheck size={20} />
-                </div>
-                <div>
-                  <h3 className="text-base font-black text-slate-950">
-                    Biometric Verification Capture
-                  </h3>
-                  <span className="text-xs font-medium text-slate-500">
-                    {previewModal.punch.full_name} ({previewModal.punch.employee_id})
-                  </span>
+        <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/70 backdrop-blur-[3px] sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setPreviewModal({ isOpen: false, punch: null }); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="att-preview-title" className="shm-menu w-full max-w-lg overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.6)] sm:rounded-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF4FD] text-[#246BDE] ring-1 ring-inset ring-[#DCE7FA]" aria-hidden="true"><ShieldCheck size={19} /></span>
+                <div className="min-w-0">
+                  <h3 id="att-preview-title" className="truncate font-display text-[16px] font-bold text-[#0B1B3A]">{previewModal.punch.full_name}</h3>
+                  <p className="truncate text-xs text-slate-500">Face-verified check-in{previewModal.punch.employee_id ? ` · ${previewModal.punch.employee_id}` : ''}</p>
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setPreviewModal({ isOpen: false, punch: null })}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <X size={18} />
+              <button type="button" autoFocus onClick={() => setPreviewModal({ isOpen: false, punch: null })} aria-label="Close" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
-
-            {/* Frame Display */}
-            <div className="px-5">
-              <div className="relative aspect-4/3 rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 shadow-inner">
-                <ProtectedImage
-                  src={previewModal.punch.photo_url}
-                  alt="Captured Biometric Frame"
-                  className="w-full h-full object-contain"
-                  fallback={
-                    <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-mono">
-                      No Frame Available
-                    </div>
-                  }
-                />
-                <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-xl bg-slate-950/80 backdrop-blur-md text-[10px] font-mono text-emerald-400 border border-white/10 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span>Authenticated Punch-In Frame</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Metadata Summary */}
-            <div className="px-5 pb-5 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/70">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Role</span>
-                <span className="font-black text-slate-900">{previewModal.punch.role}</span>
-              </div>
-
-              <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/70">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Punch Time</span>
-                <span className="font-mono font-black text-slate-900">
-                  {(() => {
-                    const rawTime = previewModal.punch?.punch_in_time || previewModal.punch?.check_in_time || previewModal.punch?.daily_photo_timestamp;
-                    return formatToIST12h(rawTime);
-                  })()}
+            <div className="p-5">
+              <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#0B1B3A]">
+                <ProtectedImage src={previewModal.punch.photo_url} alt={`Check-in photo of ${previewModal.punch.full_name}`} className="h-full w-full object-contain" fallback={<div className="flex h-full w-full items-center justify-center text-xs text-slate-400">No photo available</div>} />
+                <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-md bg-[#07152F]/80 px-2 py-1 text-[10.5px] font-medium text-emerald-300 backdrop-blur-sm">
+                  <ScanFace size={12} aria-hidden="true" /> Verified at punch-in
                 </span>
               </div>
+              {(() => {
+                const punch = previewModal.punch;
+                const canEdit = isPrivileged && Boolean(punch.attendance_id || punch.id);
+                const currentStatus = isLateRow(punch) ? 'Late' : 'Present';
+                const timeChanged = Boolean(adjust.time) && adjust.time !== toISTHm(punch.punch_in_time);
+                const statusChanged = adjust.status !== currentStatus;
+                const dirty = timeChanged || statusChanged;
+                const cell = 'rounded-lg border border-slate-100 bg-[#F8FAFC] px-3 py-2.5';
+                return (
+                  <form onSubmit={saveAdjustment}>
+                    <dl className="mt-4 grid grid-cols-3 gap-2.5 text-xs">
+                      <div className={cell}>
+                        <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Role</dt>
+                        <dd className="mt-0.5 font-semibold text-[#0F172A]">{punch.role || '—'}</dd>
+                      </div>
+                      <div className={`${cell} ${timeChanged ? 'border-[#9CC0F5] bg-blue-50/50' : ''}`}>
+                        <dt><label htmlFor="adj-time" className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Time (IST)</label></dt>
+                        <dd className="mt-0.5">
+                          {canEdit ? (
+                            <input
+                              id="adj-time"
+                              type="time"
+                              value={adjust.time}
+                              onChange={(e) => setAdjust((x) => ({ ...x, time: e.target.value, error: '', saved: '' }))}
+                              title="Click to change the punch-in time"
+                              className="-mx-1 w-[calc(100%+8px)] cursor-pointer rounded bg-transparent px-1 font-mono font-semibold text-[#0F172A] outline-none hover:bg-white focus:bg-white focus:ring-2 focus:ring-[#246BDE]/20"
+                            />
+                          ) : (
+                            <span className="font-mono font-semibold text-[#0F172A]">{formatToIST12h(punch.punch_in_time || punch.check_in_time || punch.daily_photo_timestamp)}</span>
+                          )}
+                        </dd>
+                      </div>
+                      <div className={`${cell} ${statusChanged ? 'border-[#9CC0F5] bg-blue-50/50' : ''}`}>
+                        <dt><label htmlFor="adj-status" className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</label></dt>
+                        <dd className="mt-0.5">
+                          {canEdit ? (
+                            <select
+                              id="adj-status"
+                              value={adjust.status}
+                              onChange={(e) => setAdjust((x) => ({ ...x, status: e.target.value, error: '', saved: '' }))}
+                              title="Click to change the status"
+                              className={`-mx-1 w-[calc(100%+8px)] cursor-pointer rounded bg-transparent px-0.5 font-semibold outline-none hover:bg-white focus:bg-white focus:ring-2 focus:ring-[#246BDE]/20 ${adjust.status === 'Late' ? 'text-amber-700' : 'text-emerald-700'}`}
+                            >
+                              <option value="Present">On time</option>
+                              <option value="Late">Late</option>
+                            </select>
+                          ) : (
+                            <span className={`font-semibold ${currentStatus === 'Late' ? 'text-amber-700' : 'text-emerald-700'}`}>{currentStatus === 'Late' ? 'Late' : 'On time'}</span>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
 
-              <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/70">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Status</span>
-                <span className={`font-black ${previewModal.punch.status === 'Late' ? 'text-amber-600' : 'text-emerald-600'}`}>
-                  {previewModal.punch.status || 'Present'}
-                </span>
-              </div>
+                    {canEdit && (dirty || adjust.error || adjust.saved) && (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <p className="min-w-0 text-xs" aria-live="polite">
+                          {adjust.error
+                            ? <span role="alert" className="font-medium text-rose-700">{adjust.error}</span>
+                            : adjust.saved && !dirty
+                              ? <span className="font-medium text-emerald-700">{adjust.saved}</span>
+                              : <span className="text-slate-500">Unsaved change{timeChanged && statusChanged ? 's' : ''}</span>}
+                        </p>
+                        {dirty && (
+                          <div className="flex gap-2">
+                            <button type="button" onClick={() => setAdjust((x) => ({ ...x, time: toISTHm(punch.punch_in_time), status: currentStatus, error: '' }))} className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
+                            <button type="submit" disabled={adjust.saving} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-[#246BDE] px-3.5 text-xs font-semibold text-white hover:bg-[#1A56B7] disabled:opacity-60">
+                              {adjust.saving ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Check size={13} aria-hidden="true" />} Save
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </form>
+                );
+              })()}
             </div>
-
           </div>
         </div>,
         document.body
       )}
-
     </div>
   );
 }

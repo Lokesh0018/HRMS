@@ -1,107 +1,86 @@
-// Comprehensive Year-Aware Indian Public & National Holidays Generator
+// Company holidays
+// ------------------------------------------------------------------
+// - Every Sunday is a weekly off (no punch-in).
+// - Any other day becomes a holiday only when Admin/HR marks it
+//   (stored in `company_holidays`). No predefined/national list.
+// ------------------------------------------------------------------
+import pool from '../config/db.js';
 
-const YEAR_MAPPINGS = {
-  2024: [
-    { date: '2024-01-01', name: "New Year's Day", type: 'Public Holiday' },
-    { date: '2024-01-15', name: 'Makar Sankranti / Pongal', type: 'Regional / Public Holiday' },
-    { date: '2024-01-26', name: 'Republic Day', type: 'National Holiday' },
-    { date: '2024-03-08', name: 'Maha Shivaratri', type: 'Public Holiday' },
-    { date: '2024-03-25', name: 'Holi', type: 'Public Holiday' },
-    { date: '2024-03-29', name: 'Good Friday', type: 'Public Holiday' },
-    { date: '2024-04-11', name: 'Eid-ul-Fitr', type: 'Public Holiday' },
-    { date: '2024-04-14', name: 'Dr. Ambedkar Jayanti', type: 'Public Holiday' },
-    { date: '2024-04-17', name: 'Ram Navami', type: 'Public Holiday' },
-    { date: '2024-04-21', name: 'Mahavir Jayanti', type: 'Public Holiday' },
-    { date: '2024-05-01', name: 'May Day / Maharashtra Day', type: 'Public Holiday' },
-    { date: '2024-05-23', name: 'Buddha Purnima', type: 'Public Holiday' },
-    { date: '2024-06-17', name: 'Bakrid / Eid al-Adha', type: 'Public Holiday' },
-    { date: '2024-07-17', name: 'Muharram', type: 'Public Holiday' },
-    { date: '2024-08-15', name: 'Independence Day', type: 'National Holiday' },
-    { date: '2024-08-19', name: 'Raksha Bandhan', type: 'Public Holiday' },
-    { date: '2024-08-26', name: 'Janmashtami', type: 'Public Holiday' },
-    { date: '2024-09-07', name: 'Ganesh Chaturthi', type: 'Public Holiday' },
-    { date: '2024-09-16', name: 'Milad un-Nabi', type: 'Public Holiday' },
-    { date: '2024-10-02', name: 'Mahatma Gandhi Jayanti', type: 'National Holiday' },
-    { date: '2024-10-12', name: 'Dussehra (Vijaya Dashami)', type: 'Public Holiday' },
-    { date: '2024-10-31', name: 'Diwali (Deepavali)', type: 'Public Holiday' },
-    { date: '2024-11-01', name: 'Govardhan Puja', type: 'Public Holiday' },
-    { date: '2024-11-15', name: 'Guru Nanak Jayanti', type: 'Public Holiday' },
-    { date: '2024-12-25', name: 'Christmas Day', type: 'Public Holiday' }
-  ],
-  2025: [
-    { date: '2025-01-01', name: "New Year's Day", type: 'Public Holiday' },
-    { date: '2025-01-14', name: 'Makar Sankranti / Pongal', type: 'Regional / Public Holiday' },
-    { date: '2025-01-26', name: 'Republic Day', type: 'National Holiday' },
-    { date: '2025-02-26', name: 'Maha Shivaratri', type: 'Public Holiday' },
-    { date: '2025-03-14', name: 'Holi', type: 'Public Holiday' },
-    { date: '2025-03-31', name: 'Eid-ul-Fitr', type: 'Public Holiday' },
-    { date: '2025-04-10', name: 'Mahavir Jayanti', type: 'Public Holiday' },
-    { date: '2025-04-14', name: 'Dr. Ambedkar Jayanti', type: 'Public Holiday' },
-    { date: '2025-04-18', name: 'Good Friday', type: 'Public Holiday' },
-    { date: '2025-05-01', name: 'May Day / Labour Day', type: 'Public Holiday' },
-    { date: '2025-05-12', name: 'Buddha Purnima', type: 'Public Holiday' },
-    { date: '2025-06-07', name: 'Bakrid / Eid al-Adha', type: 'Public Holiday' },
-    { date: '2025-07-06', name: 'Muharram', type: 'Public Holiday' },
-    { date: '2025-08-15', name: 'Independence Day', type: 'National Holiday' },
-    { date: '2025-08-16', name: 'Janmashtami', type: 'Public Holiday' },
-    { date: '2025-08-27', name: 'Ganesh Chaturthi', type: 'Public Holiday' },
-    { date: '2025-09-05', name: 'Milad un-Nabi', type: 'Public Holiday' },
-    { date: '2025-10-02', name: 'Mahatma Gandhi Jayanti', type: 'National Holiday' },
-    { date: '2025-10-02', name: 'Dussehra (Vijaya Dashami)', type: 'Public Holiday' },
-    { date: '2025-10-20', name: 'Diwali (Deepavali)', type: 'Public Holiday' },
-    { date: '2025-11-05', name: 'Guru Nanak Jayanti', type: 'Public Holiday' },
-    { date: '2025-12-25', name: 'Christmas Day', type: 'Public Holiday' }
-  ],
-  2026: [
-    { date: '2026-01-01', name: "New Year's Day", type: 'Public Holiday' },
-    { date: '2026-01-14', name: 'Makar Sankranti / Pongal', type: 'Regional / Public Holiday' },
-    { date: '2026-01-26', name: 'Republic Day', type: 'National Holiday' },
-    { date: '2026-02-15', name: 'Maha Shivaratri', type: 'Public Holiday' },
-    { date: '2026-03-03', name: 'Holi', type: 'Public Holiday' },
-    { date: '2026-03-20', name: 'Eid-ul-Fitr', type: 'Public Holiday' },
-    { date: '2026-04-03', name: 'Good Friday', type: 'Public Holiday' },
-    { date: '2026-04-14', name: 'Dr. Ambedkar Jayanti', type: 'Public Holiday' },
-    { date: '2026-05-01', name: 'May Day / Labour Day', type: 'Public Holiday' },
-    { date: '2026-05-27', name: 'Bakrid / Eid al-Adha', type: 'Public Holiday' },
-    { date: '2026-06-25', name: 'Muharram', type: 'Public Holiday' },
-    { date: '2026-08-15', name: 'Independence Day', type: 'National Holiday' },
-    { date: '2026-09-04', name: 'Janmashtami', type: 'Public Holiday' },
-    { date: '2026-09-14', name: 'Ganesh Chaturthi', type: 'Public Holiday' },
-    { date: '2026-10-02', name: 'Mahatma Gandhi Jayanti', type: 'National Holiday' },
-    { date: '2026-10-20', name: 'Dussehra (Vijaya Dashami)', type: 'Public Holiday' },
-    { date: '2026-11-08', name: 'Diwali (Deepavali)', type: 'Public Holiday' },
-    { date: '2026-11-24', name: 'Guru Nanak Jayanti', type: 'Public Holiday' },
-    { date: '2026-12-25', name: 'Christmas Day', type: 'Public Holiday' }
-  ],
-  2027: [
-    { date: '2027-01-01', name: "New Year's Day", type: 'Public Holiday' },
-    { date: '2027-01-26', name: 'Republic Day', type: 'National Holiday' },
-    { date: '2027-03-22', name: 'Holi', type: 'Public Holiday' },
-    { date: '2027-03-26', name: 'Good Friday', type: 'Public Holiday' },
-    { date: '2027-04-14', name: 'Dr. Ambedkar Jayanti', type: 'Public Holiday' },
-    { date: '2027-05-01', name: 'May Day / Labour Day', type: 'Public Holiday' },
-    { date: '2027-08-15', name: 'Independence Day', type: 'National Holiday' },
-    { date: '2027-10-02', name: 'Mahatma Gandhi Jayanti', type: 'National Holiday' },
-    { date: '2027-10-29', name: 'Diwali (Deepavali)', type: 'Public Holiday' },
-    { date: '2027-12-25', name: 'Christmas Day', type: 'Public Holiday' }
-  ]
+let tableReady = null;
+
+export function ensureHolidayTable() {
+  if (!tableReady) {
+    tableReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS company_holidays (
+        id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        holiday_date  DATE         NOT NULL,
+        name          VARCHAR(120) NOT NULL,
+        created_by    VARCHAR(36)  DEFAULT NULL,
+        created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_company_holiday_date (holiday_date)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `).catch((err) => {
+      tableReady = null; // retry on next call
+      throw err;
+    });
+  }
+  return tableReady;
+}
+
+// Strict YYYY-MM-DD that is a real calendar date (rejects 2026-02-30)
+export const isValidDateStr = (s) => {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 };
 
-export function getIndianHolidaysForYear(year = new Date().getFullYear()) {
-  const numericYear = parseInt(year) || new Date().getFullYear();
+// Calendar-date weekday, independent of server timezone
+export const isSundayStr = (dateStr) => new Date(`${dateStr}T00:00:00Z`).getUTCDay() === 0;
 
-  if (YEAR_MAPPINGS[numericYear]) {
-    return YEAR_MAPPINGS[numericYear];
-  }
+const toHoliday = (row) => ({ date: row.date, name: row.name, type: 'Company Holiday', isCustom: true });
 
-  // Fallback dynamic generator for any arbitrary year using fixed dates
-  return [
-    { date: `${numericYear}-01-01`, name: "New Year's Day", type: 'Public Holiday' },
-    { date: `${numericYear}-01-26`, name: 'Republic Day', type: 'National Holiday' },
-    { date: `${numericYear}-04-14`, name: 'Dr. Ambedkar Jayanti', type: 'Public Holiday' },
-    { date: `${numericYear}-05-01`, name: 'May Day / Labour Day', type: 'Public Holiday' },
-    { date: `${numericYear}-08-15`, name: 'Independence Day', type: 'National Holiday' },
-    { date: `${numericYear}-10-02`, name: 'Mahatma Gandhi Jayanti', type: 'National Holiday' },
-    { date: `${numericYear}-12-25`, name: 'Christmas Day', type: 'Public Holiday' }
-  ];
+/** Admin-marked holidays for a calendar year (Sundays are NOT included; clients treat them as weekly off). */
+export async function getCompanyHolidaysForYear(year = new Date().getFullYear()) {
+  await ensureHolidayTable();
+  const [rows] = await pool.query(
+    `SELECT DATE_FORMAT(holiday_date, '%Y-%m-%d') AS date, name
+     FROM company_holidays
+     WHERE holiday_date BETWEEN ? AND ?
+     ORDER BY holiday_date`,
+    [`${year}-01-01`, `${year}-12-31`]
+  );
+  return rows.map(toHoliday);
+}
+
+/**
+ * Holiday status for one date: Sunday (weekly off) or an Admin-marked holiday, else null.
+ * Used to block punch-in and to show the employee holiday banner.
+ */
+export async function getHolidayForDate(dateStr) {
+  if (!isValidDateStr(dateStr)) return null;
+  if (isSundayStr(dateStr)) return { date: dateStr, name: 'Sunday', type: 'Weekly Off', isSunday: true };
+  await ensureHolidayTable();
+  const [rows] = await pool.query(
+    `SELECT DATE_FORMAT(holiday_date, '%Y-%m-%d') AS date, name FROM company_holidays WHERE holiday_date = ? LIMIT 1`,
+    [dateStr]
+  );
+  return rows[0] ? toHoliday(rows[0]) : null;
+}
+
+export async function upsertCompanyHoliday(dateStr, name, userId) {
+  await ensureHolidayTable();
+  await pool.query(
+    `INSERT INTO company_holidays (holiday_date, name, created_by) VALUES (?, ?, ?)
+     ON DUPLICATE KEY UPDATE name = VALUES(name), created_by = VALUES(created_by)`,
+    [dateStr, name, userId || null]
+  );
+  return { date: dateStr, name, type: 'Company Holiday', isCustom: true };
+}
+
+export async function deleteCompanyHoliday(dateStr) {
+  await ensureHolidayTable();
+  const [result] = await pool.query('DELETE FROM company_holidays WHERE holiday_date = ?', [dateStr]);
+  return result.affectedRows > 0;
 }
