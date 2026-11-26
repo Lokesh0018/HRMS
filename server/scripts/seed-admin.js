@@ -1,57 +1,54 @@
-// Creates (or updates) the CEO admin account in the configured database.
-// Usage: node scripts/seed-admin.js (from server/)
+// Creates (or resets) the first Admin account in the configured database.
+// The password is read from the environment and stored only as a bcrypt hash.
+//
+// Usage (from the server/ folder):
+//   ADMIN_PASSWORD='...' node scripts/seed-admin.js
+// Optional: ADMIN_EMAIL (default admin@shmtechnologies.com), ADMIN_USERNAME (default admin),
+//           ADMIN_NAME (default System Administrator)
+//
+// PowerShell:  $env:ADMIN_PASSWORD='...'; node scripts/seed-admin.js; Remove-Item Env:ADMIN_PASSWORD
+import bcrypt from 'bcryptjs';
 import pool from '../config/db.js';
 
-const admin = {
-  id: 'usr_admin_ceo',
-  username: 'ceo',
-  email: 'ceo@shmtechnologies.com',
-  password_hash: '$2a$10$Yk/Ev9hxmtud4g0ydS7D4uUYdJ2YCaSdyGxhZvcIj0CABq8yi8Adi',
-  full_name: 'CEO',
-  role: 'Admin',
-  designation: 'Chief Executive Officer',
-  employee_id: 'SHM-ADM-001'
-};
+const email = (process.env.ADMIN_EMAIL || 'admin@shmtechnologies.com').trim().toLowerCase();
+const username = (process.env.ADMIN_USERNAME || 'admin').trim();
+const fullName = (process.env.ADMIN_NAME || 'System Administrator').trim();
+const password = process.env.ADMIN_PASSWORD || '';
+
+if (password.length < 8) {
+  console.error('❌ Set ADMIN_PASSWORD (8+ characters) in the environment before running this script.');
+  process.exit(1);
+}
 
 try {
-  // Fold the schema.sql placeholder admin (admin@…) into the CEO account instead of
-  // keeping two Admin rows; it also already holds the SHM-ADM-001 employee_id.
-  const [placeholder] = await pool.query(
-    "SELECT id FROM users WHERE email = 'admin@shmtechnologies.com' AND id = 'usr_admin_0001'"
-  );
-  if (placeholder.length > 0) {
-    await pool.query(
-      `UPDATE users SET username = ?, email = ?, full_name = ?, designation = ? WHERE id = 'usr_admin_0001'`,
-      [admin.username, admin.email, admin.full_name, admin.designation]
-    );
-    console.log('ℹ️  Converted placeholder admin@shmtechnologies.com account into the CEO account.');
-  }
-
-  const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [admin.email]);
+  const passwordHash = await bcrypt.hash(password, 10);
+  const [existing] = await pool.query('SELECT id FROM users WHERE email = ? OR username = ?', [email, username]);
 
   if (existing.length > 0) {
     await pool.query(
-      `UPDATE users SET password_hash = ?, role = 'Admin', status = 'Active',
-         is_force_password_change = 0, active_session_token = NULL,
-         override_code = NULL, override_code_expires_at = NULL
-       WHERE email = ?`,
-      [admin.password_hash, admin.email]
+      `UPDATE users
+          SET email = ?, username = ?, password_hash = ?, role = 'Admin', status = 'Active',
+              is_force_password_change = 0, active_session_token = NULL,
+              override_code = NULL, override_code_expires_at = NULL
+        WHERE id = ?`,
+      [email, username, passwordHash, existing[0].id]
     );
-    console.log(`✅ Updated existing account ${admin.email} (id ${existing[0].id}) with the new password hash.`);
+    console.log(`✅ Reset existing admin account ${email}.`);
   } else {
     await pool.query(
       `INSERT INTO users
          (id, username, email, password_hash, full_name, role, designation, work_mode, status,
           employee_id, is_force_password_change, documents, joining_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'Office', 'Active', ?, 0, JSON_ARRAY(), CURDATE())`,
-      [admin.id, admin.username, admin.email, admin.password_hash, admin.full_name,
-       admin.role, admin.designation, admin.employee_id]
+       VALUES ('usr_admin_0001', ?, ?, ?, ?, 'Admin', 'Administrator', 'Office', 'Active',
+               'SHM-ADM-001', 0, JSON_ARRAY(), CURDATE())`,
+      [username, email, passwordHash, fullName]
     );
-    console.log(`✅ Created admin account ${admin.email} (username: ${admin.username}).`);
+    console.log(`✅ Created admin account ${email} (username: ${username}).`);
   }
 
   const [rows] = await pool.query(
-    'SELECT id, username, email, role, status, employee_id FROM users WHERE email = ?', [admin.email]
+    'SELECT id, username, email, role, status, employee_id FROM users WHERE email = ?',
+    [email]
   );
   console.table(rows);
 } catch (err) {

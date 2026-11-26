@@ -253,7 +253,7 @@ export default function Layout() {
       {/* MOBILE TOPBAR */}
       <div className="md:hidden flex items-center justify-between bg-white/90 backdrop-blur-2xl p-4 border-b border-white/80 z-40 sticky top-0 shadow-md select-none">
         <div className="flex items-center gap-3">
-          <img src="/logo.png" alt="Logo" className="h-9 w-9 rounded-2xl object-contain bg-white border border-slate-200 p-0.5 shadow-sm" />
+          <img src="/logo.webp" alt="Logo" className="h-9 w-9 rounded-2xl object-contain bg-white border border-slate-200 p-0.5 shadow-sm" />
           <div>
             <span className="text-sm font-black text-slate-900 block">Shm Technologies</span>
             <span className="text-[9px] font-extrabold uppercase tracking-widest block -mt-0.5" style={{ color: themeConfig.primary }}>
@@ -307,7 +307,7 @@ export default function Layout() {
               }}
               title="My Profile"
             >
-              <img src="/logo.png" alt="Shm Technologies Logo" className="w-full h-full rounded-full object-contain select-none" />
+              <img src="/logo.webp" alt="Shm Technologies Logo" className="w-full h-full rounded-full object-contain select-none" />
             </div>
           ) : (
             <>
@@ -320,7 +320,7 @@ export default function Layout() {
                 title="My Profile"
               >
                 <div className="w-11 h-11 rounded-full p-0.5 bg-white border border-slate-100 shadow-sm flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform overflow-hidden">
-                  <img src="/logo.png" alt="Shm Technologies Logo" className="w-full h-full rounded-full object-contain select-none" />
+                  <img src="/logo.webp" alt="Shm Technologies Logo" className="w-full h-full rounded-full object-contain select-none" />
                 </div>
                 <div className="overflow-hidden">
                   <span className="text-sm font-black tracking-tight text-slate-900 block truncate group-hover:text-blue-600 transition-colors">Shm Technologies</span>

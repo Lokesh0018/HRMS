@@ -1,0 +1,359 @@
+/* ==========================================================================
+   SHM Auth — single-screen, brand-themed sign-in
+   Colours sampled from the SHM Technologies logo:
+     ink   #0A1B3D  (deep navy lettering)
+     royal #1560D0  (H / ring gradient mid)
+     sky   #2B8BE6  (ring highlight / pixels)
+   The `shm-short:` variant (max-height: 720px) is declared in src/index.css.
+   ========================================================================== */
+
+.shm-auth {
+  font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Typography owned by this page (overrides global h1/h2/label rules in index.css) */
+.shm-auth .shm-h1 {
+  font-size: clamp(2.25rem, 3.4vw, 3.25rem);
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: #fff;
+}
+/* Page is exactly one screen tall: 100vh fallback, then the dynamic
+   viewport so mobile browser toolbars don't push content off-screen */
+.shm-auth .shm-h1-mobile {
+  font-size: clamp(1.75rem, 7.5vw, 2.25rem);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: #fff;
+}
+.shm-auth .shm-h2 {
+  font-size: 1.625rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #0A1B3D;
+}
+.shm-auth .shm-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #0A1B3D;
+}
+
+/* ---------- Backdrop ---------- */
+.shm-backdrop {
+  background:
+    radial-gradient(45% 50% at 8% 0%, rgba(43, 139, 230, 0.16) 0%, rgba(43, 139, 230, 0) 70%),
+    linear-gradient(160deg, #0B1E45 0%, #071431 50%, #050E22 100%);
+  background-color: #071431;
+}
+
+.shm-grid {
+  background-image:
+    linear-gradient(rgba(159, 180, 214, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(159, 180, 214, 0.07) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 60% 60% at 35% 50%, #000 20%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 60% 60% at 35% 50%, #000 20%, transparent 75%);
+}
+
+/* Static film grain for depth (SVG noise, no animation) */
+.shm-grain {
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+/* Soft edge vignette keeps focus on the content */
+.shm-vignette {
+  background: radial-gradient(ellipse 85% 80% at 50% 45%, rgba(5, 14, 34, 0) 55%, rgba(5, 14, 34, 0.55) 100%);
+}
+
+.shm-gradient-text {
+  background: linear-gradient(90deg, #6BB0F2 0%, #A9D2FA 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.shm-glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.03) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 30px 60px -30px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Product preview wrapper: flat (no tilt) with a soft reflected glow underneath */
+.shm-tilt {
+  position: relative;
+}
+.shm-tilt::after {
+  content: '';
+  position: absolute;
+  inset: auto 8% -28px 8%;
+  height: 40px;
+  border-radius: 9999px;
+  background: radial-gradient(ellipse at center, rgba(30, 111, 224, 0.35) 0%, rgba(30, 111, 224, 0) 70%);
+  filter: blur(10px);
+  pointer-events: none;
+}
+
+/* Sign-in card: fine brand-blue edge that fades down the sides */
+.shm-card {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(180deg, rgba(107, 176, 242, 0.75) 0%, rgba(214, 226, 243, 0.6) 22%, rgba(255, 255, 255, 0) 60%) border-box;
+}
+@media (min-width: 1024px) {
+  .shm-card {
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.06),
+      0 2px 4px rgba(5, 14, 34, 0.1),
+      0 40px 80px -24px rgba(2, 8, 24, 0.7);
+  }
+}
+
+/* ---------- Form controls ---------- */
+.shm-field {
+  display: block;
+  height: 3rem;
+  width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid #DCE3EE;
+  background: #fff;
+  color: #0A1B3D;
+  font-size: 1rem; /* 16px prevents iOS zoom on focus */
+  box-shadow: 0 1px 2px rgba(10, 27, 61, 0.04);
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+@media (min-width: 640px) {
+  .shm-field { font-size: 0.9375rem; }
+}
+/* Leading icon inside inputs */
+.shm-field-icon {
+  position: absolute;
+  left: 0.95rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #8A98B0;
+  pointer-events: none;
+  transition: color 200ms ease;
+  z-index: 1;
+}
+.shm-fieldwrap:focus-within .shm-field-icon { color: #1560D0; }
+.shm-auth .shm-fieldwrap .shm-label { transition: color 200ms ease; }
+.shm-auth .shm-fieldwrap:focus-within .shm-label { color: #1560D0; }
+
+.shm-field:disabled {
+  background: #F7F9FC;
+  color: #5B6B86;
+  cursor: not-allowed;
+}
+
+.shm-field::placeholder { color: #98A4B9; }
+.shm-field:hover { border-color: #C3CEDF; }
+.shm-field:focus {
+  outline: none;
+  border-color: #1560D0;
+  box-shadow: 0 0 0 4px rgba(21, 96, 208, 0.12);
+}
+/* Keep browser-autofilled fields white instead of the default blue tint */
+.shm-field:-webkit-autofill,
+.shm-field:-webkit-autofill:hover {
+  -webkit-text-fill-color: #0A1B3D;
+  box-shadow: 0 0 0 1000px #fff inset, 0 1px 2px rgba(10, 27, 61, 0.04);
+  caret-color: #0A1B3D;
+}
+.shm-field:-webkit-autofill:focus {
+  box-shadow: 0 0 0 1000px #fff inset, 0 0 0 4px rgba(21, 96, 208, 0.12);
+}
+.shm-field[aria-invalid="true"] {
+  border-color: #E5483A;
+  box-shadow: 0 0 0 4px rgba(229, 72, 58, 0.1);
+}
+
+.shm-btn-primary {
+  background: #0A1B3D;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 1px 2px rgba(10, 27, 61, 0.2),
+    0 8px 20px -8px rgba(10, 27, 61, 0.45);
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+.shm-btn-primary:hover:not(:disabled) {
+  background: #1A3366;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 2px rgba(10, 27, 61, 0.25),
+    0 12px 26px -8px rgba(10, 27, 61, 0.55);
+}
+.shm-btn-primary:active:not(:disabled) { background: #0A1B3D; }
+
+/* Brief success state after a correct sign-in */
+.shm-btn-primary.is-success,
+.shm-btn-primary.is-success:disabled {
+  background: #12B76A;
+  opacity: 1;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 10px 24px -8px rgba(18, 183, 106, 0.55);
+}
+
+.shm-focus:focus-visible {
+  outline: 2px solid #1560D0;
+  outline-offset: 2px;
+}
+
+/* One-time entrance only — nothing loops */
+.shm-fade-in {
+  animation: shm-fade 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes shm-fade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Minimal motion ---------- */
+
+/* Brand glow behind the card - slow, subtle breathing */
+.shm-glow {
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(30, 111, 224, 0.34) 0%, rgba(30, 111, 224, 0.12) 40%, rgba(30, 111, 224, 0) 70%);
+  animation: shm-breathe 9s ease-in-out infinite alternate;
+  will-change: opacity, transform;
+}
+@keyframes shm-breathe {
+  from { opacity: 0.7; transform: scale(1); }
+  to   { opacity: 1;   transform: scale(1.06); }
+}
+
+/* Staggered page entrance (delay set per element via --d) */
+.shm-rise {
+  animation: shm-rise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes shm-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Sign-in card entrance */
+.shm-card-in {
+  animation: shm-card-in 800ms cubic-bezier(0.2, 0.7, 0.2, 1) 150ms both;
+}
+@keyframes shm-card-in {
+  from { opacity: 0; transform: translateY(22px) scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Shift progress bar fills once on load */
+.shm-bar-fill {
+  transform-origin: left center;
+  animation: shm-fill 1400ms cubic-bezier(0.2, 0.7, 0.2, 1) 650ms both;
+}
+@keyframes shm-fill {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+/* "Checked in" live dot - soft ping */
+.shm-live-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: rgb(52, 211, 153);
+  animation: shm-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes shm-ping {
+  0%   { transform: scale(1); opacity: 0.6; }
+  80%, 100% { transform: scale(2.6); opacity: 0; }
+}
+
+/* ---------- Sign-in <-> reset flow transitions ----------
+   Forward steps enter from the right, going back enters from the left,
+   so the flow reads like moving through pages. transform/opacity only. */
+.shm-slide-fwd { animation: shm-slide-fwd 320ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+.shm-slide-back { animation: shm-slide-back 320ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+@keyframes shm-slide-fwd {
+  from { opacity: 0; transform: translateX(28px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes shm-slide-back {
+  from { opacity: 0; transform: translateX(-28px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Reset step progress */
+.shm-step-bar {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: #E6ECF5;
+  overflow: hidden;
+}
+.shm-step-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #1560D0, #2B8BE6);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 420ms cubic-bezier(0.22, 0.8, 0.24, 1) 120ms;
+}
+.shm-step-bar.is-on::after { transform: scaleX(1); }
+
+/* OTP boxes */
+.shm-auth .shm-otp-cell {
+  height: 3.5rem;
+  min-width: 0;
+  flex: 1 1 0;
+  max-width: 3.5rem;
+  padding: 0;
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  caret-color: #1560D0;
+  transition: border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
+}
+.shm-otp-cell.is-filled { border-color: #A9C4EA; background: #F5F9FF; }
+.shm-otp-cell:disabled { opacity: 0.6; cursor: not-allowed; }
+.shm-otp-cell[aria-invalid="true"] { animation: shm-shake 320ms ease; }
+@keyframes shm-shake {
+  0%, 100% { transform: none; }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+/* Card shake after a failed sign-in (one-shot, restarted from JS) */
+.shm-shake { animation: shm-shake 360ms ease; }
+
+/* Success check pop */
+.shm-success-badge { animation: shm-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms both; }
+@keyframes shm-pop {
+  from { opacity: 0; transform: scale(0.6); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shm-fade-in,
+  .shm-rise,
+  .shm-card-in,
+  .shm-bar-fill,
+  .shm-glow,
+  .shm-live-dot::after,
+  .shm-slide-fwd,
+  .shm-slide-back,
+  .shm-success-badge,
+  .shm-otp-cell[aria-invalid="true"],
+  .shm-shake { animation: none !important; }
+  .shm-step-bar::after { transition: none; }
+}

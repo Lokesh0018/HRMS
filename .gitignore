@@ -50,3 +50,6 @@ server/uploads/*
 *.sln
 *.sw?
 
+
+# Local database backups (may contain personal data)
+server/database/backups/

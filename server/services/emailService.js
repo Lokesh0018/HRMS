@@ -578,6 +578,55 @@ export async function sendPasswordResetEmail({
 }
 
 /**
+ * 6b. Password Reset One-Time Code Email
+ */
+export async function sendPasswordResetOtpEmail({ toEmail, fullName, otp, expiryMinutes = 10 }) {
+  const recipientName = fullName || 'Team Member';
+  const code = String(otp || '');
+  if (!/^\d{6}$/.test(code)) {
+    throw new Error('Invalid password reset code generated.');
+  }
+  const spaced = code.split('').map(d => `<span style="display:inline-block;width:44px;height:54px;line-height:54px;margin:0 3px;border:1px solid #DCE3EE;border-radius:10px;background:#F7F9FC;font-size:26px;font-weight:700;color:#0A1B3D;font-family:'SFMono-Regular',Consolas,monospace;">${d}</span>`).join('');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #E6ECF5; border-radius: 16px; overflow: hidden;">
+      <div style="background: linear-gradient(160deg, #0B1E45 0%, #071431 60%, #050E22 100%); padding: 28px 32px; color: #ffffff;">
+        <p style="margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.2px;">SHM Technologies</p>
+        <p style="margin: 4px 0 0; font-size: 12px; color: #9FB4D6;">HRMS Portal · Password reset</p>
+      </div>
+      <div style="padding: 32px; color: #0A1B3D; line-height: 1.6;">
+        <p style="font-size: 15px; margin: 0 0 12px;">Hello <strong>${escapeHtml(recipientName)}</strong>,</p>
+        <p style="font-size: 14px; color: #5B6B86; margin: 0 0 24px;">
+          Use this verification code to reset the password for <strong style="color:#0A1B3D;">${escapeHtml(toEmail)}</strong>:
+        </p>
+        <div style="text-align: center; margin: 0 0 24px; white-space: nowrap;">${spaced}</div>
+        <p style="font-size: 13px; color: #5B6B86; margin: 0 0 8px;">
+          The code expires in <strong style="color:#0A1B3D;">${escapeHtml(expiryMinutes)} minutes</strong> and can only be used once.
+        </p>
+        <p style="font-size: 13px; color: #5B6B86; margin: 0;">
+          Never share this code. SHM staff will never ask for it. If you didn't request a reset, you can ignore this email — your password stays the same.
+        </p>
+        <hr style="border: none; border-top: 1px solid #EDF1F7; margin: 28px 0 16px;" />
+        <p style="font-size: 11px; color: #7C8AA5; text-align: center; margin: 0;">
+          &copy; ${new Date().getFullYear()} SHM Technologies · Automated security message
+        </p>
+      </div>
+    </div>
+  `;
+
+  return sendEmail({
+    to: toEmail,
+    subject: `${code} is your SHM password reset code`,
+    html,
+    text: `Hello ${recipientName},
+
+Your SHM password reset code is ${code}.
+
+It expires in ${expiryMinutes} minutes and can only be used once. If you didn't request this, ignore this email.`
+  });
+}
+
+/**
  * 7. Birthday Celebration & Greetings Email
  */
 export async function sendBirthdayGreetingEmail({ toEmail, employeeName, designation }) {

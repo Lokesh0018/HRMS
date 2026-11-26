@@ -38,7 +38,7 @@ export default function InitialLoader({ onComplete, duration = 2000 }) {
           {/* Inner White Beveled Core */}
           <div className="w-full h-full rounded-full bg-white p-4 shadow-[inset_0_4px_12px_rgba(0,0,0,0.06)] border border-slate-200/80 flex items-center justify-center overflow-hidden">
             <img
-              src="/logo.png"
+              src="/logo.webp"
               alt="SHM Technologies - Innovating The Future"
               className="w-full h-full object-contain drop-shadow-sm select-none"
             />

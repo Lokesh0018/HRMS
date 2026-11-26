@@ -239,7 +239,7 @@ export default function Careers() {
         <div className="max-w-6xl mx-auto relative z-10 space-y-6 text-center sm:text-left">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <img src="/logo.png" alt="Shm Technologies" className="h-10 w-10 rounded-2xl bg-white p-1 border border-slate-700 shadow-md" />
+              <img src="/logo.webp" alt="Shm Technologies" className="h-10 w-10 rounded-2xl bg-white p-1 border border-slate-700 shadow-md" />
               <div>
                 <span className="text-xs font-black text-cyan-400 uppercase tracking-widest block">Shm Technologies Careers</span>
                 <span className="text-[11px] text-slate-400 font-mono">Building Tomorrow's Scalable Intelligence</span>

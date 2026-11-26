@@ -285,6 +285,22 @@ export function invalidateOldUserSessions(userId, newSessionToken) {
 
 
 /**
+ * Close a user's sockets after a voluntary logout.
+ * Unlike invalidateOldUserSessions, this sends no SESSION_REPLACED event,
+ * so the client doesn't show the "signed in on another device" notice.
+ * Close code 4004 is on the client's no-reconnect list.
+ */
+export function closeUserSessionsOnLogout(userId) {
+  for (const [ws, meta] of connectedClients.entries()) {
+    if (meta.userId === userId) {
+      try {
+        ws.close(4004, 'Logged out.');
+      } catch (_) {}
+    }
+  }
+}
+
+/**
  * Retrieve current connection metrics
  */
 export function getWebSocketMetrics() {

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Short viewports (e.g. 1366x768 laptops) - used by the login page to stay on one screen */
+@custom-variant shm-short (@media (max-height: 720px));
+
 :root, [data-theme="blue"] {
   --theme-primary: #0284c7;
   --theme-hover: #0369a1;

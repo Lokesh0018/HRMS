@@ -7,7 +7,7 @@ import { authenticateToken, getClientIp } from '../middleware/auth.js';
 import { authRateLimiter, forgotPasswordRateLimiter, passwordResetRateLimiter, unlockOverrideRateLimiter } from '../middleware/security.js';
 import {
   sendSecurityAlertEmail,
-  sendPasswordResetEmail,
+  sendPasswordResetOtpEmail,
   sendDeviceRebindingRequestEmail,
   sendConcurrentLoginChallengeEmail,
   sendGeofenceMismatchChallengeEmail,
@@ -16,7 +16,7 @@ import {
 import { verify1to1, EMBEDDING_DIMENSION, MODEL_NAME, DEFAULT_EUCLIDEAN_THRESHOLD } from '../services/nodeFaceRecognitionService.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import { JWT_SECRET } from '../config/index.js';
-import { invalidateOldUserSessions, emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
+import { invalidateOldUserSessions, closeUserSessionsOnLogout, emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
 
 export const SESSION_EXPIRY = '24h';
 export const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 86400000ms = 24 hours
@@ -92,6 +92,19 @@ export const getClientDeviceFingerprint = (req) => {
         decision_at DATETIME NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_user_status (user_id, status)
+      )
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS password_reset_otps (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id VARCHAR(36) NOT NULL,
+        otp_hash CHAR(64) NOT NULL,
+        attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        used TINYINT(1) NOT NULL DEFAULT 0,
+        expires_at DATETIME NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_pro_user (user_id, used)
       )
     `);
 
@@ -1688,7 +1701,8 @@ router.post('/logout', authenticateToken, async (req, res) => {
     await pool.query('UPDATE users SET active_session_token = NULL WHERE id = ?', [req.user.id]);
   } catch (e) { }
   try {
-    invalidateOldUserSessions(req.user.id, null);
+    // Voluntary logout: close sockets silently (no "signed in on another device" notice)
+    closeUserSessionsOnLogout(req.user.id);
   } catch (wsErr) { }
   clearSessionCookie(res);
   res.json({ message: 'Logged out successfully' });
@@ -1696,74 +1710,155 @@ router.post('/logout', authenticateToken, async (req, res) => {
 
 // ----------------------------------------------------------------
 // 8. POST /api/auth/forgot-password
-// Hardened against User Enumeration and Information Disclosure (OWASP A01 & A07)
+// Confirms the account exists, then emails a 6-digit one-time code.
+// Note: replying "no account" reveals which emails are registered; the
+// per-IP / per-email rate limiter on this route limits bulk probing.
 // ----------------------------------------------------------------
+const RESET_OTP_TTL_MINUTES = 10;
+const RESET_OTP_MAX_ATTEMPTS = 5;
+const RESET_TOKEN_TTL_MINUTES = 10;
+
+// Keyed hash so a leaked table row can't be brute-forced offline without the server secret
+const hashResetOtp = (userId, otp) =>
+  crypto.createHmac('sha256', JWT_SECRET).update(`${userId}:${otp}`).digest('hex');
+
+const findResetUser = async (identifier) => {
+  const [rows] = await pool.query(
+    'SELECT id, username, email, full_name, role, status FROM users WHERE LOWER(TRIM(email)) = ? OR LOWER(TRIM(username)) = ? LIMIT 1',
+    [identifier, identifier]
+  );
+  return rows[0] || null;
+};
+
 router.post('/forgot-password', forgotPasswordRateLimiter, async (req, res) => {
   const { email } = req.body;
-  if (!email || !email.trim()) {
+  if (!email || typeof email !== 'string' || !email.trim()) {
     return res.status(400).json({ error: 'Valid email address or username is required.' });
   }
 
   const queryIdentifier = email.trim().toLowerCase();
-  const genericMessage = 'If an account exists, a password reset link will be sent to your email address.';
 
   try {
-    const [rows] = await pool.query(
-      'SELECT id, username, email, full_name, role, status FROM users WHERE LOWER(TRIM(email)) = ? OR LOWER(TRIM(username)) = ?',
-      [queryIdentifier, queryIdentifier]
-    );
+    const user = await findResetUser(queryIdentifier);
 
-    if (rows.length === 0) {
-      // Perform simulated hash/timing work so response time matches existing account path
-      crypto.randomBytes(32);
-      await new Promise(resolve => setTimeout(resolve, 50));
-      return res.json({
-        success: true,
-        message: genericMessage
+    if (!user || !user.email) {
+      return res.status(404).json({
+        error: 'No account is registered with this email. Check the address or contact HR.',
+        accountNotFound: true
       });
     }
 
-    const user = rows[0];
+    // Only one live code per user
+    await pool.query('UPDATE password_reset_otps SET used = 1 WHERE user_id = ? AND used = 0', [user.id]);
 
-    // Invalidate any previous unexpired reset tokens for this user
+    const otp = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    const expiresAt = new Date(Date.now() + RESET_OTP_TTL_MINUTES * 60 * 1000);
+
     await pool.query(
-      'UPDATE password_reset_tokens SET used = 1 WHERE user_id = ? AND used = 0',
-      [user.id]
+      'INSERT INTO password_reset_otps (user_id, otp_hash, expires_at) VALUES (?, ?, ?)',
+      [user.id, hashResetOtp(user.id, otp), expiresAt]
     );
 
-    // Generate secure random token
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes server-side expiration
+    // Await delivery so the user is told if the email could not be sent
+    let sent;
+    try {
+      sent = await sendPasswordResetOtpEmail({
+        toEmail: user.email,
+        fullName: user.full_name,
+        otp,
+        expiryMinutes: RESET_OTP_TTL_MINUTES
+      });
+    } catch (mailErr) {
+      sent = { success: false, error: mailErr.message };
+    }
+    if (!sent?.success) {
+      console.error('Reset OTP email dispatch error:', sent?.error);
+      await pool.query('UPDATE password_reset_otps SET used = 1 WHERE user_id = ? AND used = 0', [user.id]);
+      return res.status(502).json({ error: 'We couldn’t send the verification email right now. Please try again in a few minutes.' });
+    }
 
-    // Store in password_reset_tokens table
-    await pool.query(
-      'INSERT INTO password_reset_tokens (user_id, token, expires_at, used) VALUES (?, ?, ?, 0)',
-      [user.id, rawToken, expiresAt]
-    );
-
-    const portalUrl = process.env.CLIENT_URL || process.env.PORTAL_URL || 'http://localhost:5173';
-    const resetLink = `${portalUrl}/update-password?token=${rawToken}`;
-
-    // Dispatch secure email notification asynchronously
-    sendPasswordResetEmail({
-      toEmail: user.email,
-      fullName: user.full_name,
-      employeeName: user.full_name,
-      resetToken: rawToken,
-      resetLink,
-      resetUrl: resetLink,
-      expiryMinutes: 15
-    }).catch(err => console.error('Reset email dispatch error:', err.message));
-
-    // Return strictly generic response with zero information disclosure
     return res.json({
       success: true,
-      message: genericMessage
+      message: 'A verification code has been sent to your email address.',
+      expiresInMinutes: RESET_OTP_TTL_MINUTES
     });
   } catch (err) {
     console.error('Forgot password error:', err);
-    // Even on server error, return safe generic message to prevent error-based enumeration
     return res.status(500).json({ error: 'Unable to process request. Please try again later.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 8b. POST /api/auth/verify-reset-otp
+// Exchanges a valid code for a single-use reset token consumed by /reset-password.
+// ----------------------------------------------------------------
+router.post('/verify-reset-otp', passwordResetRateLimiter, async (req, res) => {
+  const { email, otp } = req.body;
+  const invalidMsg = 'That code is incorrect or has expired. Check the latest email or request a new code.';
+
+  if (!email || typeof email !== 'string' || !/^\d{6}$/.test(String(otp || ''))) {
+    return res.status(400).json({ error: 'Enter the 6-digit code sent to your email.' });
+  }
+
+  try {
+    const user = await findResetUser(email.trim().toLowerCase());
+    if (!user) {
+      return res.status(400).json({ error: invalidMsg });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT id, otp_hash, attempts FROM password_reset_otps
+       WHERE user_id = ? AND used = 0 AND expires_at > NOW()
+       ORDER BY id DESC LIMIT 1`,
+      [user.id]
+    );
+    const record = rows[0];
+    if (!record) {
+      return res.status(400).json({ error: invalidMsg });
+    }
+
+    const expected = Buffer.from(record.otp_hash, 'hex');
+    const actual = Buffer.from(hashResetOtp(user.id, String(otp)), 'hex');
+    const isMatch = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+
+    if (!isMatch) {
+      const attempts = record.attempts + 1;
+      const exhausted = attempts >= RESET_OTP_MAX_ATTEMPTS;
+      await pool.query(
+        'UPDATE password_reset_otps SET attempts = ?, used = ? WHERE id = ?',
+        [attempts, exhausted ? 1 : 0, record.id]
+      );
+      if (exhausted) {
+        return res.status(400).json({
+          error: 'Too many incorrect attempts. Request a new code to continue.',
+          codeExpired: true
+        });
+      }
+      const left = RESET_OTP_MAX_ATTEMPTS - attempts;
+      return res.status(400).json({
+        error: `That code is incorrect. ${left} attempt${left === 1 ? '' : 's'} left.`,
+        attemptsLeft: left
+      });
+    }
+
+    // Atomic claim: if two verify requests race, only one may issue a reset token
+    const [claim] = await pool.query('UPDATE password_reset_otps SET used = 1 WHERE id = ? AND used = 0', [record.id]);
+    if (claim.affectedRows === 0) {
+      return res.status(409).json({ error: 'This code was already used. Request a new code if you still need to reset your password.' });
+    }
+
+    // Issue a short-lived reset token (re-uses the existing reset pipeline)
+    await pool.query('UPDATE password_reset_tokens SET used = 1 WHERE user_id = ? AND used = 0', [user.id]);
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    await pool.query(
+      'INSERT INTO password_reset_tokens (user_id, token, expires_at, used) VALUES (?, ?, ?, 0)',
+      [user.id, resetToken, new Date(Date.now() + RESET_TOKEN_TTL_MINUTES * 60 * 1000)]
+    );
+
+    return res.json({ success: true, resetToken, expiresInMinutes: RESET_TOKEN_TTL_MINUTES });
+  } catch (err) {
+    console.error('Verify reset OTP error:', err);
+    return res.status(500).json({ error: 'Unable to verify the code. Please try again later.' });
   }
 });
 
@@ -1828,7 +1923,8 @@ router.post('/reset-password', passwordResetRateLimiter, async (req, res) => {
 
     if (tokenRows.length === 0) {
       return res.status(400).json({
-        error: 'Password reset link is invalid, has expired, or has already been used. Please request a new reset link.'
+        error: 'Your verification has expired or was already used. Please request a new code.',
+        resetExpired: true
       });
     }
 
