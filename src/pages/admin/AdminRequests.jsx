@@ -2,21 +2,256 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
-  Inbox, Calendar, Clock, CheckCircle, XCircle,
-  Search, Filter, Edit3, X, RefreshCw, AlertCircle,
-  Loader2, MessageSquare, CheckCircle2, Sparkles, User,
-  CheckSquare, ChevronRight, ShieldCheck, ArrowRight,
-  UserCheck, AlertTriangle, MapPin, ExternalLink, Navigation
+  Inbox, CalendarDays, Clock, CheckCircle2, XCircle, Search, X, RefreshCw,
+  AlertTriangle, Loader2, ShieldCheck, MapPin, ExternalLink, History, Hourglass
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import { formatISTDate, formatISTTime, formatISTDateTime, getIndianTodayStr } from '../../utils/timezone';
+import { ProtectedAvatar } from '../../utils/fileClient';
+
+/* ------------------------------------------------------------------ */
+/* Presentation helpers (pure, no behaviour)                           */
+/* ------------------------------------------------------------------ */
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE]';
+const BTN = `inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto ${FOCUS}`;
+const BTN_APPROVE = `${BTN} bg-emerald-600 text-white shadow-sm hover:bg-emerald-700`;
+const BTN_REJECT = `${BTN} border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100`;
+const BTN_DANGER = `${BTN} bg-rose-600 text-white shadow-sm hover:bg-rose-700`;
+const BTN_GHOST = `${BTN} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`;
+const FIELD = 'w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+const TOOL_INPUT = 'h-9 rounded-lg border border-slate-200 bg-[#F8FAFC] text-xs text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+const TH = 'px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 first:pl-5 last:pr-5';
+const TD = 'px-4 py-3 align-top first:pl-5 last:pr-5';
+const LINK = `inline-flex cursor-pointer items-center gap-1 rounded font-semibold text-[#246BDE] hover:text-[#1A56B7] hover:underline ${FOCUS}`;
+
+const CATEGORY_META = {
+  attendance: {
+    label: 'Attendance',
+    title: 'Attendance requests',
+    subtitle: 'Late punch-in and early check-out exceptions',
+    icon: Clock,
+    tone: 'border-amber-100 bg-amber-50 text-amber-600'
+  },
+  leave: {
+    label: 'Leave',
+    title: 'Leave requests',
+    subtitle: 'Time-off applications and reporting times',
+    icon: CalendarDays,
+    tone: 'border-blue-100 bg-blue-50 text-[#246BDE]'
+  },
+  field: {
+    label: 'Field visits',
+    title: 'Field visit requests',
+    subtitle: 'Client visits with captured location — Admin only',
+    icon: MapPin,
+    tone: 'border-indigo-100 bg-indigo-50 text-indigo-600'
+  }
+};
+
+const TYPE_PILL = {
+  attendance: 'border-amber-100 bg-amber-50 text-amber-800',
+  leave: 'border-blue-100 bg-blue-50 text-[#1A56B7]',
+  field: 'border-indigo-100 bg-indigo-50 text-indigo-700'
+};
+
+const DATE_FILTER_LABEL = { all: 'All time', '7days': 'Past 7 days', month: 'Past 30 days', date: 'Specific date' };
+
+const PILL_TONES = {
+  emerald: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
+  rose: { cls: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
+  amber: { cls: 'border-amber-200 bg-amber-50 text-amber-800', dot: 'bg-amber-400' },
+  slate: { cls: 'border-slate-200 bg-slate-50 text-slate-600', dot: 'bg-slate-400' }
+};
+
+const statusTone = (status = '') => {
+  const s = String(status).toLowerCase();
+  if (s === 'approved') return PILL_TONES.emerald;
+  if (s.includes('pend') || s.includes('review')) return PILL_TONES.amber;
+  if (s === 'completed' || s === 'expired') return PILL_TONES.slate;
+  return PILL_TONES.rose; // Rejected / declined / anything else (matches previous fallback)
+};
+
+function StatusPill({ status }) {
+  const t = statusTone(status);
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${t.cls}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${t.dot}`} aria-hidden="true" />
+      {status}
+    </span>
+  );
+}
+
+function TypePill({ category, children }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${TYPE_PILL[category]}`}>
+      {children}
+    </span>
+  );
+}
+
+function ReqAvatar({ name, src, size = 'h-10 w-10 text-sm' }) {
+  const initial = name ? name.charAt(0).toUpperCase() : 'U';
+  return (
+    <span className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-50 font-semibold text-[#1A56B7] ring-1 ring-slate-200`}>
+      {src
+        ? <ProtectedAvatar src={src} alt={name || 'Employee'} fallback={initial} className="h-full w-full rounded-full object-cover" />
+        : <span aria-hidden="true">{initial}</span>}
+    </span>
+  );
+}
+
+function Detail({ label, children, wide = false }) {
+  return (
+    <div className={`min-w-0 ${wide ? 'col-span-2' : ''}`}>
+      <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</dt>
+      <dd className="mt-0.5 break-anywhere text-[13px] font-medium text-[#0F172A]">{children}</dd>
+    </div>
+  );
+}
+
+function ReasonBlock({ text }) {
+  return (
+    <figure className="rounded-lg border border-slate-100 bg-white px-3.5 py-2.5">
+      <figcaption className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Reason</figcaption>
+      <blockquote className="mt-1 break-anywhere border-l-2 border-[#246BDE]/30 pl-3 text-[13px] leading-relaxed text-slate-700">
+        &ldquo;{text}&rdquo;
+      </blockquote>
+    </figure>
+  );
+}
+
+function EmptyState({ icon, title, hint }) {
+  return (
+    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]" aria-hidden="true">
+        {React.createElement(icon, { size: 22 })}
+      </span>
+      <p className="mt-3 text-sm font-semibold text-[#0F172A]">{title}</p>
+      <p className="mt-1 max-w-sm text-xs text-slate-500">{hint}</p>
+    </div>
+  );
+}
+
+function CardSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 xl:grid-cols-2" aria-hidden="true">
+      {[0, 1].map((i) => (
+        <div key={i} className="space-y-3 rounded-xl border border-[#E2E8F0] p-4 sm:p-5">
+          <div className="flex items-center gap-3">
+            <span className="h-10 w-10 animate-pulse rounded-full bg-slate-100" />
+            <div className="flex-1 space-y-2">
+              <span className="block h-3 w-1/3 animate-pulse rounded-lg bg-slate-100" />
+              <span className="block h-2.5 w-1/4 animate-pulse rounded-lg bg-slate-100" />
+            </div>
+          </div>
+          <span className="block h-20 animate-pulse rounded-lg bg-slate-100" />
+          <span className="block h-10 animate-pulse rounded-lg bg-slate-100" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RowSkeleton() {
+  return (
+    <div className="space-y-2.5 p-4 sm:p-5" aria-hidden="true">
+      {[0, 1, 2, 3].map((i) => <span key={i} className="block h-12 animate-pulse rounded-lg bg-slate-100" />)}
+    </div>
+  );
+}
+
+function DecisionModal({ id, icon, title, subtitle, busy, onClose, children }) {
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4"
+      onMouseDown={(ev) => { if (ev.target === ev.currentTarget && !busy) onClose(); }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${id}-title`}
+        className="shm-menu flex max-h-[94vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl"
+      >
+        <div className="relative shrink-0 overflow-hidden px-5 py-4 text-white sm:px-6" style={{ background: 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)' }}>
+          <div className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-[#246BDE]/25 blur-2xl" aria-hidden="true" />
+          <div className="relative flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-blue-200 ring-1 ring-white/15" aria-hidden="true">
+                {React.createElement(icon, { size: 19 })}
+              </span>
+              <div className="min-w-0">
+                <h2 id={`${id}-title`} className="truncate font-display text-lg font-bold leading-tight">{title}</h2>
+                <p className="truncate text-xs text-slate-300">{subtitle}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function ModalWho({ request }) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+      <ReqAvatar name={request.employee_name} src={request.avatar_url} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-semibold text-[#0F172A]">{request.employee_name}</p>
+        <p className="truncate text-xs text-slate-500">{[request.employee_id, request.employee_role].filter(Boolean).join(' · ')}</p>
+      </div>
+    </div>
+  );
+}
+
+function ModalFooter({ status, busy, spinning, onCancel }) {
+  const approve = status === 'Approved';
+  return (
+    <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
+      <button type="button" onClick={onCancel} className={BTN_GHOST}>Cancel</button>
+      <button type="submit" disabled={busy} aria-busy={spinning} className={approve ? BTN_APPROVE : BTN_DANGER}>
+        {spinning
+          ? <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+          : approve ? <CheckCircle2 size={15} aria-hidden="true" /> : <XCircle size={15} aria-hidden="true" />}
+        <span>Confirm {status}</span>
+      </button>
+    </div>
+  );
+}
+
+function RemarkField({ id, label, value, onChange, placeholder, max = 1000 }) {
+  return (
+    <div>
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <label htmlFor={id} className="text-xs font-medium text-slate-700">{label}</label>
+        <span className="text-[11px] tabular-nums text-slate-400" aria-live="polite">{(value || '').length}/{max}</span>
+      </div>
+      <textarea
+        id={id}
+        rows={3}
+        maxLength={max}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        className={`${FIELD} resize-none py-2.5 leading-relaxed`}
+      />
+    </div>
+  );
+}
 
 export default function AdminRequests() {
   const { user, token } = useAuth();
-  const { themeConfig } = useTheme();
   const location = useLocation();
 
   const isAdmin = user?.role === 'Admin';
@@ -472,174 +707,268 @@ export default function AdminRequests() {
     }
   };
 
-  return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-6xl mx-auto pb-12">
+  // -------------------------------------------------------------
+  // Escape closes whichever decision modal is open (not while submitting)
+  // -------------------------------------------------------------
+  const anyModalOpen = attModal.isOpen || leaveModal.isOpen || fieldModal.isOpen;
+  useEffect(() => {
+    if (!anyModalOpen) return undefined;
+    const onKey = (ev) => {
+      if (ev.key !== 'Escape' || actionLoadingId !== null) return;
+      setAttModal((m) => (m.isOpen ? { ...m, isOpen: false, request: null } : m));
+      setLeaveModal((m) => (m.isOpen ? { ...m, isOpen: false, request: null } : m));
+      setFieldModal((m) => (m.isOpen ? { ...m, isOpen: false, request: null } : m));
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [anyModalOpen, actionLoadingId]);
 
-      {/* Header */}
-      <div className="vibrant-glass-card p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-purple-500/15 via-blue-500/10 to-transparent rounded-full blur-3xl pointer-events-none"></div>
+  // -------------------------------------------------------------
+  // Pure view derivations (from state already loaded)
+  // -------------------------------------------------------------
+  const modalBusy = actionLoadingId !== null;
+  const modalSpinning = Boolean(actionLoadingId);
+  const pendingCounts = {
+    attendance: activeAttRequests.length,
+    leave: activeLeaveRequests.length,
+    field: activeFieldRequests.length
+  };
+  const pastCounts = {
+    attendance: pastAttRequests.length,
+    leave: pastLeaveRequests.length,
+    field: pastFieldRequests.length
+  };
+  const categoryKeys = isAdmin ? ['attendance', 'leave', 'field'] : ['attendance', 'leave'];
+  const meta = CATEGORY_META[requestCategory] || CATEGORY_META.attendance;
+  const totalPending = pendingCounts.attendance + pendingCounts.leave + (isAdmin ? pendingCounts.field : 0);
+  const historyScope = dateFilter === 'date' && specificDate ? formatISTDate(specificDate) : DATE_FILTER_LABEL[dateFilter];
 
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="p-2 rounded-2xl shadow-xs" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <Inbox size={20} />
-            </div>
-            <span className="text-xs font-extrabold uppercase tracking-widest" style={{ color: themeConfig.primary }}>
-              Authorization Dispatcher
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
-            Request Management Console
-          </h1>
-          <p className="text-slate-500 text-xs sm:text-sm mt-1">
-            Review and authorize Attendance Exceptions (Late Punch / Early Check-out), Leave Requests, and Field Visits.
+  const statCards = [
+    { label: 'Pending attendance', value: pendingCounts.attendance, note: 'Late punch-in / early check-out', icon: Clock, tone: 'bg-amber-50 text-amber-600 border-amber-100' },
+    { label: 'Pending leave', value: pendingCounts.leave, note: 'Awaiting HR / Admin review', icon: CalendarDays, tone: 'bg-blue-50 text-[#246BDE] border-blue-100' },
+    isAdmin
+      ? { label: 'Pending field visits', value: pendingCounts.field, note: 'Admin-only approvals', icon: MapPin, tone: 'bg-indigo-50 text-indigo-600 border-indigo-100' }
+      : { label: 'Total pending', value: totalPending, note: 'Across your review queues', icon: Inbox, tone: 'bg-slate-50 text-slate-600 border-slate-200' },
+    { label: `${meta.label} decided`, value: pastCounts[requestCategory] ?? 0, note: `History · ${historyScope}`, icon: History, tone: 'bg-emerald-50 text-emerald-600 border-emerald-100' }
+  ];
+
+  const renderHistoryToolbar = (onEnter, placeholder) => (
+    <div className="flex flex-col gap-2.5 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <div className="relative w-full sm:max-w-sm">
+        <label htmlFor="req-history-search" className="sr-only">Search decision history</label>
+        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        <input
+          id="req-history-search"
+          type="text"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && onEnter()}
+          placeholder={placeholder}
+          className={`${TOOL_INPUT} w-full pl-9 pr-3`}
+        />
+      </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <label htmlFor="req-history-range" className="sr-only">Date range</label>
+        <select
+          id="req-history-range"
+          value={dateFilter}
+          onChange={(e) => setDateFilter(e.target.value)}
+          className={`${TOOL_INPUT} w-full cursor-pointer px-3 sm:w-auto`}
+        >
+          <option value="all">All Time</option>
+          <option value="7days">Past 7 Days</option>
+          <option value="month">Past 30 Days</option>
+          <option value="date">Specific Date</option>
+        </select>
+        {dateFilter === 'date' && (
+          <>
+            <label htmlFor="req-history-date" className="sr-only">Specific date</label>
+            <input
+              id="req-history-date"
+              type="date"
+              value={specificDate}
+              onChange={(e) => setSpecificDate(e.target.value)}
+              className={`${TOOL_INPUT} w-full cursor-pointer px-3 sm:w-auto`}
+            />
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderPersonCell = (req) => (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <ReqAvatar name={req.employee_name} src={req.avatar_url} size="h-8 w-8 text-xs" />
+      <div className="min-w-0">
+        <p className="truncate text-[13px] font-semibold text-[#0F172A]">{req.employee_name}</p>
+        <p className="truncate font-mono text-[11px] text-slate-500">{req.employee_id}</p>
+      </div>
+    </div>
+  );
+
+  const renderCardHead = (req, category, pillLabel) => (
+    <div className="flex items-start justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <ReqAvatar name={req.employee_name} src={req.avatar_url} />
+        <div className="min-w-0">
+          <h3 className="truncate text-[13px] font-semibold text-[#0F172A]">{req.employee_name}</h3>
+          <p className="truncate text-[11px] text-slate-500">
+            <span className="font-mono">{req.employee_id}</span> · {req.employee_role}
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={fetchAllData}
-          disabled={loading}
-          className="px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-700 font-bold text-xs flex items-center gap-2 hover:bg-slate-50 shadow-xs cursor-pointer relative z-10"
-        >
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          <span>Refresh Queue</span>
-        </button>
       </div>
+      <TypePill category={category}>{pillLabel}</TypePill>
+    </div>
+  );
 
-      {/* Feedback Banner */}
+  const cardClass = 'flex flex-col gap-4 rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 sm:p-5';
+  const actionRow = 'mt-auto flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-end';
+  const noticePill = 'inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 sm:w-auto';
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
+
+      {/* ================= Banner ================= */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
+        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
+        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
+
+        <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="max-w-2xl space-y-1.5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+              <Inbox size={12} className="text-blue-300" aria-hidden="true" />
+              Approvals queue
+            </div>
+            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Requests</h1>
+            <p className="text-xs text-slate-300 lg:text-sm">
+              Review attendance exceptions (late punch-in / early check-out), leave requests{isAdmin ? ' and field visits' : ''}.
+            </p>
+          </div>
+
+          <div className="flex w-full flex-col gap-2.5 sm:flex-row sm:items-center lg:w-auto">
+            <div role="tablist" aria-label="Request category" className="shm-no-scrollbar flex w-full overflow-x-auto rounded-lg border border-white/15 bg-white/10 p-0.5 text-xs sm:inline-flex sm:w-auto">
+              {categoryKeys.map((key) => {
+                const on = requestCategory === key;
+                const Icon = CATEGORY_META[key].icon;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setRequestCategory(key)}
+                    className={`inline-flex h-9 flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:flex-none sm:px-3.5 ${on ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'font-medium text-slate-200 hover:bg-white/10 hover:text-white'}`}
+                  >
+                    <Icon size={14} className={on ? 'text-[#246BDE]' : 'text-slate-300'} aria-hidden="true" />
+                    {CATEGORY_META[key].label}
+                    <span className={`min-w-[20px] rounded-full px-1.5 text-center text-[10px] font-bold leading-[18px] tabular-nums ${on ? 'bg-[#246BDE] text-white' : 'bg-white/15 text-slate-100'}`}>
+                      {pendingCounts[key]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={fetchAllData}
+              disabled={loading}
+              className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/10 px-4 text-xs font-semibold text-white transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+              <span>Refresh queue</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* ================= Summary cards ================= */}
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5" aria-label="Requests summary">
+        {statCards.map((c) => (
+          <div key={c.label} className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{c.label}</span>
+                {loading
+                  ? <span className="mt-1.5 block h-7 w-12 animate-pulse rounded-lg bg-slate-100" />
+                  : <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#0F172A]">{c.value}</p>}
+              </div>
+              <span className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border sm:flex ${c.tone}`}>
+                {React.createElement(c.icon, { size: 19, 'aria-hidden': true })}
+              </span>
+            </div>
+            <p className="mt-3 truncate border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">{c.note}</p>
+          </div>
+        ))}
+      </section>
+
+      {/* ================= Feedback ================= */}
       {feedback.text && (
-        <div className={`p-4 rounded-3xl text-xs sm:text-sm font-bold flex items-start gap-2.5 shadow-sm animate-in fade-in ${
-          feedback.type === 'error' ? 'bg-rose-50 text-rose-800 border border-rose-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-        }`}>
-          {feedback.type === 'error' ? <AlertCircle size={18} className="shrink-0 text-rose-600 mt-0.5" /> : <CheckCircle2 size={18} className="shrink-0 text-emerald-600 mt-0.5" />}
+        <div role="status" className={`flex items-start gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${feedback.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+          {feedback.type === 'error'
+            ? <AlertTriangle size={16} className="mt-px shrink-0 text-rose-600" aria-hidden="true" />
+            : <CheckCircle2 size={16} className="mt-px shrink-0 text-emerald-600" aria-hidden="true" />}
           <span className="leading-relaxed">{feedback.text}</span>
         </div>
       )}
 
-      {/* Primary Category Switcher — Attendance & Leave for Admin & HR | Field Visit for Admin Only */}
-      <div className="flex flex-wrap items-center gap-3">
-        {/* Attendance Requests (Admin & HR) */}
-        <button
-          type="button"
-          onClick={() => setRequestCategory('attendance')}
-          className={`px-6 py-3.5 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-2.5 transition-all cursor-pointer shadow-sm ${
-            requestCategory === 'attendance'
-              ? 'bg-slate-950 text-cyan-300 shadow-md ring-2 ring-cyan-400/30'
-              : 'bg-white/80 hover:bg-white text-slate-600 border border-slate-200'
-          }`}
-        >
-          <Clock size={16} className={requestCategory === 'attendance' ? 'text-cyan-300' : 'text-slate-400'} />
-          <span>Attendance Requests (Late Punch / Early Check-out)</span>
-          {activeAttRequests.length > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white">
-              {activeAttRequests.length}
-            </span>
-          )}
-        </button>
+      {/* ================= Requests card ================= */}
+      <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
 
-        <button
-          type="button"
-          onClick={() => setRequestCategory('leave')}
-          className={`px-6 py-3.5 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-2.5 transition-all cursor-pointer shadow-sm ${
-            requestCategory === 'leave'
-              ? 'bg-slate-950 text-indigo-300 shadow-md ring-2 ring-indigo-400/30'
-              : 'bg-white/80 hover:bg-white text-slate-600 border border-slate-200'
-          }`}
-        >
-          <Calendar size={16} className={requestCategory === 'leave' ? 'text-indigo-300' : 'text-slate-400'} />
-          <span>Leave Requests</span>
-          {activeLeaveRequests.length > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-500 text-white">
-              {activeLeaveRequests.length}
+        {/* Header + Active / Past */}
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${meta.tone}`} aria-hidden="true">
+              {React.createElement(meta.icon, { size: 17 })}
             </span>
-          )}
-        </button>
+            <div className="min-w-0">
+              <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{meta.title}</h2>
+              <p className="mt-0.5 text-xs text-slate-500">{meta.subtitle}</p>
+            </div>
+          </div>
 
-        {/* Field Visit Requests (ADMIN ONLY - Hidden from HR) */}
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setRequestCategory('field')}
-            className={`px-6 py-3.5 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-2.5 transition-all cursor-pointer shadow-sm ${
-              requestCategory === 'field'
-                ? 'bg-slate-950 text-emerald-300 shadow-md ring-2 ring-emerald-400/30'
-                : 'bg-white/80 hover:bg-white text-slate-600 border border-slate-200'
-            }`}
-          >
-            <MapPin size={16} className={requestCategory === 'field' ? 'text-emerald-300' : 'text-slate-400'} />
-            <span>Field Visit Requests</span>
-            {activeFieldRequests.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500 text-white">
-                {activeFieldRequests.length}
-              </span>
-            )}
-          </button>
-        )}
-      </div>
+          <div role="tablist" aria-label="Request status" className="flex w-full rounded-lg bg-slate-100 p-0.5 text-xs sm:inline-flex sm:w-auto">
+            {[
+              { value: 'active', label: 'Pending approvals', icon: Hourglass, count: pendingCounts[requestCategory] ?? 0 },
+              { value: 'past', label: 'Decision history', icon: History }
+            ].map((t) => {
+              const on = activeTab === t.value;
+              return (
+                <button
+                  key={t.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setActiveTab(t.value)}
+                  className={`inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 transition-colors sm:flex-none ${FOCUS} ${on ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-slate-900'}`}
+                >
+                  {React.createElement(t.icon, { size: 14, 'aria-hidden': true })}
+                  {t.label}
+                  {t.count !== undefined && (
+                    <span className={`min-w-[20px] rounded-full px-1.5 text-center text-[10px] font-bold leading-[18px] tabular-nums ${on ? 'bg-[#246BDE] text-white' : 'bg-slate-200 text-slate-600'}`}>
+                      {t.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-      {/* Sub Tabs: Active (Pending) vs Past */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('active')}
-          className={`px-5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-            activeTab === 'active'
-              ? 'bg-blue-600 text-white shadow-sm'
-              : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
-          }`}
-        >
-          <Clock size={14} />
-          <span>Pending Approvals</span>
-          {requestCategory === 'attendance' && activeAttRequests.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-white/20 text-white font-black">
-              {activeAttRequests.length}
-            </span>
-          )}
-          {requestCategory === 'leave' && activeLeaveRequests.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-white/20 text-white font-black">
-              {activeLeaveRequests.length}
-            </span>
-          )}
-          {requestCategory === 'field' && activeFieldRequests.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-white/20 text-white font-black">
-              {activeFieldRequests.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('past')}
-          className={`px-5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-            activeTab === 'past'
-              ? 'bg-blue-600 text-white shadow-sm'
-              : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
-          }`}
-        >
-          <CheckCircle size={14} />
-          <span>Decision History</span>
-        </button>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 1. ATTENDANCE REQUESTS VIEW */}
-      {/* ========================================================================= */}
-      {requestCategory === 'attendance' && (
-        <div className="space-y-6">
-          {activeTab === 'active' ? (
+        {/* ========================================================================= */}
+        {/* 1. ATTENDANCE REQUESTS VIEW */}
+        {/* ========================================================================= */}
+        {requestCategory === 'attendance' && (
+          activeTab === 'active' ? (
             activeAttRequests.length === 0 ? (
-              <div className="vibrant-glass-card p-12 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
-                  <CheckCircle2 size={24} />
-                </div>
-                <h3 className="font-extrabold text-slate-800 text-base">All Caught Up!</h3>
-                <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                  There are no pending Late Punch-In or Early Check-Out requests awaiting Admin/HR review.
-                </p>
-              </div>
+              loading ? <CardSkeleton /> : (
+                <EmptyState
+                  icon={CheckCircle2}
+                  title="All caught up"
+                  hint="There are no pending Late Punch-In or Early Check-Out requests awaiting Admin/HR review."
+                />
+              )
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 xl:grid-cols-2">
                 {activeAttRequests.map((req) => {
                   const isOwnerHR = req.employee_role === 'HR';
                   const isSelf = req.user_id === user?.id;
@@ -647,718 +976,495 @@ export default function AdminRequests() {
                   const canApprove = isAdmin ? !isSelf : (user?.role === 'HR' && !isOwnerHR && !isSelf);
 
                   return (
-                    <div key={req.id} className="vibrant-glass-card p-6 space-y-4 border-l-4 border-l-purple-500 shadow-md">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-purple-500 to-indigo-600 text-white font-black flex items-center justify-center text-sm shadow-sm">
-                            {req.employee_name ? req.employee_name.charAt(0).toUpperCase() : 'U'}
-                          </div>
-                          <div>
-                            <h4 className="font-black text-slate-950 text-sm">{req.employee_name}</h4>
-                            <span className="text-[11px] font-mono text-slate-400 block font-bold">
-                              {req.employee_id} • {req.employee_role}
-                            </span>
-                          </div>
-                        </div>
+                    <article key={req.id} className={cardClass}>
+                      {renderCardHead(req, 'attendance', req.type)}
 
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                          req.type === 'Late Punch-In' ? 'bg-amber-100 text-amber-900 border border-amber-200' : 'bg-purple-100 text-purple-900 border border-purple-200'
-                        }`}>
-                          {req.type}
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between text-slate-600">
-                          <span className="font-bold">Requested Date & Time:</span>
-                          <span className="font-mono font-black text-slate-900">
-                            {formatISTDate(req.date)} at {req.requested_time}
-                          </span>
-                        </div>
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-[#F8FAFC] p-3.5">
+                        <Detail label="Requested date">{formatISTDate(req.date)}</Detail>
+                        <Detail label="Requested time"><span className="font-mono">{req.requested_time}</span></Detail>
                         {req.created_at && (
-                          <div className="flex items-center justify-between text-slate-500 text-[11px]">
-                            <span className="font-semibold">Submitted:</span>
-                            <span className="font-mono font-medium">{formatISTDateTime(req.created_at)}</span>
-                          </div>
+                          <Detail label="Submitted" wide>
+                            <span className="text-xs font-normal text-slate-600">{formatISTDateTime(req.created_at)}</span>
+                          </Detail>
                         )}
-                        <div className="text-slate-700 font-medium leading-relaxed pt-1 break-anywhere">
-                          <strong>Reason:</strong> "{req.reason}"
-                        </div>
-                      </div>
+                      </dl>
 
-                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                      <ReasonBlock text={req.reason} />
+
+                      <div className={actionRow}>
                         {canApprove ? (
                           <>
                             <button
                               type="button"
                               onClick={() => openAttDecisionModal(req, 'Rejected')}
                               disabled={actionLoadingId === req.id}
-                              className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                              className={BTN_REJECT}
                             >
-                              <XCircle size={14} />
+                              <XCircle size={15} aria-hidden="true" />
                               <span>Reject</span>
                             </button>
-
                             <button
                               type="button"
                               onClick={() => openAttDecisionModal(req, 'Approved')}
                               disabled={actionLoadingId === req.id}
-                              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-sm transition-all hover:scale-102 cursor-pointer"
+                              className={BTN_APPROVE}
                             >
-                              <CheckCircle size={14} />
-                              <span>Approve Request</span>
+                              <CheckCircle2 size={15} aria-hidden="true" />
+                              <span>Approve request</span>
                             </button>
                           </>
                         ) : (
-                          <span className="px-3.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-1.5">
-                            <ShieldCheck size={14} className="text-amber-600" />
+                          <span className={noticePill}>
+                            <ShieldCheck size={14} className="shrink-0 text-amber-600" aria-hidden="true" />
                             <span>{isOwnerHR ? 'Admin Approval Required' : 'Self-Approval Forbidden'}</span>
                           </span>
                         )}
                       </div>
-                    </div>
+                    </article>
                   );
                 })}
               </div>
             )
           ) : (
-            <div className="vibrant-glass-card p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                <div className="relative flex-1 max-w-sm">
-                  <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && fetchPastAttRequests()}
-                    placeholder="Search by name or ID..."
-                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <select
-                    value={dateFilter}
-                    onChange={(e) => setDateFilter(e.target.value)}
-                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none cursor-pointer"
-                  >
-                    <option value="all">All Time</option>
-                    <option value="7days">Past 7 Days</option>
-                    <option value="month">Past 30 Days</option>
-                    <option value="date">Specific Date</option>
-                  </select>
-
-                  {dateFilter === 'date' && (
-                    <input
-                      type="date"
-                      value={specificDate}
-                      onChange={(e) => setSpecificDate(e.target.value)}
-                      className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none cursor-pointer"
-                    />
-                  )}
-                </div>
-              </div>
-
+            <>
+              {renderHistoryToolbar(fetchPastAttRequests, 'Search by name or ID...')}
               {pastAttRequests.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-400 font-bold">
-                  No past attendance decisions found.
-                </div>
+                loading ? <RowSkeleton /> : (
+                  <EmptyState icon={History} title="No past attendance decisions found" hint="Try a different search or date range." />
+                )
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                        <th className="pb-3">Employee</th>
-                        <th className="pb-3">Type</th>
-                        <th className="pb-3">Requested Time</th>
-                        <th className="pb-3">Reason</th>
-                        <th className="pb-3">Status</th>
-                        <th className="pb-3">Decision Note</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {pastAttRequests.map((req) => (
-                        <tr key={req.id} className="hover:bg-slate-50/50">
-                          <td className="py-3 font-bold text-slate-900">
-                            <div>{req.employee_name}</div>
-                            <span className="text-[10px] font-mono text-slate-400">{req.employee_id}</span>
-                          </td>
-                          <td className="py-3 font-bold text-slate-700">{req.type}</td>
-                          <td className="py-3 font-mono font-bold text-slate-800">
-                            {formatISTDate(req.date)} ({req.requested_time})
-                          </td>
-                          <td className="py-3 text-slate-600 max-w-xs truncate">{req.reason}</td>
-                          <td className="py-3">
-                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                              req.status === 'Approved' ? 'bg-emerald-100 text-emerald-800' :
-                              req.status === 'Completed' ? 'bg-blue-100 text-blue-800' :
-                              'bg-rose-100 text-rose-800'
-                            }`}>
-                              {req.status}
-                            </span>
-                          </td>
-                          <td className="py-3 text-slate-500 italic text-[11px]">
-                            {req.admin_remarks || '—'}
-                          </td>
+                <>
+                  {/* Desktop table */}
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full text-xs">
+                      <thead className="bg-[#F8FAFC]">
+                        <tr>
+                          <th scope="col" className={TH}>Employee</th>
+                          <th scope="col" className={TH}>Type</th>
+                          <th scope="col" className={TH}>Requested time</th>
+                          <th scope="col" className={TH}>Reason</th>
+                          <th scope="col" className={TH}>Status</th>
+                          <th scope="col" className={TH}>Decision note</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pastAttRequests.map((req) => (
+                          <tr key={req.id} className="transition-colors hover:bg-slate-50/70">
+                            <td className={TD}>{renderPersonCell(req)}</td>
+                            <td className={TD}><TypePill category="attendance">{req.type}</TypePill></td>
+                            <td className={`${TD} whitespace-nowrap text-slate-800`}>
+                              {formatISTDate(req.date)} <span className="font-mono text-slate-500">({req.requested_time})</span>
+                            </td>
+                            <td className={`${TD} max-w-xs`}><p className="truncate text-slate-600" title={req.reason}>{req.reason}</p></td>
+                            <td className={TD}><StatusPill status={req.status} /></td>
+                            <td className={`${TD} max-w-xs text-[11px] text-slate-500`}>{req.admin_remarks || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {/* Mobile rows */}
+                  <ul className="divide-y divide-slate-100 md:hidden">
+                    {pastAttRequests.map((req) => (
+                      <li key={req.id} className="space-y-2.5 px-4 py-3.5">
+                        <div className="flex items-start justify-between gap-3">
+                          {renderPersonCell(req)}
+                          <StatusPill status={req.status} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+                          <TypePill category="attendance">{req.type}</TypePill>
+                          <span>{formatISTDate(req.date)} <span className="font-mono text-slate-500">({req.requested_time})</span></span>
+                        </div>
+                        <p className="break-anywhere text-xs text-slate-600">&ldquo;{req.reason}&rdquo;</p>
+                        <p className="text-[11px] text-slate-500"><span className="font-semibold text-slate-400">Note:</span> {req.admin_remarks || '—'}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
-            </div>
-          )}
-        </div>
-      )}
+            </>
+          )
+        )}
 
-      {/* ========================================================================= */}
-      {/* 2. LEAVE REQUESTS VIEW */}
-      {/* ========================================================================= */}
-      {requestCategory === 'leave' && (
-        <div className="space-y-6">
-          {activeTab === 'active' ? (
+        {/* ========================================================================= */}
+        {/* 2. LEAVE REQUESTS VIEW */}
+        {/* ========================================================================= */}
+        {requestCategory === 'leave' && (
+          activeTab === 'active' ? (
             activeLeaveRequests.length === 0 ? (
-              <div className="vibrant-glass-card p-12 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
-                  <CheckCircle2 size={24} />
-                </div>
-                <h3 className="font-extrabold text-slate-800 text-base">All Caught Up!</h3>
-                <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                  There are no pending Leave Requests awaiting HR/Admin review.
-                </p>
-              </div>
+              loading ? <CardSkeleton /> : (
+                <EmptyState
+                  icon={CheckCircle2}
+                  title="All caught up"
+                  hint="There are no pending Leave Requests awaiting HR/Admin review."
+                />
+              )
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 xl:grid-cols-2">
                 {activeLeaveRequests.map((req) => (
-                  <div key={req.id} className="vibrant-glass-card p-6 space-y-4 border-l-4 border-l-blue-500 shadow-md">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-black flex items-center justify-center text-sm shadow-sm">
-                          {req.employee_name ? req.employee_name.charAt(0).toUpperCase() : 'U'}
-                        </div>
-                        <div>
-                          <h4 className="font-black text-slate-950 text-sm">{req.employee_name}</h4>
-                          <span className="text-[11px] font-mono text-slate-400 block font-bold">
-                            {req.employee_id} • {req.employee_role}
-                          </span>
-                        </div>
-                      </div>
+                  <article key={req.id} className={cardClass}>
+                    {renderCardHead(req, 'leave', 'Leave Request')}
 
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-900 border border-blue-200">
-                        Leave Request
-                      </span>
-                    </div>
-
-                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between text-slate-600">
-                        <span className="font-bold">Duration:</span>
-                        <span className="font-mono font-black text-slate-900">
-                          {formatISTDate(req.requested_from_date)} → {formatISTDate(req.requested_to_date)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-slate-600">
-                        <span className="font-bold">Reporting Time:</span>
-                        <span className="font-mono font-bold text-slate-800">{req.reporting_time}</span>
-                      </div>
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-[#F8FAFC] p-3.5">
+                      <Detail label="Duration" wide>
+                        {formatISTDate(req.requested_from_date)} <span className="text-slate-400" aria-hidden="true">→</span><span className="sr-only">to</span> {formatISTDate(req.requested_to_date)}
+                      </Detail>
+                      <Detail label="Reporting time"><span className="font-mono">{req.reporting_time}</span></Detail>
                       {req.created_at && (
-                        <div className="flex items-center justify-between text-slate-500 text-[11px]">
-                          <span className="font-semibold">Submitted:</span>
-                          <span className="font-mono font-medium">{formatISTDateTime(req.created_at)}</span>
-                        </div>
+                        <Detail label="Submitted">
+                          <span className="text-xs font-normal text-slate-600">{formatISTDateTime(req.created_at)}</span>
+                        </Detail>
                       )}
-                      <div className="text-slate-700 font-medium leading-relaxed pt-1 break-anywhere">
-                        <strong>Reason:</strong> "{req.reason}"
-                      </div>
-                    </div>
+                    </dl>
 
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <ReasonBlock text={req.reason} />
+
+                    <div className={actionRow}>
                       {(!isAdmin && req.employee_role === 'HR') ? (
-                        <div className="flex items-center gap-2 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-3.5 py-2 rounded-xl">
-                          <Clock size={14} className="text-amber-600 shrink-0" />
+                        <span className={noticePill}>
+                          <Clock size={14} className="shrink-0 text-amber-600" aria-hidden="true" />
                           <span>Pending Super Admin Review (HR Leave)</span>
-                        </div>
+                        </span>
                       ) : (
                         <>
                           <button
                             type="button"
                             onClick={() => openLeaveDecisionModal(req, 'Rejected')}
                             disabled={actionLoadingId === req.id}
-                            className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                            className={BTN_REJECT}
                           >
-                            <XCircle size={14} />
+                            <XCircle size={15} aria-hidden="true" />
                             <span>Reject</span>
                           </button>
-
                           <button
                             type="button"
                             onClick={() => openLeaveDecisionModal(req, 'Approved')}
                             disabled={actionLoadingId === req.id}
-                            className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-sm transition-all hover:scale-102 cursor-pointer"
+                            className={BTN_APPROVE}
                           >
-                            <CheckCircle size={14} />
-                            <span>Review & Approve</span>
+                            <CheckCircle2 size={15} aria-hidden="true" />
+                            <span>Review &amp; approve</span>
                           </button>
                         </>
                       )}
                     </div>
-                  </div>
+                  </article>
                 ))}
               </div>
             )
           ) : (
-            <div className="vibrant-glass-card p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                <div className="relative flex-1 max-w-sm">
-                  <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && fetchPastLeaveRequests()}
-                    placeholder="Search by name or ID..."
-                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <select
-                    value={dateFilter}
-                    onChange={(e) => setDateFilter(e.target.value)}
-                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none cursor-pointer"
-                  >
-                    <option value="all">All Time</option>
-                    <option value="7days">Past 7 Days</option>
-                    <option value="month">Past 30 Days</option>
-                    <option value="date">Specific Date</option>
-                  </select>
-
-                  {dateFilter === 'date' && (
-                    <input
-                      type="date"
-                      value={specificDate}
-                      onChange={(e) => setSpecificDate(e.target.value)}
-                      className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none cursor-pointer"
-                    />
-                  )}
-                </div>
-              </div>
-
+            <>
+              {renderHistoryToolbar(fetchPastLeaveRequests, 'Search by name or ID...')}
               {pastLeaveRequests.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-400 font-bold">
-                  No past leave decisions found.
-                </div>
+                loading ? <RowSkeleton /> : (
+                  <EmptyState icon={History} title="No past leave decisions found" hint="Try a different search or date range." />
+                )
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                        <th className="pb-3">Employee</th>
-                        <th className="pb-3">Approved Dates</th>
-                        <th className="pb-3">Reporting Time</th>
-                        <th className="pb-3">Reason</th>
-                        <th className="pb-3">Status</th>
-                        <th className="pb-3">HR Remark</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {pastLeaveRequests.map((req) => (
-                        <tr key={req.id} className="hover:bg-slate-50/50">
-                          <td className="py-3 font-bold text-slate-900">
-                            <div>{req.employee_name}</div>
-                            <span className="text-[10px] font-mono text-slate-400">{req.employee_id}</span>
-                          </td>
-                          <td className="py-3 font-mono font-bold text-slate-800">
-                            {formatISTDate(req.final_from_date || req.requested_from_date)} → {formatISTDate(req.final_to_date || req.requested_to_date)}
-                          </td>
-                          <td className="py-3 font-mono font-bold text-slate-700">{req.reporting_time}</td>
-                          <td className="py-3 text-slate-600 max-w-xs truncate">{req.reason}</td>
-                          <td className="py-3">
-                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                              req.status === 'Approved' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                            }`}>
-                              {req.status}
-                            </span>
-                          </td>
-                          <td className="py-3 text-slate-500 italic text-[11px]">
-                            {req.hr_remark || '—'}
-                          </td>
+                <>
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full text-xs">
+                      <thead className="bg-[#F8FAFC]">
+                        <tr>
+                          <th scope="col" className={TH}>Employee</th>
+                          <th scope="col" className={TH}>Approved dates</th>
+                          <th scope="col" className={TH}>Reporting time</th>
+                          <th scope="col" className={TH}>Reason</th>
+                          <th scope="col" className={TH}>Status</th>
+                          <th scope="col" className={TH}>HR remark</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pastLeaveRequests.map((req) => (
+                          <tr key={req.id} className="transition-colors hover:bg-slate-50/70">
+                            <td className={TD}>{renderPersonCell(req)}</td>
+                            <td className={`${TD} whitespace-nowrap text-slate-800`}>
+                              {formatISTDate(req.final_from_date || req.requested_from_date)} → {formatISTDate(req.final_to_date || req.requested_to_date)}
+                            </td>
+                            <td className={`${TD} whitespace-nowrap font-mono text-slate-700`}>{req.reporting_time}</td>
+                            <td className={`${TD} max-w-xs`}><p className="truncate text-slate-600" title={req.reason}>{req.reason}</p></td>
+                            <td className={TD}><StatusPill status={req.status} /></td>
+                            <td className={`${TD} max-w-xs text-[11px] text-slate-500`}>{req.hr_remark || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <ul className="divide-y divide-slate-100 md:hidden">
+                    {pastLeaveRequests.map((req) => (
+                      <li key={req.id} className="space-y-2.5 px-4 py-3.5">
+                        <div className="flex items-start justify-between gap-3">
+                          {renderPersonCell(req)}
+                          <StatusPill status={req.status} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-700">
+                          <span className="inline-flex items-center gap-1"><CalendarDays size={13} className="text-slate-400" aria-hidden="true" />{formatISTDate(req.final_from_date || req.requested_from_date)} → {formatISTDate(req.final_to_date || req.requested_to_date)}</span>
+                          <span className="inline-flex items-center gap-1 font-mono"><Clock size={13} className="text-slate-400" aria-hidden="true" />{req.reporting_time}</span>
+                        </div>
+                        <p className="break-anywhere text-xs text-slate-600">&ldquo;{req.reason}&rdquo;</p>
+                        <p className="text-[11px] text-slate-500"><span className="font-semibold text-slate-400">HR remark:</span> {req.hr_remark || '—'}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
-            </div>
-          )}
-        </div>
-      )}
+            </>
+          )
+        )}
 
-      {/* ========================================================================= */}
-      {/* 3. FIELD VISIT REQUESTS VIEW (ADMIN ONLY) */}
-      {/* ========================================================================= */}
-      {isAdmin && requestCategory === 'field' && (
-        <div className="space-y-6">
-          {activeTab === 'active' ? (
+        {/* ========================================================================= */}
+        {/* 3. FIELD VISIT REQUESTS VIEW (ADMIN ONLY) */}
+        {/* ========================================================================= */}
+        {isAdmin && requestCategory === 'field' && (
+          activeTab === 'active' ? (
             activeFieldRequests.length === 0 ? (
-              <div className="vibrant-glass-card p-12 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
-                  <CheckCircle2 size={24} />
-                </div>
-                <h3 className="font-extrabold text-slate-800 text-base">Queue Cleared!</h3>
-                <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                  There are no pending Field Visit attendance requests awaiting review.
-                </p>
-              </div>
+              loading ? <CardSkeleton /> : (
+                <EmptyState
+                  icon={CheckCircle2}
+                  title="Queue cleared"
+                  hint="There are no pending Field Visit attendance requests awaiting review."
+                />
+              )
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 xl:grid-cols-2">
                 {activeFieldRequests.map((req) => {
                   const latNum = parseFloat(req.latitude) || 0;
                   const lngNum = parseFloat(req.longitude) || 0;
                   const mapUrl = `https://www.google.com/maps?q=${latNum},${lngNum}`;
 
                   return (
-                    <div key={req.id} className="vibrant-glass-card p-6 space-y-4 border-l-4 border-l-emerald-500 shadow-md">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-black flex items-center justify-center text-sm shadow-sm">
-                            {req.employee_name ? req.employee_name.charAt(0).toUpperCase() : 'U'}
-                          </div>
-                          <div>
-                            <h4 className="font-black text-slate-950 text-sm">{req.employee_name}</h4>
-                            <span className="text-[11px] font-mono text-slate-400 block font-bold">
-                              {req.employee_id} • {req.employee_role}
-                            </span>
-                          </div>
-                        </div>
+                    <article key={req.id} className={cardClass}>
+                      {renderCardHead(req, 'field', 'Field Visit')}
 
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-200">
-                          Field Visit
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
-                        <div className="flex items-center justify-between text-slate-600">
-                          <span className="font-bold">Client / Destination:</span>
-                          <span className="font-black text-slate-900 text-sm">{req.client_name}</span>
-                        </div>
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-[#F8FAFC] p-3.5">
+                        <Detail label="Client / destination" wide>{req.client_name}</Detail>
                         {req.client_details && (
-                          <div className="flex items-start justify-between text-slate-600 text-[11px]">
-                            <span className="font-bold">Client Details:</span>
-                            <span className="text-slate-800 text-right max-w-xs">{req.client_details}</span>
-                          </div>
+                          <Detail label="Client details" wide>
+                            <span className="text-xs font-normal text-slate-700">{req.client_details}</span>
+                          </Detail>
                         )}
-                        <div className="text-slate-700 font-medium leading-relaxed pt-1 break-anywhere">
-                          <strong>Reason:</strong> "{req.reason}"
-                        </div>
+                        <Detail label="Captured location" wide>
+                          <span className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 font-mono text-xs text-slate-700">
+                              <MapPin size={13} className="shrink-0 text-indigo-600" aria-hidden="true" />
+                              [{latNum.toFixed(5)}, {lngNum.toFixed(5)}]
+                              {req.location_accuracy && (
+                                <span className="font-sans text-[11px] font-normal text-slate-400">
+                                  (±{Math.round(req.location_accuracy)}m)
+                                </span>
+                              )}
+                            </span>
+                            <a href={mapUrl} target="_blank" rel="noopener noreferrer" className={`${LINK} text-xs`}>
+                              <span>Open Maps</span>
+                              <ExternalLink size={12} aria-hidden="true" />
+                              <span className="sr-only">(opens in a new tab)</span>
+                            </a>
+                          </span>
+                        </Detail>
+                      </dl>
 
-                        <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
-                          <div className="flex items-center gap-1 font-mono text-slate-600 font-bold">
-                            <MapPin size={13} className="text-emerald-600" />
-                            <span>[{latNum.toFixed(5)}, {lngNum.toFixed(5)}]</span>
-                            {req.location_accuracy && (
-                              <span className="text-[10px] text-slate-400 font-normal">
-                                (±{Math.round(req.location_accuracy)}m)
-                              </span>
-                            )}
-                          </div>
+                      <ReasonBlock text={req.reason} />
 
-                          <a
-                            href={mapUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-600 hover:text-blue-800 font-bold text-[11px] flex items-center gap-1 underline"
-                          >
-                            <span>Open Maps</span>
-                            <ExternalLink size={11} />
-                          </a>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                      <div className={actionRow}>
                         <button
                           type="button"
                           onClick={() => openFieldDecisionModal(req, 'Rejected')}
                           disabled={actionLoadingId === req.id}
-                          className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                          className={BTN_REJECT}
                         >
-                          <XCircle size={14} />
+                          <XCircle size={15} aria-hidden="true" />
                           <span>Reject</span>
                         </button>
-
                         <button
                           type="button"
                           onClick={() => openFieldDecisionModal(req, 'Approved')}
                           disabled={actionLoadingId === req.id}
-                          className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-sm transition-all hover:scale-102 cursor-pointer"
+                          className={BTN_APPROVE}
                         >
-                          <CheckCircle size={14} />
-                          <span>Approve Field Visit</span>
+                          <CheckCircle2 size={15} aria-hidden="true" />
+                          <span>Approve field visit</span>
                         </button>
                       </div>
-                    </div>
+                    </article>
                   );
                 })}
               </div>
             )
           ) : (
-            <div className="vibrant-glass-card p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                <div className="relative flex-1 max-w-sm">
-                  <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && fetchPastFieldRequests()}
-                    placeholder="Search by employee or client..."
-                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <select
-                    value={dateFilter}
-                    onChange={(e) => setDateFilter(e.target.value)}
-                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none cursor-pointer"
-                  >
-                    <option value="all">All Time</option>
-                    <option value="7days">Past 7 Days</option>
-                    <option value="month">Past 30 Days</option>
-                    <option value="date">Specific Date</option>
-                  </select>
-
-                  {dateFilter === 'date' && (
-                    <input
-                      type="date"
-                      value={specificDate}
-                      onChange={(e) => setSpecificDate(e.target.value)}
-                      className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none cursor-pointer"
-                    />
-                  )}
-                </div>
-              </div>
-
+            <>
+              {renderHistoryToolbar(fetchPastFieldRequests, 'Search by employee or client...')}
               {pastFieldRequests.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-400 font-bold">
-                  No past field visit decisions found.
-                </div>
+                loading ? <RowSkeleton /> : (
+                  <EmptyState icon={History} title="No past field visit decisions found" hint="Try a different search or date range." />
+                )
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                        <th className="pb-3">Employee</th>
-                        <th className="pb-3">Client / Destination</th>
-                        <th className="pb-3">Date</th>
-                        <th className="pb-3">Reason</th>
-                        <th className="pb-3">Location</th>
-                        <th className="pb-3">Status</th>
-                        <th className="pb-3">Review Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {pastFieldRequests.map((req) => (
-                        <tr key={req.id} className="hover:bg-slate-50/50">
-                          <td className="py-3 font-bold text-slate-900">
-                            <div>{req.employee_name}</div>
-                            <span className="text-[10px] font-mono text-slate-400">{req.employee_id}</span>
-                          </td>
-                          <td className="py-3 font-bold text-slate-800">
-                            <div>{req.client_name}</div>
-                            {req.client_details && <div className="text-[10px] text-slate-400">{req.client_details}</div>}
-                          </td>
-                          <td className="py-3 font-mono font-bold text-slate-800">
-                            {formatISTDate(req.date)}
-                          </td>
-                          <td className="py-3 text-slate-600 max-w-xs truncate">{req.reason}</td>
-                          <td className="py-3">
-                            <a
-                              href={`https://www.google.com/maps?q=${req.latitude},${req.longitude}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-blue-600 hover:text-blue-800 font-mono text-[11px] font-bold flex items-center gap-1"
-                            >
-                              <span>[{parseFloat(req.latitude).toFixed(4)}, {parseFloat(req.longitude).toFixed(4)}]</span>
-                              <ExternalLink size={10} />
-                            </a>
-                          </td>
-                          <td className="py-3">
-                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                              req.status === 'Approved' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                            }`}>
-                              {req.status}
-                            </span>
-                          </td>
-                          <td className="py-3 text-slate-500 italic text-[11px]">
-                            {req.admin_remarks || '—'}
-                          </td>
+                <>
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full text-xs">
+                      <thead className="bg-[#F8FAFC]">
+                        <tr>
+                          <th scope="col" className={TH}>Employee</th>
+                          <th scope="col" className={TH}>Client / destination</th>
+                          <th scope="col" className={TH}>Date</th>
+                          <th scope="col" className={TH}>Reason</th>
+                          <th scope="col" className={TH}>Location</th>
+                          <th scope="col" className={TH}>Status</th>
+                          <th scope="col" className={TH}>Review remarks</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pastFieldRequests.map((req) => (
+                          <tr key={req.id} className="transition-colors hover:bg-slate-50/70">
+                            <td className={TD}>{renderPersonCell(req)}</td>
+                            <td className={`${TD} max-w-[220px]`}>
+                              <p className="truncate font-semibold text-slate-800">{req.client_name}</p>
+                              {req.client_details && <p className="truncate text-[11px] text-slate-500" title={req.client_details}>{req.client_details}</p>}
+                            </td>
+                            <td className={`${TD} whitespace-nowrap text-slate-800`}>{formatISTDate(req.date)}</td>
+                            <td className={`${TD} max-w-xs`}><p className="truncate text-slate-600" title={req.reason}>{req.reason}</p></td>
+                            <td className={`${TD} whitespace-nowrap`}>
+                              <a
+                                href={`https://www.google.com/maps?q=${req.latitude},${req.longitude}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`${LINK} font-mono text-[11px]`}
+                              >
+                                <span>[{parseFloat(req.latitude).toFixed(4)}, {parseFloat(req.longitude).toFixed(4)}]</span>
+                                <ExternalLink size={11} aria-hidden="true" />
+                                <span className="sr-only">(opens in a new tab)</span>
+                              </a>
+                            </td>
+                            <td className={TD}><StatusPill status={req.status} /></td>
+                            <td className={`${TD} max-w-xs text-[11px] text-slate-500`}>{req.admin_remarks || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <ul className="divide-y divide-slate-100 md:hidden">
+                    {pastFieldRequests.map((req) => (
+                      <li key={req.id} className="space-y-2.5 px-4 py-3.5">
+                        <div className="flex items-start justify-between gap-3">
+                          {renderPersonCell(req)}
+                          <StatusPill status={req.status} />
+                        </div>
+                        <div className="text-xs text-slate-700">
+                          <p className="font-semibold text-slate-800">{req.client_name} <span className="font-normal text-slate-500">· {formatISTDate(req.date)}</span></p>
+                          {req.client_details && <p className="text-[11px] text-slate-500">{req.client_details}</p>}
+                        </div>
+                        <p className="break-anywhere text-xs text-slate-600">&ldquo;{req.reason}&rdquo;</p>
+                        <a
+                          href={`https://www.google.com/maps?q=${req.latitude},${req.longitude}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`${LINK} font-mono text-[11px]`}
+                        >
+                          <MapPin size={12} aria-hidden="true" />
+                          <span>[{parseFloat(req.latitude).toFixed(4)}, {parseFloat(req.longitude).toFixed(4)}]</span>
+                          <ExternalLink size={11} aria-hidden="true" />
+                          <span className="sr-only">(opens in a new tab)</span>
+                        </a>
+                        <p className="text-[11px] text-slate-500"><span className="font-semibold text-slate-400">Remarks:</span> {req.admin_remarks || '—'}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
-            </div>
-          )}
-        </div>
-      )}
+            </>
+          )
+        )}
+      </section>
 
       {/* ========================================================================= */}
       {/* Attendance Request Decision Modal */}
       {/* ========================================================================= */}
-      {attModal.isOpen && attModal.request && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-6 relative overflow-hidden my-auto">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block">
-                  Attendance Authorization Review
-                </span>
-                <h3 className="text-xl font-black text-slate-950 mt-0.5">
-                  {attModal.status} Attendance Request
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAttModal({ ...attModal, isOpen: false, request: null })}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+      {attModal.isOpen && attModal.request && (
+        <DecisionModal
+          id="att-decision"
+          icon={Clock}
+          title={`${attModal.status === 'Approved' ? 'Approve' : 'Reject'} attendance request`}
+          subtitle="Attendance authorization review"
+          busy={modalBusy}
+          onClose={() => setAttModal({ ...attModal, isOpen: false, request: null })}
+        >
+          <form onSubmit={handleAttDecisionSubmit} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+              <ModalWho request={attModal.request} />
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-[#F8FAFC] p-3.5">
+                <Detail label="Request type">{attModal.request.type}</Detail>
+                <Detail label="Requested time"><span className="font-mono">{attModal.request.requested_time}</span></Detail>
+                <Detail label="Decision" wide><StatusPill status={attModal.status} /></Detail>
+              </dl>
+              <ReasonBlock text={attModal.request.reason} />
+              <RemarkField
+                id="att-remarks"
+                label="Admin remarks / notes"
+                value={attModal.adminRemarks}
+                onChange={(e) => setAttModal({ ...attModal, adminRemarks: e.target.value })}
+                placeholder="e.g. Approved. Proceed with facial check-in."
+              />
             </div>
-
-            <form onSubmit={handleAttDecisionSubmit} className="space-y-4">
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">Employee:</span>
-                  <span className="font-black text-slate-900">{attModal.request.employee_name} ({attModal.request.employee_id})</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">Request Type:</span>
-                  <span className="font-bold text-slate-800">{attModal.request.type}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">Requested Time:</span>
-                  <span className="font-mono font-bold text-slate-800">{attModal.request.requested_time}</span>
-                </div>
-                <div className="text-slate-700 pt-1 break-anywhere">
-                  <strong>Reason:</strong> "{attModal.request.reason}"
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1.5">
-                  Admin Remarks / Notes
-                </label>
-                <textarea
-                  rows={3}
-                  maxLength={1000}
-                  value={attModal.adminRemarks}
-                  onChange={(e) => setAttModal({ ...attModal, adminRemarks: e.target.value })}
-                  placeholder="e.g. Approved. Proceed with facial check-in."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs font-medium text-slate-900 outline-none focus:border-blue-500 leading-relaxed"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAttModal({ ...attModal, isOpen: false, request: null })}
-                  className="px-4 py-2.5 rounded-2xl text-slate-600 hover:text-slate-900 font-bold text-xs cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoadingId !== null}
-                  className={`px-6 py-2.5 rounded-2xl text-white font-black text-xs flex items-center gap-2 shadow-md cursor-pointer transition-all ${
-                    attModal.status === 'Approved' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
-                  }`}
-                >
-                  {actionLoadingId ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
-                  <span>Confirm {attModal.status}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
+            <ModalFooter
+              status={attModal.status}
+              busy={modalBusy}
+              spinning={modalSpinning}
+              onCancel={() => setAttModal({ ...attModal, isOpen: false, request: null })}
+            />
+          </form>
+        </DecisionModal>
       )}
 
       {/* ========================================================================= */}
       {/* Leave Request Decision Modal */}
       {/* ========================================================================= */}
-      {leaveModal.isOpen && leaveModal.request && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-6 relative overflow-hidden my-auto">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block">
-                  Leave Authorization Review
-                </span>
-                <h3 className="text-xl font-black text-slate-950 mt-0.5">
-                  {leaveModal.status} Leave Request
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setLeaveModal({ ...leaveModal, isOpen: false, request: null })}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleLeaveDecisionSubmit} className="space-y-4">
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">Employee:</span>
-                  <span className="font-black text-slate-900">{leaveModal.request.employee_name} ({leaveModal.request.employee_id})</span>
-                </div>
-                <div className="text-slate-700 pt-1 break-anywhere">
-                  <strong>Reason:</strong> "{leaveModal.request.reason}"
-                </div>
-              </div>
+      {leaveModal.isOpen && leaveModal.request && (
+        <DecisionModal
+          id="leave-decision"
+          icon={CalendarDays}
+          title={`${leaveModal.status === 'Approved' ? 'Approve' : 'Reject'} leave request`}
+          subtitle="Leave authorization review"
+          busy={modalBusy}
+          onClose={() => setLeaveModal({ ...leaveModal, isOpen: false, request: null })}
+        >
+          <form onSubmit={handleLeaveDecisionSubmit} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+              <ModalWho request={leaveModal.request} />
+              <ReasonBlock text={leaveModal.request.reason} />
 
               {leaveModal.status === 'Approved' && (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1.5">
-                        Approved From
-                      </label>
+                      <label htmlFor="leave-from" className="mb-1.5 block text-xs font-medium text-slate-700">Approved from</label>
                       <input
+                        id="leave-from"
                         type="date"
                         value={leaveModal.finalFromDate}
                         onChange={(e) => setLeaveModal({ ...leaveModal, finalFromDate: e.target.value })}
                         required
-                        className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
+                        className={`${FIELD} h-10 cursor-pointer`}
                       />
                     </div>
-
                     <div>
-                      <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1.5">
-                        Approved To
-                      </label>
+                      <label htmlFor="leave-to" className="mb-1.5 block text-xs font-medium text-slate-700">Approved to</label>
                       <input
+                        id="leave-to"
                         type="date"
                         value={leaveModal.finalToDate}
                         min={leaveModal.finalFromDate}
                         onChange={(e) => setLeaveModal({ ...leaveModal, finalToDate: e.target.value })}
                         required
-                        className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
+                        className={`${FIELD} h-10 cursor-pointer`}
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1.5">
-                      Mandatory Reporting Time
-                    </label>
+                    <label htmlFor="leave-reporting" className="mb-1.5 block text-xs font-medium text-slate-700">Mandatory reporting time</label>
                     <select
+                      id="leave-reporting"
                       value={leaveModal.reportingTime}
                       onChange={(e) => setLeaveModal({ ...leaveModal, reportingTime: e.target.value })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-500 cursor-pointer"
+                      className={`${FIELD} h-10 cursor-pointer`}
                     >
                       {TIME_OPTIONS.map((t) => (
                         <option key={t} value={t}>{t}</option>
@@ -1368,139 +1474,77 @@ export default function AdminRequests() {
                 </div>
               )}
 
-              <div>
-                <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1.5">
-                  Review Remark
-                </label>
-                <textarea
-                  rows={3}
-                  maxLength={1000}
-                  value={leaveModal.hrRemark}
-                  onChange={(e) => setLeaveModal({ ...leaveModal, hrRemark: e.target.value })}
-                  placeholder="e.g. Approved. Please report on schedule."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs font-medium text-slate-900 outline-none focus:border-blue-500 leading-relaxed"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setLeaveModal({ ...leaveModal, isOpen: false, request: null })}
-                  className="px-4 py-2.5 rounded-2xl text-slate-600 hover:text-slate-900 font-bold text-xs cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoadingId !== null}
-                  className={`px-6 py-2.5 rounded-2xl text-white font-black text-xs flex items-center gap-2 shadow-md cursor-pointer transition-all ${
-                    leaveModal.status === 'Approved' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
-                  }`}
-                >
-                  {actionLoadingId ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
-                  <span>Confirm {leaveModal.status}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
+              <RemarkField
+                id="leave-remark"
+                label="Review remark"
+                value={leaveModal.hrRemark}
+                onChange={(e) => setLeaveModal({ ...leaveModal, hrRemark: e.target.value })}
+                placeholder="e.g. Approved. Please report on schedule."
+              />
+            </div>
+            <ModalFooter
+              status={leaveModal.status}
+              busy={modalBusy}
+              spinning={modalSpinning}
+              onCancel={() => setLeaveModal({ ...leaveModal, isOpen: false, request: null })}
+            />
+          </form>
+        </DecisionModal>
       )}
 
       {/* ========================================================================= */}
       {/* Field Visit Decision Modal (ADMIN ONLY) */}
       {/* ========================================================================= */}
-      {isAdmin && fieldModal.isOpen && fieldModal.request && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-6 relative overflow-hidden my-auto">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block">
-                  Field Visit Permission Review
-                </span>
-                <h3 className="text-xl font-black text-slate-950 mt-0.5">
-                  {fieldModal.status} Field Visit
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFieldModal({ ...fieldModal, isOpen: false, request: null })}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleFieldDecisionSubmit} className="space-y-4">
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">Employee:</span>
-                  <span className="font-black text-slate-900">{fieldModal.request.employee_name} ({fieldModal.request.employee_id})</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">Client / Destination:</span>
-                  <span className="font-black text-slate-900">{fieldModal.request.client_name}</span>
-                </div>
+      {isAdmin && fieldModal.isOpen && fieldModal.request && (
+        <DecisionModal
+          id="field-decision"
+          icon={MapPin}
+          title={`${fieldModal.status === 'Approved' ? 'Approve' : 'Reject'} field visit`}
+          subtitle="Field visit permission review"
+          busy={modalBusy}
+          onClose={() => setFieldModal({ ...fieldModal, isOpen: false, request: null })}
+        >
+          <form onSubmit={handleFieldDecisionSubmit} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+              <ModalWho request={fieldModal.request} />
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-[#F8FAFC] p-3.5">
+                <Detail label="Client / destination" wide>{fieldModal.request.client_name}</Detail>
                 {fieldModal.request.client_details && (
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">Client Details:</span>
-                    <span className="text-slate-800">{fieldModal.request.client_details}</span>
-                  </div>
+                  <Detail label="Client details" wide>
+                    <span className="text-xs font-normal text-slate-700">{fieldModal.request.client_details}</span>
+                  </Detail>
                 )}
-                <div className="text-slate-700 pt-1 break-anywhere">
-                  <strong>Reason:</strong> "{fieldModal.request.reason}"
-                </div>
-                <div className="flex items-center justify-between pt-1 border-t border-slate-200">
-                  <span className="font-bold text-slate-500">Captured Coordinates:</span>
+                <Detail label="Captured coordinates" wide>
                   <a
                     href={`https://www.google.com/maps?q=${fieldModal.request.latitude},${fieldModal.request.longitude}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-blue-600 font-mono font-bold flex items-center gap-1 underline"
+                    className={`${LINK} font-mono text-xs`}
                   >
+                    <MapPin size={13} aria-hidden="true" />
                     <span>[{parseFloat(fieldModal.request.latitude).toFixed(5)}, {parseFloat(fieldModal.request.longitude).toFixed(5)}]</span>
-                    <ExternalLink size={11} />
+                    <ExternalLink size={12} aria-hidden="true" />
+                    <span className="sr-only">(opens in a new tab)</span>
                   </a>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1.5">
-                  Review Remarks / Notes (Optional)
-                </label>
-                <textarea
-                  rows={3}
-                  maxLength={1000}
-                  value={fieldModal.adminRemarks}
-                  onChange={(e) => setFieldModal({ ...fieldModal, adminRemarks: e.target.value })}
-                  placeholder={fieldModal.status === 'Approved' ? 'e.g. Approved for onsite client deployment.' : 'e.g. Client visit not authorized for today.'}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs font-medium text-slate-900 outline-none focus:border-blue-500 leading-relaxed"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setFieldModal({ ...fieldModal, isOpen: false, request: null })}
-                  className="px-4 py-2.5 rounded-2xl text-slate-600 hover:text-slate-900 font-bold text-xs cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoadingId !== null}
-                  className={`px-6 py-2.5 rounded-2xl text-white font-black text-xs flex items-center gap-2 shadow-md cursor-pointer transition-all ${
-                    fieldModal.status === 'Approved' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
-                  }`}
-                >
-                  {actionLoadingId ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
-                  <span>Confirm {fieldModal.status}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
+                </Detail>
+              </dl>
+              <ReasonBlock text={fieldModal.request.reason} />
+              <RemarkField
+                id="field-remarks"
+                label="Review remarks / notes (optional)"
+                value={fieldModal.adminRemarks}
+                onChange={(e) => setFieldModal({ ...fieldModal, adminRemarks: e.target.value })}
+                placeholder={fieldModal.status === 'Approved' ? 'e.g. Approved for onsite client deployment.' : 'e.g. Client visit not authorized for today.'}
+              />
+            </div>
+            <ModalFooter
+              status={fieldModal.status}
+              busy={modalBusy}
+              spinning={modalSpinning}
+              onCancel={() => setFieldModal({ ...fieldModal, isOpen: false, request: null })}
+            />
+          </form>
+        </DecisionModal>
       )}
 
     </div>
