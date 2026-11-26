@@ -743,7 +743,7 @@ export default function Auth() {
       <Backdrop />
 
       {/* ---------------- Top bar ---------------- */}
-      <header style={{ '--d': '0ms' }} className="shm-rise relative z-10 flex h-[76px] shrink-0 items-center justify-between px-6 sm:px-10 lg:h-[84px] lg:px-14 shm-short:lg:h-16">
+      <header style={{ '--d': '0ms' }} className="shm-rise shm-frame relative z-10 flex h-[76px] w-full shrink-0 items-center justify-between px-6 sm:px-10 lg:h-[84px] lg:px-14 shm-short:lg:h-16">
         <div className="flex items-center gap-3">
           <span className="inline-flex h-10 w-10 shrink-0 rounded-full bg-white p-0.5 ring-1 ring-white/20 lg:h-12 lg:w-12 lg:ring-4 lg:ring-white/10">
             <img src="/logo.webp" alt="SHM Technologies logo" className="h-full w-full rounded-full object-contain" />
@@ -757,7 +757,7 @@ export default function Auth() {
 
       {/* ---------------- Main ---------------- */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col lg:items-center lg:justify-center">
-        <div className="flex w-full max-w-[1200px] flex-1 flex-col lg:grid lg:flex-none lg:grid-cols-[minmax(0,1fr)_440px] lg:items-start lg:gap-16 lg:px-14 xl:gap-24">
+        <div className="shm-stage flex w-full max-w-[1200px] flex-1 flex-col lg:grid lg:flex-none lg:grid-cols-[minmax(0,1fr)_440px] lg:items-start lg:gap-16 lg:px-14 xl:gap-24">
 
           {/* Brand story — desktop only */}
           <section className="hidden lg:block" aria-label="About the SHM HRMS portal">
@@ -1095,7 +1095,7 @@ export default function Auth() {
       </div>
 
       {/* ---------------- Bottom bar (desktop) ---------------- */}
-      <footer style={{ '--d': '500ms' }} className="shm-rise relative z-10 hidden h-14 shrink-0 items-center justify-between px-14 text-xs text-[#7F95BB] lg:flex shm-short:lg:h-11">
+      <footer style={{ '--d': '500ms' }} className="shm-rise shm-frame relative z-10 hidden h-14 w-full shrink-0 items-center justify-between px-14 text-xs text-[#7F95BB] lg:flex shm-short:lg:h-11">
         <span>&copy; {year} SHM Technologies. All rights reserved.</span>
         <span className="inline-flex items-center gap-1.5">
           <ShieldCheck size={14} className="text-[#6BB0F2]" aria-hidden="true" />

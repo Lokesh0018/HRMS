@@ -1,0 +1,157 @@
+/* Premium chart motion + surfaces for the admin overview.
+   transform / opacity / stroke-dashoffset only; all of it stops under reduced motion. */
+
+/* Plot reveals left -> right once (line + area together) */
+.shm-chart-reveal { animation: shm-chart-reveal 1300ms cubic-bezier(0.22, 0.8, 0.24, 1) 150ms both; }
+@keyframes shm-chart-reveal {
+  from { clip-path: inset(-10% 100% -10% 0); }
+  to   { clip-path: inset(-10% -2% -10% 0); }
+}
+
+/* Points / labels fade up after the line */
+.shm-chart-fade { animation: shm-chart-fade 500ms ease 1100ms both; }
+@keyframes shm-chart-fade {
+  from { opacity: 0; transform: translate(-50%, -40%); }
+  to   { opacity: 1; transform: translate(-50%, -50%); }
+}
+
+/* Soft breathing halo on today's point */
+.shm-chart-halo::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 9999px;
+  background: rgba(36, 107, 222, 0.25);
+  animation: shm-chart-halo 2.4s ease-out 1.4s infinite;
+}
+@keyframes shm-chart-halo {
+  0%   { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+
+/* Dark glass tooltip */
+.shm-chart-tip {
+  background: linear-gradient(180deg, rgba(11, 27, 58, 0.96) 0%, rgba(7, 21, 47, 0.96) 100%);
+  box-shadow: 0 0 0 1px rgba(156, 192, 245, 0.18), 0 16px 32px -12px rgba(7, 21, 47, 0.6);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* Horizontal fills grow from the left */
+.shm-chart-grow {
+  transform-origin: left center;
+  animation: shm-chart-grow 900ms cubic-bezier(0.22, 0.8, 0.24, 1) 200ms both;
+}
+@keyframes shm-chart-grow {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+/* Donut arcs draw in */
+.shm-chart-arc { animation: shm-chart-arc 1100ms cubic-bezier(0.22, 0.8, 0.24, 1) 200ms both; }
+@keyframes shm-chart-arc {
+  from { stroke-dasharray: 0 999; }
+}
+
+/* Glossy segment: top light + subtle inner edge */
+.shm-chart-gloss {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 55%);
+  box-shadow: inset 0 -1px 0 rgba(7, 21, 47, 0.12);
+}
+
+/* ---------------- Welcome banner ---------------- */
+.shm-hero {
+  background: linear-gradient(135deg, #07152F 0%, #0B1B3A 45%, #102A5A 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(156, 192, 245, 0.22),
+    inset 0 0 0 1px rgba(156, 192, 245, 0.1),
+    0 24px 48px -28px rgba(7, 21, 47, 0.75);
+  isolation: isolate;
+}
+.shm-hero-mesh {
+  background:
+    radial-gradient(42% 120% at 92% 0%, rgba(36, 107, 222, 0.5) 0%, rgba(36, 107, 222, 0) 70%),
+    radial-gradient(35% 90% at 62% 120%, rgba(79, 70, 229, 0.28) 0%, rgba(79, 70, 229, 0) 70%),
+    radial-gradient(30% 80% at 0% 0%, rgba(107, 176, 242, 0.16) 0%, rgba(107, 176, 242, 0) 70%);
+}
+.shm-hero-grid {
+  background-image:
+    linear-gradient(rgba(156, 192, 245, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(156, 192, 245, 0.06) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 55% 90% at 75% 40%, #000 0%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 55% 90% at 75% 40%, #000 0%, transparent 75%);
+}
+.shm-hero-rings {
+  border-radius: 9999px;
+  background: radial-gradient(circle, transparent 0 33%, rgba(156, 192, 245, 0.16) 33.2% 33.5%, transparent 33.7% 50%, rgba(156, 192, 245, 0.11) 50.2% 50.5%, transparent 50.7% 67%, rgba(156, 192, 245, 0.07) 67.2% 67.5%, transparent 67.7%);
+}
+/* One soft light sweep across the banner on load */
+.shm-hero-sweep {
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.07) 50%, transparent 65%);
+  transform: translateX(-100%);
+  animation: shm-hero-sweep 1800ms cubic-bezier(0.4, 0, 0.2, 1) 400ms both;
+}
+@keyframes shm-hero-sweep { to { transform: translateX(100%); } }
+
+.shm-hero-pill,
+.shm-hero-chip {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(156, 192, 245, 0.18);
+}
+.shm-hero-daytime {
+  background: linear-gradient(140deg, rgba(156, 192, 245, 0.25) 0%, rgba(36, 107, 222, 0.25) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(156, 192, 245, 0.25);
+  color: #FCD34D;
+}
+.shm-hero-ghost {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+.shm-hero-ghost:hover { background: rgba(255, 255, 255, 0.13); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.26); }
+
+.shm-hero-glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.04) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(156, 192, 245, 0.2), 0 20px 40px -24px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.shm-hero-name {
+  background: linear-gradient(90deg, #FFFFFF 0%, #FFFFFF 55%, #CFE2FB 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.shm-hero-ring-glow { filter: drop-shadow(0 0 3px rgba(107, 176, 242, 0.55)); }
+
+.shm-hero-stat {
+  background: rgba(7, 21, 47, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(156, 192, 245, 0.14);
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+.shm-hero-stat:hover { background: rgba(36, 107, 222, 0.22); box-shadow: inset 0 0 0 1px rgba(156, 192, 245, 0.32); }
+
+/* Approval queue: scrollable (wheel, touch, keyboard) with the scrollbar hidden,
+   plus a gentle swap when the filter changes */
+.shm-queue-area {
+  scrollbar-width: none;          /* Firefox */
+  -ms-overflow-style: none;       /* legacy Edge */
+  overscroll-behavior: contain;   /* don't scroll the page when the list hits its end */
+}
+.shm-queue-area::-webkit-scrollbar { display: none; } /* Chrome, Safari, new Edge */
+.shm-fade-swap { animation: shm-fade-swap 220ms ease both; }
+@keyframes shm-fade-swap {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shm-fade-swap { animation: none; }
+  .shm-hero-sweep { animation: none; opacity: 0; }
+  .shm-chart-reveal,
+  .shm-chart-fade,
+  .shm-chart-grow,
+  .shm-chart-arc,
+  .shm-chart-halo::after { animation: none !important; }
+}

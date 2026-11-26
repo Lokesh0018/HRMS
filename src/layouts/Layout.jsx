@@ -1,29 +1,29 @@
 import React, { useState, useEffect, useRef, useMemo, memo } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
-  User, DollarSign, Users, LogOut, Briefcase,
-  ShieldCheck, LayoutDashboard, ChevronRight, Menu, X,
+  DollarSign, Users, LogOut, Briefcase,
+  LayoutDashboard, ChevronRight, X,
   CheckSquare, Clock, Trophy, MapPin, ShieldAlert, Award,
-  Inbox, Sparkles, Palette, Check, UserPlus, FolderPlus,
-  Activity, Settings as SettingsIcon, Calendar,
-  PanelLeftClose, PanelLeftOpen
+  Inbox, Sparkles, UserPlus, FolderPlus,
+  Settings as SettingsIcon, Calendar,
+  CalendarClock
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useTheme, THEMES } from '../context/ThemeContext';
+import { useTheme } from '../context/ThemeContext';
 import { useRealtimeEvent } from '../context/WebSocketContext';
 import LockoutModal from '../components/modals/LockoutModal';
 import FaceEnrollmentModal from '../components/modals/FaceEnrollmentModal';
 import { ProtectedAvatar } from '../utils/fileClient';
+import { DesktopHeader, MobileHeader } from './HeaderBar';
+import './layout.css';
 
-// Standalone Memoized NavItem Component (Preserves DOM stability and prevents scroll resets)
+// Memoized nav item (keeps DOM stable so the sidebar scroll position is preserved)
 const NavItem = memo(({
   to,
   aliases = [],
-  icon: Icon,
+  icon,
   label,
   end = true,
-  isCollapsed = false,
-  themeConfig,
   currentPath,
   onItemClick
 }) => {
@@ -34,66 +34,37 @@ const NavItem = memo(({
     return false;
   }, [currentPath, to, aliases, end]);
 
+  const Icon = icon;
   return (
     <NavLink
       to={to}
       end={end}
-      title={isCollapsed ? label : undefined}
       onClick={onItemClick}
-      className={`group relative flex items-center rounded-2xl transition-all duration-200 cursor-pointer select-none ${
-        isCollapsed ? 'justify-center p-3' : 'justify-between px-3.5 py-2.5'
-      } ${
-        isCurrentActive
-          ? 'text-white font-black shadow-lg shadow-sky-500/20 scale-[1.02]'
-          : 'text-slate-600 hover:text-slate-950 hover:bg-white/80 font-bold hover:shadow-xs hover:scale-[1.01]'
-      }`}
-      style={{
-        background: isCurrentActive ? themeConfig.gradient : undefined,
-        boxShadow: isCurrentActive ? `0 8px 20px -4px ${themeConfig.primary}40` : undefined
-      }}
+      aria-current={isCurrentActive ? 'page' : undefined}
+      className={`shm-nav-item cursor-pointer select-none ${isCurrentActive ? 'is-active' : ''}`}
     >
-      <div className={`flex items-center gap-3 relative z-10 ${isCollapsed ? 'justify-center' : ''}`}>
-        <div
-          className={`rounded-xl transition-transform duration-200 ${
-            isCollapsed ? 'p-1' : 'p-1.5'
-          } ${
-            isCurrentActive
-              ? 'bg-white/20 text-white shadow-xs'
-              : 'text-slate-500 group-hover:text-slate-900 group-hover:scale-110'
-          }`}
-        >
-          <Icon size={isCollapsed ? 20 : 18} />
-        </div>
-        {!isCollapsed && <span className="text-sm font-bold tracking-tight truncate">{label}</span>}
-      </div>
-
-      {!isCollapsed && (
-        isCurrentActive ? (
-          <ChevronRight size={16} className="text-white animate-pulse relative z-10 shrink-0" />
-        ) : (
-          <div className="w-1.5 h-1.5 rounded-full bg-slate-300 opacity-0 group-hover:opacity-100 group-hover:scale-125 transition-all shrink-0"></div>
-        )
-      )}
-
-      {/* Collapsed Tooltip Overlay */}
-      {isCollapsed && (
-        <div className="hidden md:group-hover:flex absolute left-full ml-3 px-3 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-xl shadow-xl whitespace-nowrap z-50 pointer-events-none items-center gap-2 animate-in fade-in zoom-in-95 duration-150">
-          <span>{label}</span>
-          {isCurrentActive && <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>}
-        </div>
-      )}
+      <Icon size={19} className="shm-nav-icon" aria-hidden="true" />
+      <span className="shm-fade-label truncate">{label}</span>
+      <span className="shm-nav-tip" role="tooltip">{label}</span>
     </NavLink>
   );
 });
 
 NavItem.displayName = 'NavItem';
 
+function SectionLabel({ children }) {
+  return (
+    <div className="shm-section" aria-hidden={false}>
+      <span className="shm-section-label shm-fade-label">{children}</span>
+      <span className="shm-section-rule" aria-hidden="true" />
+    </div>
+  );
+}
+
 export default function Layout() {
   const { user, logout, loading, refreshUser } = useAuth();
-  const { theme, setTheme, themeConfig } = useTheme();
+  const { themeConfig } = useTheme();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
-  const [currentTime, setCurrentTime] = useState(new Date());
   const [showFaceEnrollModal, setShowFaceEnrollModal] = useState(false);
 
   // Persistent Desktop Sidebar Collapse State
@@ -105,21 +76,17 @@ export default function Layout() {
     }
   });
 
-  const toggleSidebar = () => {
-    setIsCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('shm_sidebar_collapsed', String(next));
-      } catch {}
-      return next;
-    });
+  const setSidebarCollapsed = (next) => {
+    setIsCollapsed(next);
+    try {
+      localStorage.setItem('shm_sidebar_collapsed', String(next));
+    } catch { /* storage unavailable */ }
   };
 
   const navigate = useNavigate();
   const location = useLocation();
   const mainContentRef = useRef(null);
   const sidebarNavRef = useRef(null);
-
   // Face ID Enrollment Prompt for Staff, Interns, Accountant & HR
   useEffect(() => {
     if (user && (user.role === 'Staff' || user.role === 'Intern' || user.role === 'Accountant' || user.role === 'HR') && !user.is_face_enrolled) {
@@ -140,12 +107,6 @@ export default function Layout() {
     }
   });
 
-  // Real-time Clock
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   // Smooth Scroll-to-Top on Main Content ONLY (Preserves Sidebar Navigation Scroll)
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -159,7 +120,6 @@ export default function Layout() {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setIsMobileMenuOpen(false);
-        setIsThemeMenuOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -175,7 +135,7 @@ export default function Layout() {
   // Breadcrumb Title Formatter
   const currentTitle = useMemo(() => {
     const p = location.pathname;
-    if (p === '/admin/overview' || p === '/admin/dashboard' || p === '/overview') return 'Overview Dashboard';
+    if (p === '/admin/overview' || p === '/admin/dashboard' || p === '/overview') return 'Dashboard';
     if (p === '/' || p === '/profile') return 'My Profile';
     if (p === '/attendance') return 'Punch In / Attendance';
     if (p === '/tasks' || p === '/my-tasks') return 'My Tasks & Reports';
@@ -227,12 +187,34 @@ export default function Layout() {
   const isStaff = role === 'Staff';
   const isAccountant = role === 'Accountant';
 
-  return (
-    <div className="flex flex-col md:flex-row h-screen font-sans text-slate-900 overflow-hidden dashboard-vibrant-canvas">
 
-      {/* Ambient Floating Color Accents */}
-      <div className="fixed -top-40 -left-40 w-96 h-96 rounded-full bg-gradient-to-br from-sky-400/20 to-blue-600/15 blur-3xl pointer-events-none z-0"></div>
-      <div className="fixed -bottom-40 -right-40 w-96 h-96 rounded-full bg-gradient-to-tl from-purple-400/20 to-pink-500/15 blur-3xl pointer-events-none z-0"></div>
+
+  const nav = (props) => (
+    <NavItem currentPath={location.pathname} onItemClick={handleNavItemClick} {...props} />
+  );
+
+
+  const avatar = (sizeClass, rounded = 'rounded-xl') => (
+    <div
+      className={`${sizeClass} ${rounded} flex shrink-0 items-center justify-center overflow-hidden text-sm font-bold`}
+      style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}
+    >
+      <ProtectedAvatar
+        src={user.avatar_url}
+        alt={user.full_name}
+        fallback={user.full_name?.charAt(0) || 'U'}
+        className={`h-full w-full object-cover ${rounded}`}
+      />
+    </div>
+  );
+
+  const goProfile = () => {
+    navigate('/profile');
+    if (isMobileMenuOpen) setIsMobileMenuOpen(false);
+  };
+
+  return (
+    <div className="shm-shell flex h-screen flex-col overflow-hidden font-sans text-slate-900 md:flex-row dashboard-vibrant-canvas">
 
       {/* Global Security Barrier Overlay */}
       <LockoutModal />
@@ -250,488 +232,155 @@ export default function Layout() {
         />
       )}
 
-      {/* MOBILE TOPBAR */}
-      <div className="md:hidden flex items-center justify-between bg-white/90 backdrop-blur-2xl p-4 border-b border-white/80 z-40 sticky top-0 shadow-md select-none">
-        <div className="flex items-center gap-3">
-          <img src="/logo.webp" alt="Logo" className="h-9 w-9 rounded-2xl object-contain bg-white border border-slate-200 p-0.5 shadow-sm" />
-          <div>
-            <span className="text-sm font-black text-slate-900 block">Shm Technologies</span>
-            <span className="text-[9px] font-extrabold uppercase tracking-widest block -mt-0.5" style={{ color: themeConfig.primary }}>
-              {role} Workspace
-            </span>
-          </div>
-        </div>
+      {/* ================= MOBILE TOP BAR ================= */}
+      <MobileHeader
+        user={user}
+        title={currentTitle}
+        pathname={location.pathname}
+        renderAvatar={avatar}
+        onLogout={logout}
+        onOpenNav={() => setIsMobileMenuOpen(true)}
+      />
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsThemeMenuOpen(!isThemeMenuOpen)}
-            className="p-2 bg-white/90 border border-slate-200 text-slate-700 rounded-xl hover:text-slate-900 cursor-pointer shadow-xs active:scale-95 transition-transform"
-            title="Themes"
-          >
-            <Palette size={18} />
-          </button>
-          <button
-            onClick={() => setIsMobileMenuOpen(true)}
-            className="p-2 bg-white/90 border border-slate-200 text-slate-700 rounded-xl hover:text-slate-900 cursor-pointer shadow-xs active:scale-95 transition-transform"
-          >
-            <Menu size={20} />
-          </button>
-        </div>
-      </div>
-
-      {/* MOBILE BACKDROP */}
+      {/* Mobile drawer backdrop */}
       {isMobileMenuOpen && (
         <div
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-40 md:hidden animate-in fade-in duration-200"
+          className="shm-backdrop-fade fixed inset-0 z-40 bg-[#050E22]/60 backdrop-blur-[2px] md:hidden"
           onClick={() => setIsMobileMenuOpen(false)}
+          aria-hidden="true"
         />
       )}
 
-      {/* SIDEBAR NAVIGATION (Collapsible on Desktop) */}
+      {/* ================= SIDEBAR ================= */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 bg-white/90 backdrop-blur-2xl border-r border-white/90 flex flex-col shadow-2xl md:shadow-none transition-all duration-300 ease-in-out md:relative md:translate-x-0 select-none ${
-          isMobileMenuOpen ? 'translate-x-0 w-72' : '-translate-x-full md:translate-x-0'
-        } ${isCollapsed ? 'md:w-20' : 'md:w-72'}`}
+        aria-label="Primary navigation"
+        className={`shm-side fixed inset-y-0 left-0 z-50 flex flex-col shadow-2xl select-none md:relative md:translate-x-0 md:shadow-none ${
+          isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        } ${isCollapsed ? 'is-collapsed' : ''}`}
       >
-
-        {/* Brand Header */}
-        <div className={`border-b border-slate-100/90 bg-white/40 transition-all ${
-          isCollapsed ? 'py-3.5 flex flex-col items-center justify-center' : 'p-4 flex items-center justify-between px-5'
-        }`}>
-          {isCollapsed ? (
-            <div 
-              className="w-11 h-11 rounded-full p-0.5 bg-white border border-slate-100 shadow-sm flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 transition-all overflow-hidden shrink-0"
-              onClick={() => {
-                navigate('/profile');
-                if (isMobileMenuOpen) setIsMobileMenuOpen(false);
-              }}
-              title="My Profile"
-            >
-              <img src="/logo.webp" alt="Shm Technologies Logo" className="w-full h-full rounded-full object-contain select-none" />
-            </div>
-          ) : (
-            <>
-              <div 
-                className="flex items-center gap-3 overflow-hidden cursor-pointer hover:opacity-85 active:scale-[0.98] transition-all group"
-                onClick={() => {
-                  navigate('/profile');
-                  if (isMobileMenuOpen) setIsMobileMenuOpen(false);
-                }}
-                title="My Profile"
-              >
-                <div className="w-11 h-11 rounded-full p-0.5 bg-white border border-slate-100 shadow-sm flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform overflow-hidden">
-                  <img src="/logo.webp" alt="Shm Technologies Logo" className="w-full h-full rounded-full object-contain select-none" />
-                </div>
-                <div className="overflow-hidden">
-                  <span className="text-sm font-black tracking-tight text-slate-900 block truncate group-hover:text-blue-600 transition-colors">Shm Technologies</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="w-2 h-2 rounded-full animate-pulse shrink-0" style={{ backgroundColor: themeConfig.primary }}></span>
-                    <span className="text-[10px] font-black uppercase tracking-widest truncate" style={{ color: themeConfig.primary }}>
-                      {role} Workspace
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setIsThemeMenuOpen(!isThemeMenuOpen)}
-                  className="p-2 text-slate-500 hover:text-slate-900 rounded-xl hover:bg-white/80 transition-colors cursor-pointer border border-transparent hover:border-slate-200"
-                  title="Change Theme Palette"
-                >
-                  <Palette size={16} />
-                </button>
-
-                {/* Mobile Close Button */}
-                <button
-                  className="md:hidden p-2 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
-                  onClick={() => setIsMobileMenuOpen(false)}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </>
-          )}
+        {/* Brand */}
+        <div className="shm-side-brand relative flex h-[72px] shrink-0 items-center justify-between gap-2 border-b border-white/[0.07]">
+          <button
+            type="button"
+            onClick={() => {
+              // Collapsed (desktop): the logo expands the sidebar; otherwise it opens the profile
+              if (isCollapsed && window.matchMedia('(min-width: 768px)').matches) setSidebarCollapsed(false);
+              else goProfile();
+            }}
+            className="shm-focus-ring shm-brand-btn flex min-w-0 items-center gap-3 rounded-xl text-left cursor-pointer"
+            title={isCollapsed ? 'Expand sidebar' : 'My profile'}
+            aria-label={isCollapsed ? 'Expand sidebar' : undefined}
+            aria-expanded={isCollapsed ? false : undefined}
+          >
+            <span className="shm-brand-logo inline-flex h-10 w-10 shrink-0 rounded-full bg-white p-0.5">
+              <img src="/logo.webp" alt="SHM Technologies logo" className="h-full w-full rounded-full object-contain" />
+            </span>
+            <span className="shm-fade-label min-w-0 leading-tight">
+              <span className="block truncate text-[14.5px] font-semibold tracking-tight text-white">SHM Technologies</span>
+              <span className="block truncate text-[11px] font-medium text-[#8FA5CA]">{role} workspace</span>
+            </span>
+          </button>
+          {/* Phones: close the drawer */}
+          <button
+            type="button"
+            className="shm-icon-btn shm-close-mobile h-9 w-9 shrink-0 text-[#8FA5CA] hover:bg-white/10 hover:text-white cursor-pointer"
+            onClick={() => setIsMobileMenuOpen(false)}
+            aria-label="Close navigation menu"
+          >
+            <X size={18} />
+          </button>
+          {/* Desktop: collapse the sidebar (hidden once collapsed; the logo expands it again) */}
+          <button
+            type="button"
+            className="shm-icon-btn shm-side-collapse h-8 w-8 shrink-0 text-[#8FA5CA] hover:bg-white/10 hover:text-white cursor-pointer"
+            onClick={() => setSidebarCollapsed(true)}
+            aria-label="Collapse sidebar"
+            aria-expanded={true}
+            title="Collapse sidebar"
+          >
+            <X size={16} />
+          </button>
         </div>
 
-        {/* Theme Picker Popup */}
-        {isThemeMenuOpen && (
-          <div className={`mx-3 mt-3 p-3.5 bg-slate-900 text-white rounded-3xl shadow-2xl border border-slate-800 space-y-2.5 animate-in fade-in zoom-in-95 duration-200 z-50 ${
-            isCollapsed ? 'fixed left-20 top-16 w-64' : ''
-          }`}>
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black uppercase tracking-widest text-cyan-400 flex items-center gap-1">
-                <Sparkles size={12} />
-                <span>Executive Palettes</span>
-              </span>
-              <button onClick={() => setIsThemeMenuOpen(false)} className="text-slate-400 hover:text-white text-xs font-bold cursor-pointer">&times;</button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {Object.values(THEMES).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setTheme(t.id);
-                    setIsThemeMenuOpen(false);
-                  }}
-                  className={`flex items-center gap-2 p-2 rounded-2xl border text-left text-xs font-bold transition-all cursor-pointer ${
-                    theme === t.id
-                      ? 'bg-slate-800 border-cyan-400 text-white shadow-md'
-                      : 'bg-slate-900/80 border-slate-700/80 text-slate-400 hover:text-white hover:bg-slate-800'
-                  }`}
-                >
-                  <span className={`w-3.5 h-3.5 rounded-full ${t.swatch} shrink-0 ring-2 ring-white/20 shadow-xs`}></span>
-                  <span className="truncate text-[11px]">{t.name.split(' ')[0]}</span>
-                  {theme === t.id && <Check size={12} className="ml-auto text-cyan-400 stroke-[3]" />}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* Navigation */}
+        <nav ref={sidebarNavRef} className="shm-side-scroll flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-3 py-3">
+          <SectionLabel>Workspace</SectionLabel>
 
-        {/* Navigation Menu (Scroll Position Preserved) */}
-        <nav
-          ref={sidebarNavRef}
-          className={`flex-1 py-3 space-y-1 overflow-y-auto sidebar-scroll transition-all ${
-            isCollapsed ? 'px-2' : 'px-3.5'
-          }`}
-        >
+          {isAdmin && nav({ to: '/admin/overview', aliases: ['/admin/dashboard', '/overview'], icon: LayoutDashboard, label: 'Overview' })}
+          {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/attendance', icon: Clock, label: 'Attendance' })}
+          {(isStaff || isIntern || isAccountant) && nav({ to: '/tasks', aliases: ['/my-tasks'], icon: CheckSquare, label: 'My Tasks' })}
+          {(isStaff || isAccountant) && nav({ to: '/pay', aliases: ['/my-earnings', '/payslips'], icon: DollarSign, label: 'Earnings & Payslips' })}
+          {(isStaff || isIntern || isAccountant) && nav({ to: '/rewards', aliases: ['/performance-points'], icon: Award, label: isIntern ? 'Evaluation Points' : 'Performance Points' })}
+          {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/requests', aliases: ['/leave-requests'], icon: Calendar, label: 'Leave Requests' })}
+          {nav({ to: '/leaderboard', icon: Trophy, label: isIntern ? 'Intern Leaderboard' : 'Leaderboard' })}
+          {isAccountant && nav({ to: '/payroll', aliases: ['/admin/payroll'], icon: LayoutDashboard, label: 'Payroll' })}
 
-          {!isCollapsed ? (
-            <div className="mb-2 px-3 text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center justify-between">
-              <span>Core Navigation</span>
-              <Activity size={12} className="text-slate-400" />
-            </div>
-          ) : (
-            <div className="my-2 border-t border-slate-200/60 mx-2"></div>
-          )}
-
-          {isAdmin && (
-            <NavItem
-              to="/admin/overview"
-              aliases={['/admin/dashboard', '/overview']}
-              icon={LayoutDashboard}
-              label="Overview Dashboard"
-              isCollapsed={isCollapsed}
-              themeConfig={themeConfig}
-              currentPath={location.pathname}
-              onItemClick={handleNavItemClick}
-            />
-          )}
-
-          <NavItem
-            to="/"
-            aliases={['/profile']}
-            icon={User}
-            label="My Profile"
-            end={true}
-            isCollapsed={isCollapsed}
-            themeConfig={themeConfig}
-            currentPath={location.pathname}
-            onItemClick={handleNavItemClick}
-          />
-
-          {(isStaff || isIntern || isAccountant || isHR) && (
-            <NavItem
-              to="/attendance"
-              icon={Clock}
-              label="Punch In / Attendance"
-              isCollapsed={isCollapsed}
-              themeConfig={themeConfig}
-              currentPath={location.pathname}
-              onItemClick={handleNavItemClick}
-            />
-          )}
-
-          {(isStaff || isIntern || isAccountant) && (
-            <NavItem
-              to="/tasks"
-              aliases={['/my-tasks']}
-              icon={CheckSquare}
-              label="My Tasks & Submissions"
-              isCollapsed={isCollapsed}
-              themeConfig={themeConfig}
-              currentPath={location.pathname}
-              onItemClick={handleNavItemClick}
-            />
-          )}
-
-          {(isStaff || isAccountant) && (
-            <NavItem
-              to="/pay"
-              aliases={['/my-earnings', '/payslips']}
-              icon={DollarSign}
-              label="My Earnings & Payslips"
-              isCollapsed={isCollapsed}
-              themeConfig={themeConfig}
-              currentPath={location.pathname}
-              onItemClick={handleNavItemClick}
-            />
-          )}
-
-          {(isStaff || isIntern || isAccountant) && (
-            <NavItem
-              to="/rewards"
-              aliases={['/performance-points']}
-              icon={Award}
-              label={isIntern ? "Evaluation Points" : "Performance Points"}
-              isCollapsed={isCollapsed}
-              themeConfig={themeConfig}
-              currentPath={location.pathname}
-              onItemClick={handleNavItemClick}
-            />
-          )}
-
-          {(isStaff || isIntern || isAccountant || isHR) && (
-            <NavItem
-              to="/requests"
-              aliases={['/leave-requests']}
-              icon={Calendar}
-              label="Leave Request"
-              isCollapsed={isCollapsed}
-              themeConfig={themeConfig}
-              currentPath={location.pathname}
-              onItemClick={handleNavItemClick}
-            />
-          )}
-
-          <NavItem
-            to="/leaderboard"
-            icon={Trophy}
-            label={isIntern ? "Intern Leaderboard" : (isAdmin || isHR) ? "Leaderboard (Tracking)" : "Community Leaderboard"}
-            isCollapsed={isCollapsed}
-            themeConfig={themeConfig}
-            currentPath={location.pathname}
-            onItemClick={handleNavItemClick}
-          />
-
-          {isAccountant && (
-            <NavItem
-              to="/payroll"
-              aliases={['/admin/payroll']}
-              icon={LayoutDashboard}
-              label="Payroll"
-              isCollapsed={isCollapsed}
-              themeConfig={themeConfig}
-              currentPath={location.pathname}
-              onItemClick={handleNavItemClick}
-            />
-          )}
-
-          {/* ADMIN & HR OPERATIONS */}
           {(isAdmin || isHR) && (
             <>
-              {!isCollapsed ? (
-                <div className="mt-5 mb-2 px-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck size={13} style={{ color: themeConfig.primary }} />
-                    <span className="text-[10px] font-black uppercase tracking-widest" style={{ color: themeConfig.primary }}>
-                      {isAdmin ? "Super Admin" : "HR Operations"}
-                    </span>
-                  </div>
-                  <span
-                    className="text-[9px] font-extrabold px-2 py-0.5 rounded-full shadow-2xs"
-                    style={{ backgroundColor: themeConfig.light, color: themeConfig.primary, border: `1px solid ${themeConfig.border}` }}
-                  >
-                    Privileged
-                  </span>
-                </div>
-              ) : (
-                <div className="my-3 border-t border-slate-200/60 mx-2"></div>
-              )}
-
-              <NavItem to="/admin/employees" icon={Users} label="Employee Directory" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/add-employee" icon={UserPlus} label="Add Employee" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/onboard-employee" icon={FolderPlus} label="Onboard Employees" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/rewards" aliases={['/admin/performance']} icon={Award} label="Performance Points Manager" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/attendance" aliases={['/admin/calendar']} icon={Clock} label="Calendar Attendance Log" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/tasks" icon={CheckSquare} label="Task Manager" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/payroll" icon={LayoutDashboard} label="Payroll Manager" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/careers" aliases={['/admin/job-postings', '/admin/job-applications']} icon={Briefcase} label="Careers & Job Applications" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/requests" icon={Inbox} label="Requests Management" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/shifts" icon={Clock} label="Shift Management" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/geo" aliases={['/admin/geofence']} icon={MapPin} label="Geofence Configuration" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-              <NavItem to="/admin/security" aliases={['/admin/security-alerts']} icon={ShieldAlert} label="Security Incidents & Overrides" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
+              <SectionLabel>{isAdmin ? 'Administration' : 'HR operations'}</SectionLabel>
+              {nav({ to: '/admin/employees', icon: Users, label: 'Employee Directory' })}
+              {nav({ to: '/admin/add-employee', icon: UserPlus, label: 'Add Employee' })}
+              {nav({ to: '/admin/onboard-employee', icon: FolderPlus, label: 'Onboard Employees' })}
+              {nav({ to: '/admin/attendance', aliases: ['/admin/calendar'], icon: Clock, label: 'Attendance Log' })}
+              {nav({ to: '/admin/shifts', icon: CalendarClock, label: 'Shifts' })}
+              {nav({ to: '/admin/requests', icon: Inbox, label: 'Requests' })}
+              {nav({ to: '/admin/tasks', icon: CheckSquare, label: 'Task Manager' })}
+              {nav({ to: '/admin/rewards', aliases: ['/admin/performance'], icon: Award, label: 'Performance Points' })}
+              {nav({ to: '/admin/payroll', icon: DollarSign, label: 'Payroll' })}
+              {nav({ to: '/admin/careers', aliases: ['/admin/job-postings', '/admin/job-applications'], icon: Briefcase, label: 'Careers' })}
+              {nav({ to: '/admin/geo', aliases: ['/admin/geofence'], icon: MapPin, label: 'Geofence' })}
+              {nav({ to: '/admin/security', aliases: ['/admin/security-alerts'], icon: ShieldAlert, label: 'Security' })}
             </>
           )}
 
-          <div className={`pt-2 mt-2 border-t border-slate-200/60 ${isCollapsed ? 'mx-1' : ''}`}>
-            <NavItem to="/settings" icon={SettingsIcon} label="Settings" isCollapsed={isCollapsed} themeConfig={themeConfig} currentPath={location.pathname} onItemClick={handleNavItemClick} />
-          </div>
+          <SectionLabel>Account</SectionLabel>
+          {nav({ to: '/settings', icon: SettingsIcon, label: 'Settings' })}
         </nav>
 
-        {/* User Card Footer */}
-        <div className={`border-t border-slate-100/90 bg-white/60 transition-all ${
-          isCollapsed ? 'p-2' : 'p-3.5'
-        }`}>
-          {isCollapsed ? (
-            <div className="flex flex-col items-center gap-2">
-              <div
-                className="h-10 w-10 rounded-2xl flex items-center justify-center font-black text-sm shadow-md shrink-0 cursor-pointer hover:scale-105 active:scale-95 transition-all overflow-hidden"
-                style={{ backgroundColor: themeConfig.light, color: themeConfig.primary, border: `1.5px solid ${themeConfig.border}` }}
-                title={`${user.full_name} (${user.employee_id || user.role}) — View Profile`}
-                onClick={() => {
-                  navigate('/profile');
-                  if (isMobileMenuOpen) setIsMobileMenuOpen(false);
-                }}
-              >
-                <ProtectedAvatar
-                  src={user.avatar_url}
-                  alt={user.full_name}
-                  fallback={user.full_name?.charAt(0)}
-                  className="w-full h-full object-cover rounded-2xl"
-                />
-              </div>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  logout();
-                }}
-                className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer"
-                title="Sign Out Session"
-              >
-                <LogOut size={16} />
-              </button>
-            </div>
-          ) : (
-            <div className="bg-white/90 p-3.5 rounded-3xl border border-white shadow-md shadow-slate-200/50 space-y-3">
-              <div 
-                className="flex items-center gap-3 cursor-pointer hover:opacity-85 active:scale-[0.98] transition-all group"
-                onClick={() => {
-                  navigate('/profile');
-                  if (isMobileMenuOpen) setIsMobileMenuOpen(false);
-                }}
-                title="View My Profile"
-              >
-                <div
-                  className="h-10 w-10 rounded-2xl flex items-center justify-center font-black text-sm shadow-md shrink-0 group-hover:scale-105 transition-transform overflow-hidden"
-                  style={{ backgroundColor: themeConfig.light, color: themeConfig.primary, border: `1.5px solid ${themeConfig.border}` }}
-                >
-                  <ProtectedAvatar
-                    src={user.avatar_url}
-                    alt={user.full_name}
-                    fallback={user.full_name?.charAt(0)}
-                    className="w-full h-full object-cover rounded-2xl"
-                  />
-                </div>
-                <div className="overflow-hidden flex-1">
-                  <p className="text-xs font-black text-slate-900 truncate group-hover:text-blue-600 transition-colors">{user.full_name}</p>
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
-                    <span className="text-[10px] font-mono font-bold truncate text-slate-500">
-                      {user.employee_id || user.role}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  logout();
-                }}
-                className="w-full flex items-center justify-center gap-2 text-rose-600 bg-rose-50/80 hover:bg-rose-100 py-2 rounded-2xl text-[11px] font-black tracking-wide transition-all cursor-pointer shadow-2xs active:scale-98"
-              >
-                <LogOut size={13} />
-                <span>Sign Out Session</span>
-              </button>
-            </div>
-          )}
+        {/* User */}
+        <div className="shrink-0 border-t border-white/[0.07] p-3">
+          <div className={`shm-user-card flex items-center gap-3 rounded-2xl p-2 ${isCollapsed ? 'md:flex-col md:gap-2' : ''}`}>
+            <button type="button" onClick={goProfile} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left cursor-pointer" title="View my profile">
+              <span className="ml-0.5 shrink-0">{avatar('h-9 w-9')}</span>
+              <span className="shm-fade-label min-w-0 leading-tight">
+                <span className="block truncate text-[13px] font-semibold text-white">{user.full_name}</span>
+                <span className="block truncate text-[11px] text-[#8FA5CA]">{user.employee_id || user.role}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); logout(); }}
+              aria-label="Sign out"
+              title="Sign out"
+              className="shm-icon-btn h-9 w-9 shrink-0 text-[#8FA5CA] hover:bg-rose-500/15 hover:text-rose-200 cursor-pointer"
+            >
+              <LogOut size={17} />
+            </button>
+          </div>
         </div>
       </aside>
 
-      {/* MAIN VIEWPORT WITH HIGH-TECH TOPBAR AND MESH CONTAINER */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden relative z-10">
+      {/* ================= MAIN ================= */}
+      <div className="relative z-10 flex h-full flex-1 flex-col overflow-hidden">
 
-        {/* DESKTOP HIGH-TECH WORKSPACE HEADER */}
-        <header className="hidden md:flex items-center justify-between px-8 py-3.5 bg-white/80 backdrop-blur-2xl border-b border-white/90 sticky top-0 z-30 shadow-xs select-none">
+        {/* Desktop top bar (z-30 keeps the profile menu above page content) */}
+        <div className="relative z-30 mx-auto hidden w-full max-w-[1500px] shrink-0 px-4 pt-4 md:block sm:px-6 lg:px-8">
+          <DesktopHeader
+            user={user}
+            title={currentTitle}
+            pathname={location.pathname}
+            renderAvatar={avatar}
+            onLogout={logout}
+          />
+        </div>
 
-          {/* Left: Single Clean Collapse Toggle + Telemetry & Active Path */}
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-950 transition-all shadow-xs cursor-pointer active:scale-95 text-xs font-bold"
-              title={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
-            >
-              {isCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-              <span className="text-[11px] text-slate-500 hidden xl:inline">{isCollapsed ? 'Expand' : 'Collapse'}</span>
-            </button>
-
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-white/90 border border-slate-200/80 shadow-xs">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-800">
-                Live System Telemetry Active
-              </span>
-            </div>
-
-            <div className="h-4 w-px bg-slate-200"></div>
-
-            <span className="text-xs font-bold text-slate-500">
-              Shm Workspace <span className="text-slate-400 mx-1 font-semibold">›</span> <strong className="text-slate-950 font-black">{currentTitle}</strong>
-            </span>
-          </div>
-
-          {/* Right: Live Digital Clock & Theme Fast Switcher & User Pill */}
-          <div className="flex items-center gap-3.5">
-
-            {/* Live Clock */}
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-slate-950 text-white font-mono text-xs shadow-md border border-slate-800">
-              <Clock size={13} className="text-cyan-400 animate-pulse" />
-              <span className="font-black tracking-widest text-cyan-300">
-                {currentTime.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
-              </span>
-              <span className="text-[10px] text-slate-400 font-sans font-bold pl-1">
-                {currentTime.toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' })}
-              </span>
-            </div>
-
-            {/* User Capsule (Matching Reference Header) */}
-            <div
-              onClick={() => navigate('/profile')}
-              className="flex items-center gap-2 px-2.5 py-1 rounded-2xl bg-white/90 border border-slate-200/80 shadow-xs cursor-pointer hover:border-blue-300 transition-all"
-              title={`${user.full_name} (${user.role}) — View Profile`}
-            >
-              <div
-                className="w-7 h-7 rounded-full flex items-center justify-center font-black text-xs shadow-2xs shrink-0 overflow-hidden"
-                style={{ backgroundColor: themeConfig.light, color: themeConfig.primary, border: `1px solid ${themeConfig.border}` }}
-              >
-                <ProtectedAvatar
-                  src={user.avatar_url}
-                  alt={user.full_name}
-                  fallback={user.full_name?.charAt(0) || 'A'}
-                  className="w-full h-full object-cover rounded-full"
-                />
-              </div>
-              <div className="text-left leading-tight hidden lg:block pr-1">
-                <span className="text-xs font-black text-slate-900 block truncate max-w-[120px]">{user.full_name}</span>
-                <span className="text-[10px] text-slate-400 font-bold block -mt-0.5">{user.role}</span>
-              </div>
-            </div>
-
-            {/* Quick Theme Switcher Pill */}
-            <button
-              type="button"
-              onClick={() => setIsThemeMenuOpen(!isThemeMenuOpen)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-white border border-slate-200 hover:border-slate-300 text-slate-800 text-xs font-black transition-all shadow-xs hover:shadow-sm cursor-pointer active:scale-95"
-            >
-              <Palette size={14} style={{ color: themeConfig.primary }} />
-              <span className="capitalize hidden xl:inline">{theme} Palette</span>
-            </button>
-
-          </div>
-        </header>
-
-        {/* SCROLLABLE MAIN CONTENT */}
-        <main ref={mainContentRef} className="flex-1 overflow-y-auto relative h-full">
-          <div className="p-4 sm:p-6 lg:p-8 w-full max-w-[1500px] mx-auto space-y-6 page-fade-enter">
+        {/* Scrollable content — re-keyed per route so each page fades in */}
+        <main ref={mainContentRef} className="relative h-full flex-1 overflow-y-auto">
+          <div key={location.pathname} className="shm-page-enter mx-auto w-full max-w-[1500px] space-y-6 p-4 sm:p-6 lg:p-8">
             <Outlet context={{ profile: user }} />
           </div>
         </main>
-
       </div>
-
     </div>
   );
 }

@@ -53,3 +53,7 @@ server/uploads/*
 
 # Local database backups (may contain personal data)
 server/database/backups/
+
+# Temporary demo seed (see server/scripts/seed-demo-activity.js)
+server/.demo-seed-manifest.json
+ref.html

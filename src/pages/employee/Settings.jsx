@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Settings as SettingsIcon, Palette, Lock, KeyRound, ShieldCheck,
-  Eye, EyeOff, Check, X, AlertCircle, CheckCircle, Sparkles,
+  Settings as SettingsIcon, Lock, KeyRound, ShieldCheck,
+  Eye, EyeOff, Check, X, AlertCircle, CheckCircle,
   ScanFace, Cpu, Globe, RefreshCw, Loader2, Save
 } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme, THEMES } from '../../context/ThemeContext';
+import { useTheme } from '../../context/ThemeContext';
 import { api } from '../../api/client';
 import FaceEnrollmentModal from '../../components/modals/FaceEnrollmentModal';
 
 export default function Settings() {
   const { user, refreshUser } = useAuth();
-  const { theme, setTheme, themeConfig } = useTheme();
+  const { themeConfig } = useTheme();
+  const hasBiometrics = ['Staff', 'Intern', 'Accountant', 'HR'].includes(user?.role);
 
   // Password Form State
   const [currentPassword, setCurrentPassword] = useState('');
@@ -67,6 +69,20 @@ export default function Settings() {
       clearTimeout(timer);
     };
   }, [currentPassword]);
+
+  // Header "Change password" shortcut: /settings#change-password scrolls to the form
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash !== '#change-password') return undefined;
+    // Wait for the layout's scroll-to-top on route change to finish first
+    const t = setTimeout(() => {
+      const el = document.getElementById('change-password');
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.querySelector('input')?.focus({ preventScroll: true });
+    }, 400);
+    return () => clearTimeout(t);
+  }, [hash]);
 
   // Password Requirements Checker
   const hasMinLength = newPassword.length >= 8;
@@ -138,7 +154,7 @@ export default function Settings() {
             Workspace Settings
           </h1>
           <p className="text-slate-500 text-xs sm:text-sm mt-1">
-            Manage your interface theme aesthetics, reset account password, and inspect security telemetry.
+            Reset your account password and review your security settings.
           </p>
         </div>
 
@@ -151,56 +167,9 @@ export default function Settings() {
       {/* 2-Column Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
 
-        {/* Left Column: Theme & Biometrics (7 Cols) */}
+        {/* Left Column: Biometrics (7 Cols) — not shown for Admin */}
+        {hasBiometrics && (
         <div className="lg:col-span-7 space-y-8">
-
-          {/* SECTION 1: THEME SETTINGS */}
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Palette size={18} style={{ color: themeConfig.primary }} />
-                <h2 className="text-base font-bold text-slate-900">Dashboard Theme Aesthetics</h2>
-              </div>
-              <span className="text-[11px] font-bold text-slate-400 capitalize">{theme} Active</span>
-            </div>
-
-            <p className="text-xs text-slate-500">
-              Select your preferred executive color theme. Your selection applies instantly across navigation, widgets, and charts.
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              {Object.values(THEMES).map((t) => {
-                const isSelected = theme === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setTheme(t.id)}
-                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between ${isSelected
-                        ? 'bg-slate-900 text-white border-slate-800 shadow-md ring-2 ring-cyan-400/40'
-                        : 'bg-slate-50/80 hover:bg-slate-100 border-slate-200 text-slate-800'
-                      }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className={`w-6 h-6 rounded-xl ${t.swatch} shadow-xs ring-2 ring-white shrink-0`}></span>
-                      <div>
-                        <strong className="text-xs block">{t.name}</strong>
-                        <span className={`text-[10px] font-mono block ${isSelected ? 'text-slate-400' : 'text-slate-500'}`}>
-                          {t.primary}
-                        </span>
-                      </div>
-                    </div>
-
-                    {isSelected && (
-                      <div className="w-5 h-5 rounded-full bg-cyan-400 text-slate-950 flex items-center justify-center">
-                        <Check size={13} className="stroke-[3]" />
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
 
           {/* SECTION 2: BIOMETRIC SECURITY & HARDWARE BINDING (Staff, Intern, Accountant & HR) */}
           {(user?.role === 'Staff' || user?.role === 'Intern' || user?.role === 'Accountant' || user?.role === 'HR') && (
@@ -274,9 +243,10 @@ export default function Settings() {
           )}
 
         </div>
+        )}
 
-        {/* Right Column: Change Password (5 Cols) */}
-        <div className="lg:col-span-5">
+        {/* Right Column: Change Password (5 Cols; wider when it stands alone) */}
+        <div id="change-password" className={`scroll-mt-24 ${hasBiometrics ? 'lg:col-span-5' : 'lg:col-span-8 xl:col-span-7'}`}>
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm space-y-5 sticky top-20">
             <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
               <KeyRound size={18} style={{ color: themeConfig.primary }} />

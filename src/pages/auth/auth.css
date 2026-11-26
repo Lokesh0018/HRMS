@@ -12,6 +12,22 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* ---------- Large-screen scaling ----------
+   The content stage scales up on big desktops so the page doesn't feel empty,
+   and the header/footer rows align to the same (scaled) content width. */
+.shm-auth { --shm-scale: 1; }
+@media (min-width: 1360px) and (min-height: 860px) { .shm-auth { --shm-scale: 1.08; } }
+@media (min-width: 1600px) and (min-height: 900px) { .shm-auth { --shm-scale: 1.15; } }
+@media (min-width: 1800px) and (min-height: 940px) { .shm-auth { --shm-scale: 1.22; } }
+@media (min-width: 2200px) and (min-height: 1100px) { .shm-auth { --shm-scale: 1.4; } }
+@media (min-width: 1024px) {
+  .shm-stage { zoom: var(--shm-scale); }
+  .shm-frame {
+    max-width: calc(1200px * var(--shm-scale));
+    margin-inline: auto;
+  }
+}
+
 /* Typography owned by this page (overrides global h1/h2/label rules in index.css) */
 .shm-auth .shm-h1 {
   font-size: clamp(2.25rem, 3.4vw, 3.25rem);

@@ -1,0 +1,320 @@
+/* ==========================================================================
+   SHM dashboard shell — sidebar + top bar (matches the login page brand)
+   ink #0A1B3D · royal #1560D0 · sky #2B8BE6 / #6BB0F2
+   ========================================================================== */
+
+.shm-shell {
+  --side-w: 272px;
+  --side-w-collapsed: 76px;
+  --ease-out: cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+/* ---------------- Sidebar ---------------- */
+.shm-side {
+  background:
+    radial-gradient(120% 40% at 0% 0%, rgba(30, 111, 224, 0.28) 0%, rgba(30, 111, 224, 0) 60%),
+    radial-gradient(90% 35% at 100% 100%, rgba(21, 96, 208, 0.18) 0%, rgba(21, 96, 208, 0) 70%),
+    linear-gradient(180deg, #0B1E45 0%, #071431 55%, #050E22 100%);
+  color: #C3D3EC;
+  width: var(--side-w);
+  transition: width 300ms var(--ease-out), transform 300ms var(--ease-out);
+  will-change: width, transform;
+}
+@media (min-width: 768px) {
+  .shm-side.is-collapsed { width: var(--side-w-collapsed); }
+}
+
+.shm-side-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(159, 180, 214, 0.25) transparent;
+}
+.shm-side-scroll::-webkit-scrollbar { width: 4px; }
+.shm-side-scroll::-webkit-scrollbar-thumb { background: rgba(159, 180, 214, 0.25); border-radius: 9999px; }
+
+/* Text that fades/slides away when the sidebar collapses */
+.shm-fade-label {
+  white-space: nowrap;
+  overflow: hidden;
+  transition: opacity 180ms ease, transform 220ms var(--ease-out);
+}
+@media (min-width: 768px) {
+  .shm-side.is-collapsed .shm-fade-label {
+    opacity: 0;
+    transform: translateX(-6px);
+    pointer-events: none;
+  }
+}
+
+/* ---------------- Brand row ---------------- */
+.shm-side-brand { padding: 0 12px 0 18px; }
+.shm-brand-logo {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08), 0 0 18px -2px rgba(107, 176, 242, 0.55);
+  transition: box-shadow 220ms ease;
+}
+.shm-brand-btn:hover .shm-brand-logo {
+  box-shadow: 0 0 0 2px rgba(107, 176, 242, 0.45), 0 0 22px 0 rgba(107, 176, 242, 0.6);
+}
+
+/* Exactly one X: phones close the drawer, desktop collapses the sidebar */
+.shm-side .shm-close-mobile { display: inline-flex; }
+.shm-side .shm-side-collapse { display: none; }
+@media (min-width: 768px) {
+  .shm-side .shm-close-mobile { display: none; }
+  .shm-side .shm-side-collapse {
+    display: inline-flex;
+    opacity: 0.75;
+    transition: opacity 180ms ease, background-color 180ms ease, color 180ms ease;
+  }
+  .shm-side .shm-side-collapse:hover { opacity: 1; }
+  /* Collapsed: hide the X and centre the logo (clicking it expands) */
+  .shm-side.is-collapsed .shm-side-collapse { display: none; }
+  .shm-side.is-collapsed .shm-side-brand { justify-content: center; padding: 0; }
+  .shm-side.is-collapsed .shm-brand-btn { gap: 0; }
+  .shm-side.is-collapsed .shm-brand-btn .shm-fade-label { width: 0; }
+}
+
+.shm-focus-ring:focus-visible {
+  outline: 2px solid #6BB0F2;
+  outline-offset: 3px;
+}
+
+/* Soft fade at the top/bottom of the scrolling nav */
+.shm-side-scroll {
+  mask-image: linear-gradient(180deg, transparent 0, #000 12px, #000 calc(100% - 16px), transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12px, #000 calc(100% - 16px), transparent 100%);
+}
+
+/* User card */
+.shm-user-card {
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition: background-color 180ms ease;
+}
+.shm-user-card:hover { background: rgba(255, 255, 255, 0.07); }
+@media (min-width: 768px) {
+  .shm-side.is-collapsed .shm-user-card { background: transparent; box-shadow: none; padding: 0; }
+}
+
+/* Section label <-> divider swap */
+.shm-section {
+  position: relative;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  margin-top: 6px;
+}
+.shm-section-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7F95BB;
+}
+.shm-section-rule {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: 50%;
+  height: 1px;
+  background: rgba(159, 180, 214, 0.14);
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+@media (min-width: 768px) {
+  .shm-side.is-collapsed .shm-section-rule { opacity: 1; }
+}
+
+/* Nav item */
+.shm-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 12px 0 14px;
+  border-radius: 12px;
+  color: #B7C8E3;
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: background-color 180ms ease, color 180ms ease, padding 300ms var(--ease-out);
+}
+.shm-nav-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+.shm-nav-item .shm-nav-icon {
+  flex-shrink: 0;
+  color: #8FA5CA;
+  transition: color 180ms ease, transform 200ms var(--ease-out);
+}
+.shm-nav-item:hover .shm-nav-icon { color: #DCE8F8; }
+.shm-nav-item:active .shm-nav-icon { transform: scale(0.92); }
+
+.shm-nav-item.is-active {
+  color: #fff;
+  font-weight: 600;
+  background: linear-gradient(90deg, #1560D0 0%, rgba(21, 96, 208, 0.55) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(107, 176, 242, 0.22),
+    0 10px 22px -12px rgba(21, 96, 208, 0.95);
+}
+.shm-nav-item.is-active .shm-nav-icon { color: #fff; }
+
+/* Indicator bar on the active item (sits in the sidebar gutter) */
+.shm-nav-item::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 10px;
+  bottom: 10px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: #6BB0F2;
+  box-shadow: 0 0 12px rgba(107, 176, 242, 0.9);
+  transform: scaleY(0);
+  transition: transform 260ms var(--ease-out);
+}
+.shm-nav-item.is-active::before { transform: scaleY(1); }
+
+/* Collapsed: icons truly centred in the rail */
+@media (min-width: 768px) {
+  .shm-side.is-collapsed .shm-nav-item { justify-content: center; padding: 0; gap: 0; }
+  .shm-side.is-collapsed .shm-nav-item .shm-fade-label { width: 0; }
+}
+
+.shm-nav-item:focus-visible,
+.shm-icon-btn:focus-visible,
+.shm-top-btn:focus-visible {
+  outline: 2px solid #6BB0F2;
+  outline-offset: 2px;
+}
+
+/* Collapsed tooltip */
+.shm-nav-tip {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translate(-4px, -50%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #0A1B3D;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px -8px rgba(2, 8, 24, 0.6);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+  z-index: 60;
+}
+.shm-side.is-collapsed .shm-nav-item:hover .shm-nav-tip,
+.shm-side.is-collapsed .shm-nav-item:focus-visible .shm-nav-tip {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+@media (max-width: 767.98px) { .shm-nav-tip { display: none; } }
+
+/* In the components layer so Tailwind display utilities (hidden, md:flex...) can override it */
+@layer components {
+  .shm-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+}
+
+/* ---------------- Top bar ---------------- */
+.shm-topbar {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+.shm-top-btn {
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+/* Profile dropdown */
+.shm-menu { animation: shm-menu-in 160ms cubic-bezier(0.22, 0.8, 0.24, 1) both; transform-origin: top right; }
+@keyframes shm-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+.shm-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.shm-menu-item svg { color: #64748B; }
+.shm-menu-item:hover { background: #F1F5FB; color: #0A1B3D; }
+.shm-menu-item:hover svg { color: #1560D0; }
+.shm-menu-item.is-danger { color: #B42318; }
+.shm-menu-item.is-danger svg { color: #D92D20; }
+.shm-menu-item.is-danger:hover { background: #FEF3F2; }
+.shm-menu-item:focus-visible { outline: 2px solid #1560D0; outline-offset: -2px; }
+
+/* ---------------- Mobile drawer backdrop ---------------- */
+.shm-backdrop-fade { animation: shm-fade-in 200ms ease both; }
+@keyframes shm-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------------- Route change transition ---------------- */
+.shm-page-enter { animation: shm-page-in 320ms var(--ease-out, cubic-bezier(0.22, 0.8, 0.24, 1)) both; }
+@keyframes shm-page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shm-side,
+  .shm-fade-label,
+  .shm-section-rule,
+  .shm-nav-item,
+  .shm-nav-item::before,
+  .shm-nav-tip { transition: none !important; }
+  .shm-page-enter,
+  .shm-backdrop-fade,
+  .shm-menu { animation: none !important; }
+}
+
+/* ---------------- Top bar accents ---------------- */
+.shm-live-ping { animation: shm-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite; }
+@keyframes shm-ping { 75%, 100% { transform: scale(2.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .shm-live-ping { animation: none; } }
+.shm-hdr-focus:focus-visible { outline: 2px solid #246BDE; outline-offset: 2px; }
+
+/* Header page title — brand display face (same as the login page) */
+.shm-hdr-title {
+  font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: #0B1B3A;
+  font-feature-settings: 'ss01', 'cv11';
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+/* Subtle deep-navy → brand-blue sheen; falls back to solid navy */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .shm-hdr-title {
+    background-image: linear-gradient(100deg, #07152F 0%, #0B1B3A 55%, #1F4FA6 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .shm-hdr-title { -webkit-text-fill-color: CanvasText; background: none; }
+}
