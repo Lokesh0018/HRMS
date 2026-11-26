@@ -1,0 +1,56 @@
+/* Employee directory table: hover accent + Actions column pinned to the right edge */
+
+.shm-dir-row {
+  transition: background-color 160ms ease;
+}
+.shm-dir-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #246BDE;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.shm-dir-row:hover { background: #F7FAFF; }
+.shm-dir-row:hover::before,
+.shm-dir-row:focus-within::before { opacity: 1; }
+
+/* Pinned actions: stays visible even if the table ever scrolls sideways */
+.shm-dir-sticky {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: inherit;
+}
+.shm-dir-row .shm-dir-sticky { background: #fff; transition: background-color 160ms ease; }
+.shm-dir-row:hover .shm-dir-sticky { background: #F7FAFF; }
+/* Soft edge shadow only while the table is actually scrolled */
+.shm-dir-table .shm-dir-sticky::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  bottom: -14px;
+  left: -12px;
+  width: 12px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0), rgba(15, 23, 42, 0.06));
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.shm-dir-table.is-scrolled .shm-dir-sticky::before { opacity: 1; }
+
+.shm-dir-table {
+  scrollbar-width: thin;
+  scrollbar-color: #CBD5E1 transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shm-dir-row,
+  .shm-dir-row::before,
+  .shm-dir-row .shm-dir-sticky,
+  .shm-dir-table .shm-dir-sticky::before { transition: none; }
+}

@@ -4,7 +4,7 @@ import {
   DollarSign, Users, LogOut, Briefcase,
   LayoutDashboard, ChevronRight, X,
   CheckSquare, Clock, Trophy, MapPin, ShieldAlert, Award,
-  Inbox, Sparkles, UserPlus, FolderPlus,
+  Inbox, Sparkles, FolderPlus,
   Settings as SettingsIcon, Calendar,
   CalendarClock
 } from 'lucide-react';
@@ -145,7 +145,6 @@ export default function Layout() {
     if (p === '/leaderboard') return 'Leaderboard';
     if (p === '/settings') return 'Settings & Hardware';
     if (p === '/admin/employees') return 'Employee Directory';
-    if (p === '/admin/add-employee') return 'Add Employee';
     if (p === '/admin/onboard-employee') return 'Onboard Employees';
     if (p === '/admin/rewards' || p === '/admin/performance') return 'Performance Points Manager';
     if (p === '/admin/attendance' || p === '/admin/calendar') return 'Calendar Attendance Log';
@@ -319,7 +318,6 @@ export default function Layout() {
             <>
               <SectionLabel>{isAdmin ? 'Administration' : 'HR operations'}</SectionLabel>
               {nav({ to: '/admin/employees', icon: Users, label: 'Employee Directory' })}
-              {nav({ to: '/admin/add-employee', icon: UserPlus, label: 'Add Employee' })}
               {nav({ to: '/admin/onboard-employee', icon: FolderPlus, label: 'Onboard Employees' })}
               {nav({ to: '/admin/attendance', aliases: ['/admin/calendar'], icon: Clock, label: 'Attendance Log' })}
               {nav({ to: '/admin/shifts', icon: CalendarClock, label: 'Shifts' })}

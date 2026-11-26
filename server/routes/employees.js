@@ -16,7 +16,8 @@ import {
   validateDOB,
   validateBankAccountNo,
   validateIFSC,
-  validateBranchName
+  validateBranchName,
+  validateTextLength
 } from '../middleware/validation.js';
 import { sendOnboardingEmail, sendAdminOnboardingNotificationEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
@@ -347,6 +348,9 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
              u.employee_id, u.bound_ip, u.bound_device_fingerprint, u.bound_at,
              u.avatar_url, u.offer_letter_url, u.pan_doc_url, u.id_proof_url, u.documents,
              u.reward_points, u.created_at, u.onboarding_reminder_sent_at,
+             u.current_address, u.permanent_address, u.bank_account_no, u.ifsc_code, u.bank_branch,
+             u.current_address, u.permanent_address, u.bank_account_no, u.ifsc_code, u.bank_branch,
+             u.is_face_enrolled, u.face_enrolled_at,
              s.basic_pay, s.hra, s.pf, s.other_allowances, s.gross_salary
       FROM users u
       LEFT JOIN salary_structure s ON u.id = s.user_id
@@ -557,139 +561,183 @@ router.post('/generate-override/:id', authenticateToken, requireRoles(['Admin', 
 // ----------------------------------------------------------------
 router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   const userId = req.params.id;
-  const {
-    fullName,
-    phone,
-    role,
-    designation,
-    workMode,
-    currentAddress,
-    permanentAddress,
-    bankAccountNo,
-    ifscCode,
-    bankBranch,
-    basicPay,
-    hra,
-    pf,
-    otherAllowances
-  } = req.body;
+  const body = req.body || {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined;
+  const str = (v) => (v === null ? '' : String(v).trim());
 
+  // Partial update: only keys present in the body are touched.
+  // camelCase body key -> users column
+  const USER_FIELDS = {
+    fullName: 'full_name',
+    phone: 'phone',
+    role: 'role',
+    designation: 'designation',
+    workMode: 'work_mode',
+    dob: 'dob',
+    joiningDate: 'joining_date',
+    currentAddress: 'current_address',
+    permanentAddress: 'permanent_address',
+    bankAccountNo: 'bank_account_no',
+    ifscCode: 'ifsc_code',
+    bankBranch: 'bank_branch'
+  };
+  const SALARY_FIELDS = { basicPay: 'basic_pay', hra: 'hra', pf: 'pf', otherAllowances: 'other_allowances' };
+  const ROLES = ['Staff', 'Intern', 'Accountant', 'HR', 'Admin'];
+  const WORK_MODES = ['Onsite', 'Work From Home'];
+  const fail = (status, error) => res.status(status).json({ error });
+
+  let connection;
   try {
-    const [targetRows] = await pool.query('SELECT role FROM users WHERE id = ?', [userId]);
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const [targetRows] = await connection.query('SELECT id, role, dob FROM users WHERE id = ? FOR UPDATE', [userId]);
     if (targetRows.length === 0) {
-      return res.status(404).json({ error: 'Employee not found' });
+      await connection.rollback();
+      return fail(404, 'Employee not found');
+    }
+    const target = targetRows[0];
+
+    if (target.role === 'Admin' && req.user.role !== 'Admin') {
+      await connection.rollback();
+      return fail(403, 'Only Admins can modify Admin accounts');
     }
 
-    if (targetRows[0].role === 'Admin' && req.user.role !== 'Admin') {
-      return res.status(403).json({ error: 'Only Admins can modify Admin accounts' });
-    }
+    // ---------- Validate & normalise every provided field ----------
+    const sets = [];
+    const values = [];
+    const updatedFields = [];
+    const push = (key, val) => { sets.push(`${USER_FIELDS[key]} = ?`); values.push(val); updatedFields.push(key); };
+    const finalRole = has('role') ? str(body.role) : target.role;
 
-    if (role === 'Admin' && req.user.role !== 'Admin') {
-      return res.status(403).json({ error: 'Only Admins can assign the Admin role.' });
+    if (has('fullName')) {
+      const v = str(body.fullName);
+      const check = validateFullName(v);
+      if (!v || !check.valid) { await connection.rollback(); return fail(400, v ? check.error : 'Full legal name is required.'); }
+      push('fullName', v);
     }
-
-    // Strict validation for edited fields
-    if (fullName !== undefined && fullName !== null && String(fullName).trim()) {
-      const nameCheck = validateFullName(fullName);
-      if (!nameCheck.valid) {
-        return res.status(400).json({ error: nameCheck.error });
+    if (has('role')) {
+      if (!ROLES.includes(finalRole)) { await connection.rollback(); return fail(400, 'Invalid role.'); }
+      if (finalRole === 'Admin' && req.user.role !== 'Admin') { await connection.rollback(); return fail(403, 'Only Admins can assign the Admin role.'); }
+      push('role', finalRole);
+    }
+    if (has('designation')) {
+      const v = str(body.designation);
+      if (v) {
+        const check = validateDesignation(v, 'Designation title');
+        if (!check.valid) { await connection.rollback(); return fail(400, check.error); }
       }
+      push('designation', v || null);
     }
-
-    if (designation !== undefined && designation !== null && String(designation).trim()) {
-      const desigCheck = validateDesignation(designation, 'Designation title');
-      if (!desigCheck.valid) {
-        return res.status(400).json({ error: desigCheck.error });
+    if (has('workMode')) {
+      const v = str(body.workMode);
+      if (!WORK_MODES.includes(v)) { await connection.rollback(); return fail(400, 'Invalid work mode.'); }
+      push('workMode', v);
+    }
+    if (has('phone')) {
+      const v = str(body.phone);
+      if (v) {
+        const check = validatePhone(v);
+        if (!check.valid) { await connection.rollback(); return fail(400, check.error); }
       }
+      push('phone', v || null);
     }
-
-    if (phone !== undefined && phone !== null && String(phone).trim()) {
-      const phoneCheck = validatePhone(phone);
-      if (!phoneCheck.valid) {
-        return res.status(400).json({ error: phoneCheck.error });
+    // DOB is checked against the role it will have after this update
+    if (has('dob') || (has('role') && target.dob)) {
+      const dobVal = has('dob') ? str(body.dob) : target.dob;
+      if (has('dob') || dobVal) {
+        const check = validateDOB(dobVal, finalRole);
+        if (!check.valid) { await connection.rollback(); return fail(400, check.error); }
       }
+      if (has('dob')) push('dob', str(body.dob).slice(0, 10));
     }
-
-    if (bankAccountNo !== undefined && bankAccountNo !== null && String(bankAccountNo).trim()) {
-      const bCheck = validateBankAccountNo(bankAccountNo);
-      if (!bCheck.valid) {
-        return res.status(400).json({ error: bCheck.error });
+    if (has('joiningDate')) {
+      const v = str(body.joiningDate);
+      if (v && Number.isNaN(new Date(v).getTime())) { await connection.rollback(); return fail(400, 'Invalid date of joining.'); }
+      push('joiningDate', v ? v.slice(0, 10) : null);
+    }
+    for (const [key, max, label] of [['currentAddress', 500, 'Current address'], ['permanentAddress', 500, 'Permanent address']]) {
+      if (!has(key)) continue;
+      const v = str(body[key]);
+      const check = validateTextLength(v, max, label);
+      if (!check.valid) { await connection.rollback(); return fail(400, check.error); }
+      push(key, v || null);
+    }
+    for (const [key, validator] of [['bankAccountNo', validateBankAccountNo], ['ifscCode', validateIFSC], ['bankBranch', validateBranchName]]) {
+      if (!has(key)) continue;
+      const v = key === 'ifscCode' ? str(body[key]).toUpperCase() : str(body[key]);
+      if (v) {
+        const check = validator(v);
+        if (!check.valid) { await connection.rollback(); return fail(400, check.error); }
       }
+      push(key, v || null);
     }
 
-    if (ifscCode !== undefined && ifscCode !== null && String(ifscCode).trim()) {
-      const iCheck = validateIFSC(ifscCode);
-      if (!iCheck.valid) {
-        return res.status(400).json({ error: iCheck.error });
+    // Salary: merge provided components with the stored structure (never zero-out omitted ones)
+    const salaryKeys = Object.keys(SALARY_FIELDS).filter(has);
+    let salaryChanged = false;
+    if (salaryKeys.length) {
+      const [salRows] = await connection.query('SELECT basic_pay, hra, pf, other_allowances FROM salary_structure WHERE user_id = ?', [userId]);
+      const current = salRows[0] || { basic_pay: 0, hra: 0, pf: 0, other_allowances: 0 };
+      const next = {};
+      for (const [k, col] of Object.entries(SALARY_FIELDS)) {
+        if (has(k)) {
+          const n = Number(body[k]);
+          if (!Number.isFinite(n) || n < 0) { await connection.rollback(); return fail(400, `${k === 'pf' ? 'PF' : k === 'hra' ? 'HRA' : k === 'basicPay' ? 'Basic pay' : 'Other allowances'} must be a positive number.`); }
+          next[col] = Math.round(n);
+        } else {
+          next[col] = Number(current[col]) || 0;
+        }
       }
-    }
-
-    if (bankBranch !== undefined && bankBranch !== null && String(bankBranch).trim()) {
-      const brCheck = validateBranchName(bankBranch);
-      if (!brCheck.valid) {
-        return res.status(400).json({ error: brCheck.error });
-      }
-    }
-
-    const sanitizedWorkMode = ['Work From Home', 'Onsite'].includes(workMode) ? workMode : undefined;
-
-    await pool.query(
-      `UPDATE users 
-       SET full_name = COALESCE(?, full_name),
-           phone = COALESCE(?, phone),
-           role = COALESCE(?, role),
-           designation = COALESCE(?, designation),
-           work_mode = COALESCE(?, work_mode),
-           current_address = COALESCE(?, current_address),
-           permanent_address = COALESCE(?, permanent_address),
-           bank_account_no = COALESCE(?, bank_account_no),
-           ifsc_code = COALESCE(?, ifsc_code),
-           bank_branch = COALESCE(?, bank_branch)
-       WHERE id = ?`,
-      [
-        fullName !== undefined ? fullName : null,
-        phone !== undefined ? phone : null,
-        role !== undefined ? role : null,
-        designation !== undefined ? designation : null,
-        sanitizedWorkMode || null,
-        currentAddress !== undefined ? currentAddress : null,
-        permanentAddress !== undefined ? permanentAddress : null,
-        bankAccountNo !== undefined ? bankAccountNo : null,
-        ifscCode !== undefined ? ifscCode : null,
-        bankBranch !== undefined ? bankBranch : null,
-        userId
-      ]
-    );
-
-    if (basicPay !== undefined) {
-      const basic = parseInt(basicPay) || 0;
-      const h = parseInt(hra) || 0;
-      const p = parseInt(pf) || 0;
-      const o = parseInt(otherAllowances) || 0;
-      const gross = basic + h + o;
-
-      await pool.query(
+      const gross = next.basic_pay + next.hra + next.other_allowances;
+      await connection.query(
         `INSERT INTO salary_structure (user_id, basic_pay, hra, pf, other_allowances, gross_salary)
          VALUES (?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE basic_pay = VALUES(basic_pay), hra = VALUES(hra), pf = VALUES(pf), other_allowances = VALUES(other_allowances), gross_salary = VALUES(gross_salary)`,
-        [userId, basic, h, p, o, gross]
+         ON DUPLICATE KEY UPDATE basic_pay = VALUES(basic_pay), hra = VALUES(hra), pf = VALUES(pf),
+                                 other_allowances = VALUES(other_allowances), gross_salary = VALUES(gross_salary)`,
+        [userId, next.basic_pay, next.hra, next.pf, next.other_allowances, gross]
       );
+      salaryChanged = true;
+      updatedFields.push(...salaryKeys);
     }
 
+    if (sets.length) {
+      await connection.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...values, userId]);
+    }
+
+    if (!sets.length && !salaryChanged) {
+      await connection.rollback();
+      return res.json({ message: 'No changes to save.', updatedFields: [] });
+    }
+
+    await connection.commit();
+
+    // Return the fresh record in the same shape as the directory list
     const [updatedRows] = await pool.query(
-      'SELECT id, email, full_name, role, designation, work_mode, status, phone, employee_id, avatar_url, created_at FROM users WHERE id = ?',
+      `SELECT u.id, u.username, u.email, u.full_name, u.phone, u.dob, u.joining_date, u.role, u.designation,
+              u.work_mode, u.status, u.employee_id, u.avatar_url, u.created_at,
+              u.current_address, u.permanent_address, u.bank_account_no, u.ifsc_code, u.bank_branch,
+              s.basic_pay, s.hra, s.pf, s.other_allowances, s.gross_salary
+       FROM users u LEFT JOIN salary_structure s ON s.user_id = u.id
+       WHERE u.id = ?`,
       [userId]
     );
     const updatedEmp = updatedRows[0];
 
     // Real-time synchronization for Employee Directory across all open sessions
-    emitToAll('employee:updated', { employee: updatedEmp, userId });
+    emitToAll('employee:updated', { employee: updatedEmp, userId, updatedFields });
 
-    res.json({ message: 'Employee profile updated successfully', employee: updatedEmp });
-
+    res.json({
+      message: `Updated ${updatedFields.length} field${updatedFields.length === 1 ? '' : 's'} for ${updatedEmp.full_name}.`,
+      employee: updatedEmp,
+      updatedFields
+    });
   } catch (err) {
+    if (connection) { try { await connection.rollback(); } catch { /* already closed */ } }
     console.error('Update employee error:', err);
     res.status(500).json({ error: 'Error updating employee: ' + err.message });
+  } finally {
+    if (connection) connection.release();
   }
 });
 

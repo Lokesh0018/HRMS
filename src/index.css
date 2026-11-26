@@ -374,3 +374,8 @@ table td {
   .shm-swap-in { animation: none; }
   .shm-progress { animation: none; width: 100%; opacity: 0.6; }
 }
+
+/* Right-side slide-over panels (e.g. employee details) */
+.shm-drawer-in { animation: shm-drawer-in 260ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+@keyframes shm-drawer-in { from { transform: translateX(32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .shm-drawer-in { animation: none; } }

@@ -19,7 +19,6 @@ import LeaveRequests from './pages/employee/LeaveRequests';
 // Admin / HR Management Pages
 import AdminOverview from './pages/admin/AdminOverview';
 import EmployeeDirectory from './pages/admin/EmployeeDirectory';
-import AddEmployee from './pages/admin/AddEmployee';
 import OnboardEmployee from './pages/admin/OnboardEmployee';
 import AttendanceLog from './pages/admin/AttendanceLog';
 import TaskManager from './pages/admin/TaskManager';
@@ -65,7 +64,7 @@ function App() {
               <Route path="/admin/dashboard" element={<AdminOverview />} />
               <Route path="/overview" element={<AdminOverview />} />
               <Route path="/admin/employees" element={<EmployeeDirectory />} />
-              <Route path="/admin/add-employee" element={<AddEmployee />} />
+              <Route path="/admin/add-employee" element={<Navigate to="/admin/employees" replace state={{ openAddEmployee: true }} />} />
               <Route path="/admin/onboard-employee" element={<OnboardEmployee />} />
               <Route path="/admin/rewards" element={<PerformancePointsManager />} />
               <Route path="/admin/performance" element={<PerformancePointsManager />} />

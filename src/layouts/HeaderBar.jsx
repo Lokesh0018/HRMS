@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, User, Users, UserPlus, FolderPlus, Clock, CalendarClock, Inbox,
+  LayoutDashboard, User, Users, FolderPlus, Clock, CalendarClock, Inbox,
   CheckSquare, Award, DollarSign, Briefcase, MapPin, ShieldAlert, Trophy, Calendar,
   Settings as SettingsIcon, KeyRound, LogOut, ChevronDown
 } from 'lucide-react';
@@ -14,7 +14,6 @@ const PAGE_ICONS = [
   [/^\/(admin\/(overview|dashboard)|overview)$/, LayoutDashboard],
   [/^\/(profile)?$/, User],
   [/^\/admin\/employees/, Users],
-  [/^\/admin\/add-employee/, UserPlus],
   [/^\/admin\/onboard-employee/, FolderPlus],
   [/^\/admin\/(attendance|calendar)/, Clock],
   [/^\/admin\/shifts/, CalendarClock],

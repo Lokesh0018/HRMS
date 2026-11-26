@@ -947,7 +947,7 @@ export default function AdminOverview() {
             </div>
 
             <div className="mt-5 flex flex-wrap items-center gap-2.5">
-              <Link to="/admin/add-employee" className="group inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-[13px] font-semibold text-[#0B1B3A] shadow-[0_8px_20px_-10px_rgba(0,0,0,0.7)] transition-colors hover:bg-[#EAF2FD] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+              <Link to="/admin/employees" state={{ openAddEmployee: true }} className="group inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-[13px] font-semibold text-[#0B1B3A] shadow-[0_8px_20px_-10px_rgba(0,0,0,0.7)] transition-colors hover:bg-[#EAF2FD] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
                 <UserPlus size={16} className="text-[#246BDE]" aria-hidden="true" /> Add employee
               </Link>
               <Link to="/admin/attendance" className={ghostBtn}>
