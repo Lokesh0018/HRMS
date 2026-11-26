@@ -276,7 +276,7 @@ function ProductPreview() {
       <div className="p-5">
         <div className="flex items-center justify-between">
           <p className="text-xs font-medium text-[#9FB4D6]">Today · {today}</p>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/12 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-400/25">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/12 px-2.5 py-1 text-[12px] font-semibold text-emerald-300 ring-1 ring-emerald-400/25">
             <span className="shm-live-dot relative h-1.5 w-1.5 rounded-full bg-emerald-400" />
             Checked in
           </span>
@@ -294,15 +294,15 @@ function ProductPreview() {
         </div>
 
         <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-          <div className="shm-bar-fill h-full w-[84%] rounded-full bg-gradient-to-r from-[#1E6FE0] to-[#6BB0F2]" />
+          <div className="shm-bar-fill shm-bar-shimmer relative h-full w-[84%] overflow-hidden rounded-full bg-gradient-to-r from-[#1E6FE0] to-[#6BB0F2]" />
         </div>
-        <div className="mt-1.5 flex justify-between text-[10px] font-medium text-[#7F95BB] tabular-nums">
+        <div className="mt-2 flex justify-between text-[12px] font-medium text-[#8FA5CA] tabular-nums">
           <span>9:00 AM</span>
           <span>Shift 9 – 5</span>
           <span>5:00 PM</span>
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] font-medium text-[#C3D3EC]">
+        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[12px] font-medium text-[#C3D3EC]">
           <span className="inline-flex items-center gap-1.5"><ScanFace size={13} className="text-[#6BB0F2]" /> Face verified</span>
           <span className="inline-flex items-center gap-1.5"><MapPin size={13} className="text-[#6BB0F2]" /> Inside geofence</span>
           <span className="inline-flex items-center gap-1.5"><Fingerprint size={13} className="text-[#6BB0F2]" /> Device bound</span>
@@ -315,12 +315,46 @@ function ProductPreview() {
           <ReceiptText size={17} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold text-white">Payslip · {prevMonthLabel}</p>
-          <p className="text-[11px] text-[#9FB4D6]">Credited {paidOn} · Net pay <span className="tracking-widest">₹ ••••••</span></p>
+          <p className="truncate text-[14px] font-semibold text-white">Payslip · {prevMonthLabel}</p>
+          <p className="mt-0.5 text-[12px] text-[#9FB4D6]">Credited {paidOn} · Net pay <span className="tracking-widest">₹ ••••••</span></p>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white/[0.08] px-2 py-1 text-[11px] font-semibold text-white ring-1 ring-white/10">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white/[0.08] px-2.5 py-1 text-[12px] font-semibold text-white ring-1 ring-white/10">
           <Download size={12} /> PDF
         </span>
+      </div>
+    </div>
+  );
+}
+
+// Compact attendance card for the phone hero (decorative)
+function MobilePreview() {
+  const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  return (
+    <div className="shm-glass rounded-2xl p-4">
+      <div className="flex items-center justify-between">
+        <p className="text-[12px] font-medium text-[#9FB4D6]">Today · {today}</p>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/12 px-2.5 py-1 text-[12px] font-semibold text-emerald-300 ring-1 ring-emerald-400/25">
+          <span className="shm-live-dot relative h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          Checked in
+        </span>
+      </div>
+      <div className="mt-3 flex items-end justify-between">
+        <p className="flex items-baseline gap-1.5 leading-none text-white">
+          <span className="text-[28px] font-semibold tracking-tight tabular-nums">9:02</span>
+          <span className="text-[13px] font-medium text-[#9FB4D6]">AM</span>
+        </p>
+        <p className="text-right text-[12px] text-[#9FB4D6]">
+          <span className="block text-[14px] font-semibold text-white tabular-nums">6h 41m</span>
+          of 8h today
+        </p>
+      </div>
+      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+        <div className="shm-bar-fill shm-bar-shimmer relative h-full w-[84%] overflow-hidden rounded-full bg-gradient-to-r from-[#1E6FE0] to-[#6BB0F2]" />
+      </div>
+      <div className="mt-2 flex justify-between text-[12px] font-medium text-[#8FA5CA] tabular-nums">
+        <span>9:00 AM</span>
+        <span>Shift 9 – 5</span>
+        <span>5:00 PM</span>
       </div>
     </div>
   );
@@ -346,11 +380,50 @@ function CompactStatus({ short = false }) {
   );
 }
 
+// Logo-style pixel squares that drift upward and fade (fixed layout, staggered timing)
+const PIXELS = [
+  { left: '6%', size: 16, dur: 14, delay: 0 },
+  { left: '14%', size: 12, dur: 18, delay: 4 },
+  { left: '22%', size: 20, dur: 16, delay: 9 },
+  { left: '31%', size: 14, dur: 20, delay: 2 },
+  { left: '39%', size: 12, dur: 15, delay: 11 },
+  { left: '47%', size: 18, dur: 19, delay: 6 },
+  { left: '56%', size: 14, dur: 17, delay: 13 },
+  { left: '64%', size: 16, dur: 21, delay: 3 },
+  { left: '72%', size: 12, dur: 16, delay: 8 },
+  { left: '81%', size: 18, dur: 18, delay: 1 },
+  { left: '89%', size: 14, dur: 15, delay: 10 },
+  { left: '95%', size: 12, dur: 20, delay: 5 }
+];
+
+function PixelDrift() {
+  return (
+    <div className="absolute inset-0">
+      {PIXELS.map((px, i) => (
+        <span
+          key={i}
+          className={`shm-pixel ${i % 2 ? 'hidden sm:block' : ''}`}
+          style={{
+            left: px.left,
+            width: px.size,
+            height: px.size,
+            animationDuration: `${px.dur}s`,
+            animationDelay: `-${px.delay}s`,
+            background: i % 3 === 0 ? '#2B8BE6' : '#6BB0F2'
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
 // Decorative backdrop: faint grid, film grain and a slowly breathing brand glow
 function Backdrop() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       <div className="shm-grid absolute inset-0" />
+      <div className="shm-scan absolute inset-x-0 top-0" />
+      <PixelDrift />
       <div className="shm-glow absolute right-[-20%] top-1/2 h-[110vh] w-[110vh] -translate-y-1/2 lg:right-[0%]" />
       <div className="shm-grain absolute inset-0" />
       <div className="shm-vignette absolute inset-0" />
@@ -672,19 +745,19 @@ export default function Auth() {
       {/* ---------------- Top bar ---------------- */}
       <header style={{ '--d': '0ms' }} className="shm-rise relative z-10 flex h-[76px] shrink-0 items-center justify-between px-6 sm:px-10 lg:h-[84px] lg:px-14 shm-short:lg:h-16">
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-10 w-10 shrink-0 rounded-full bg-white p-0.5 ring-1 ring-white/20">
+          <span className="inline-flex h-10 w-10 shrink-0 rounded-full bg-white p-0.5 ring-1 ring-white/20 lg:h-12 lg:w-12 lg:ring-4 lg:ring-white/10">
             <img src="/logo.webp" alt="SHM Technologies logo" className="h-full w-full rounded-full object-contain" />
           </span>
           <div className="leading-tight">
-            <p className="text-[15px] font-semibold tracking-tight">SHM Technologies</p>
-            <p className="text-xs text-[#9FB4D6]">HRMS Portal</p>
+            <p className="text-[15px] font-bold tracking-tight lg:text-[18px]">SHM Technologies</p>
+            <p className="text-xs font-medium tracking-wide text-[#9FB4D6] lg:text-[13px]">HRMS Portal</p>
           </div>
         </div>
       </header>
 
       {/* ---------------- Main ---------------- */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col lg:items-center lg:justify-center">
-        <div className="flex w-full max-w-[1200px] flex-1 flex-col lg:grid lg:flex-none lg:grid-cols-[minmax(0,1fr)_440px] lg:items-center lg:gap-16 lg:px-14 xl:gap-24">
+        <div className="flex w-full max-w-[1200px] flex-1 flex-col lg:grid lg:flex-none lg:grid-cols-[minmax(0,1fr)_440px] lg:items-start lg:gap-16 lg:px-14 xl:gap-24">
 
           {/* Brand story — desktop only */}
           <section className="hidden lg:block" aria-label="About the SHM HRMS portal">
@@ -706,14 +779,19 @@ export default function Auth() {
           </section>
 
           {/* Brand headline — phones & tablets only (hidden on short screens) */}
-          <section style={{ '--d': '100ms' }} className="shm-rise flex flex-1 flex-col justify-end px-6 pb-8 pt-4 sm:px-10 lg:hidden shm-short:hidden" aria-label="About the SHM HRMS portal">
-            <div className="mb-5 hidden [@media(min-height:780px)]:block" aria-hidden="true">
+          <section style={{ '--d': '100ms' }} className="shm-rise flex flex-1 flex-col justify-end px-6 pb-8 pt-4 sm:mx-auto sm:w-full sm:max-w-[480px] sm:px-10 sm:box-content lg:hidden shm-short:hidden" aria-label="About the SHM HRMS portal">
+            {/* Tall phones: compact live attendance card */}
+            <div className="mb-6 hidden [@media(min-height:880px)]:block" aria-hidden="true">
+              <MobilePreview />
+            </div>
+            {/* Medium phones: one-line status pill */}
+            <div className="mb-5 hidden [@media(min-height:780px)_and_(max-height:879.98px)]:block" aria-hidden="true">
               <CompactStatus short />
             </div>
             <h1 className="shm-h1-mobile">
               Your workday, <span className="shm-gradient-text">simplified.</span>
             </h1>
-            <p className="mt-2.5 max-w-[340px] text-[14px] leading-relaxed text-[#9FB4D6] [@media(max-height:820px)]:hidden">
+            <p className="mt-2.5 max-w-[340px] text-[14px] leading-relaxed text-[#9FB4D6] [@media(max-height:820px)]:hidden [@media(min-width:640px)_and_(min-height:880px)]:hidden">
               Attendance, tasks, payroll and requests — in one secure place.
             </p>
           </section>
@@ -815,12 +893,11 @@ export default function Auth() {
                       </button>
                     </form>
 
-                    <p className="mt-5 flex items-center justify-center gap-2 text-[13px] text-[#5B6B86]">
-                      <Users size={15} className="shrink-0 text-[#1560D0]" aria-hidden="true" />
-                      Employees, HR and admins all sign in here.
-                    </p>
-                    <p className="mt-1.5 text-center text-[13px] text-[#5B6B86] shm-short:hidden">
-                      Locked out? <span className="font-medium text-[#0A1B3D]">Contact your HR administrator.</span>
+                    <p className="mt-5 flex items-center justify-center gap-1.5 whitespace-nowrap text-[13px] text-[#5B6B86]">
+                      <Users size={15} className="hidden shrink-0 text-[#1560D0] min-[380px]:block" aria-hidden="true" />
+                      <span>All roles sign in here</span>
+                      <span aria-hidden="true" className="text-[#C3CEDF]">·</span>
+                      <span>Locked out? <span className="font-medium text-[#0A1B3D]">Contact HR</span></span>
                     </p>
                   </div>
                 ) : (
@@ -1007,7 +1084,7 @@ export default function Auth() {
               </div>
 
               {/* Card footer */}
-              <div className="mt-6 flex items-center justify-center gap-1.5 border-t border-[#EDF1F7] pt-4 text-xs text-[#5B6B86] sm:mt-8 sm:pt-5 shm-short:mt-5 shm-short:pt-3.5 shm-short:lg:mt-6 shm-short:lg:pt-4">
+              <div className="mt-6 flex items-center justify-center gap-1.5 border-t border-[#EDF1F7] pt-4 text-xs lg:hidden text-[#5B6B86] sm:mt-8 sm:pt-5 shm-short:mt-5 shm-short:pt-3.5 shm-short:lg:mt-6 shm-short:lg:pt-4">
                 <ShieldCheck size={13} className="text-[#1560D0]" aria-hidden="true" />
                 <span>{t.secureAuth}</span>
                 <span className="lg:hidden">· &copy; {year} SHM</span>
@@ -1020,7 +1097,10 @@ export default function Auth() {
       {/* ---------------- Bottom bar (desktop) ---------------- */}
       <footer style={{ '--d': '500ms' }} className="shm-rise relative z-10 hidden h-14 shrink-0 items-center justify-between px-14 text-xs text-[#7F95BB] lg:flex shm-short:lg:h-11">
         <span>&copy; {year} SHM Technologies. All rights reserved.</span>
-        <span>Innovating the future</span>
+        <span className="inline-flex items-center gap-1.5">
+          <ShieldCheck size={14} className="text-[#6BB0F2]" aria-hidden="true" />
+          {t.secureAuth}
+        </span>
       </footer>
 
       {/* ============================================================ */}
