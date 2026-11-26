@@ -2,8 +2,8 @@ import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { JWT_SECRET } from '../config.js';
-import pool from '../db.js';
+import { JWT_SECRET } from '../config/index.js';
+import pool from '../config/db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

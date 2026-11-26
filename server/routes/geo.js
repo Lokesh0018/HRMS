@@ -1,5 +1,5 @@
 import express from 'express';
-import pool from '../db.js';
+import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { emitToAll } from '../services/websocketService.js';

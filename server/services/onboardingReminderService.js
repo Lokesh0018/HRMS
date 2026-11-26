@@ -1,5 +1,5 @@
-import pool from '../db.js';
-import { sendPendingOnboardingReminderEmail, getAdminHrNotificationRecipients } from '../email.js';
+import pool from '../config/db.js';
+import { sendPendingOnboardingReminderEmail, getAdminHrNotificationRecipients } from './emailService.js';
 
 /**
  * Calculates working days elapsed between startDate and endDate.

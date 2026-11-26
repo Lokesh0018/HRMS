@@ -1,4 +1,4 @@
-import pool from '../db.js';
+import pool from '../config/db.js';
 
 /**
  * Initializes shifts and shift_assignments tables safely with all configurable timing policy columns.

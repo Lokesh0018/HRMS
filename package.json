@@ -7,11 +7,17 @@
     "node": ">=18.18.0"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "concurrently -k -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:client": "vite",
+    "dev:server": "npm --prefix server run dev",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "server": "node server/index.js"
+    "server": "node server/index.js",
+    "install:all": "npm install && npm --prefix server install",
+    "db:schema": "npm --prefix server run db:schema",
+    "db:seed-admin": "npm --prefix server run db:seed-admin",
+    "db:fix-collation": "npm --prefix server run db:fix-collation"
   },
   "dependencies": {
     "jspdf": "^4.2.1",
@@ -29,6 +35,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
     "autoprefixer": "^10.4.24",
+    "concurrently": "^9.2.5",
     "eslint": "^9.39.1",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",

@@ -1,6 +1,6 @@
 import crypto from 'crypto';
-import pool from '../db.js';
-import { sendTelegramSecurityAlert } from '../telegramService.js';
+import pool from '../config/db.js';
+import { sendTelegramSecurityAlert } from './telegramService.js';
 
 /**
  * Generates a cryptographically secure 4-digit numeric override code

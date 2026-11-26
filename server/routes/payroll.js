@@ -1,8 +1,8 @@
 import express from 'express';
-import pool from '../db.js';
+import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
-import { sendPayslipGeneratedEmail } from '../email.js';
+import { sendPayslipGeneratedEmail } from '../services/emailService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
 const router = express.Router();

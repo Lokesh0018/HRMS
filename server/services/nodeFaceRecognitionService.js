@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import faceapi from '@vladmandic/face-api/dist/face-api.node-wasm.js';
-import pool from '../db.js';
+import pool from '../config/db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

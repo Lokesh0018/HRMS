@@ -5,7 +5,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import pool from '../db.js';
+import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { safeFileFilter } from '../middleware/security.js';
@@ -18,8 +18,8 @@ import {
   validateIFSC,
   validateBranchName
 } from '../middleware/validation.js';
-import { sendOnboardingEmail, sendAdminOnboardingNotificationEmail, getAdminHrNotificationRecipients } from '../email.js';
-import { sendTelegramSecurityAlert } from '../telegramService.js';
+import { sendOnboardingEmail, sendAdminOnboardingNotificationEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
+import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import { emitToAll, emitToRoles, emitToUser } from '../services/websocketService.js';
 
 const __filename = fileURLToPath(import.meta.url);

@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import pool from '../db.js';
+import pool from '../config/db.js';
 import { authenticateToken, getClientIp } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { 
@@ -8,8 +8,8 @@ import {
   sendGeofenceMismatchAlertEmail,
   sendGeofenceMismatchChallengeEmail, 
   getAdminHrNotificationRecipients 
-} from '../email.js';
-import { sendTelegramSecurityAlert } from '../telegramService.js';
+} from '../services/emailService.js';
+import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import {
   verify1to1,
   verifyMultiFrame,
@@ -25,7 +25,7 @@ import {
   getBusinessTodayStr
 } from '../services/dailyPunchPhotoService.js';
 import jwt from 'jsonwebtoken';
-import { JWT_SECRET } from '../config.js';
+import { JWT_SECRET } from '../config/index.js';
 import { emitToRoles, emitToUser } from '../services/websocketService.js';
 import { 
   getActiveShiftForUser, 
@@ -1462,7 +1462,7 @@ router.get('/logs', authenticateToken, requireRoles(['Admin', 'HR']), async (req
 // 10. GET /api/attendance/holidays
 // Fetch year-aware Indian public holidays
 // ----------------------------------------------------------------
-import { getIndianHolidaysForYear } from '../holidays.js';
+import { getIndianHolidaysForYear } from '../utils/holidays.js';
 
 router.get('/holidays', authenticateToken, async (req, res) => {
   const { year } = req.query;

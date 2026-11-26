@@ -1,7 +1,7 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import pool from '../db.js';
-import { JWT_SECRET } from '../config.js';
+import pool from '../config/db.js';
+import { JWT_SECRET } from '../config/index.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { validateTextLength } from '../middleware/validation.js';
@@ -15,7 +15,7 @@ import {
   sendFieldVisitSubmittedEmail,
   sendFieldVisitDecisionEmail,
   getAdminHrNotificationRecipients
-} from '../email.js';
+} from '../services/emailService.js';
 import { emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
 
 const router = express.Router();

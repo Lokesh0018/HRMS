@@ -1,9 +1,9 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import pool from '../db.js';
-import { sendTelegramSecurityAlert } from '../telegramService.js';
-import { sendSecurityAlertEmail, getAdminHrNotificationRecipients } from '../email.js';
-import { JWT_SECRET } from '../config.js';
+import pool from '../config/db.js';
+import { sendTelegramSecurityAlert } from '../services/telegramService.js';
+import { sendSecurityAlertEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
+import { JWT_SECRET } from '../config/index.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
 export const getClientIp = (req) => {

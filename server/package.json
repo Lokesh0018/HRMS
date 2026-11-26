@@ -9,7 +9,10 @@
   },
   "scripts": {
     "start": "node index.js",
-    "dev": "node --watch index.js"
+    "dev": "node --watch-path=index.js --watch-path=config --watch-path=routes --watch-path=middleware --watch-path=services --watch-path=utils index.js",
+    "db:schema": "node scripts/apply-schema.js",
+    "db:seed-admin": "node scripts/seed-admin.js",
+    "db:fix-collation": "node scripts/fix-collation.js"
   },
   "dependencies": {
     "@tensorflow/tfjs": "^4.22.0",

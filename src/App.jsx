@@ -3,34 +3,34 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { WebSocketProvider } from './context/WebSocketContext';
 import { ThemeProvider } from './context/ThemeContext';
-import Layout from './Layout';
+import Layout from './layouts/Layout';
 
 // Pages
-import Auth from './pages/Auth';
-import UpdatePassword from './pages/UpdatePassword';
-import Profile from './pages/Profile';
-import Attendance from './pages/Attendance';
-import Tasks from './pages/Tasks';
-import Pay from './pages/Pay';
-import Rewards from './pages/Rewards';
-import Leaderboard from './pages/Leaderboard';
-import LeaveRequests from './pages/LeaveRequests';
+import Auth from './pages/auth/Auth';
+import UpdatePassword from './pages/auth/UpdatePassword';
+import Profile from './pages/employee/Profile';
+import Attendance from './pages/employee/Attendance';
+import Tasks from './pages/employee/Tasks';
+import Pay from './pages/employee/Pay';
+import Rewards from './pages/employee/Rewards';
+import Leaderboard from './pages/employee/Leaderboard';
+import LeaveRequests from './pages/employee/LeaveRequests';
 
 // Admin / HR Management Pages
-import AdminOverview from './pages/AdminOverview';
-import EmployeeDirectory from './pages/EmployeeDirectory';
-import AddEmployee from './pages/AddEmployee';
-import OnboardEmployee from './pages/OnboardEmployee';
-import AttendanceLog from './pages/AttendanceLog';
-import TaskManager from './pages/TaskManager';
-import AdminPayroll from './pages/AdminPayroll';
-import AdminCareers from './pages/AdminCareers';
-import AdminRequests from './pages/AdminRequests';
-import GeoConfig from './pages/GeoConfig';
-import SecurityAlerts from './pages/SecurityAlerts';
-import PerformancePointsManager from './pages/PerformancePointsManager';
-import AdminShifts from './pages/AdminShifts';
-import Settings from './pages/Settings';
+import AdminOverview from './pages/admin/AdminOverview';
+import EmployeeDirectory from './pages/admin/EmployeeDirectory';
+import AddEmployee from './pages/admin/AddEmployee';
+import OnboardEmployee from './pages/admin/OnboardEmployee';
+import AttendanceLog from './pages/admin/AttendanceLog';
+import TaskManager from './pages/admin/TaskManager';
+import AdminPayroll from './pages/admin/AdminPayroll';
+import AdminCareers from './pages/admin/AdminCareers';
+import AdminRequests from './pages/admin/AdminRequests';
+import GeoConfig from './pages/admin/GeoConfig';
+import SecurityAlerts from './pages/admin/SecurityAlerts';
+import PerformancePointsManager from './pages/admin/PerformancePointsManager';
+import AdminShifts from './pages/admin/AdminShifts';
+import Settings from './pages/employee/Settings';
 
 function App() {
   return (

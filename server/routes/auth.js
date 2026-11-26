@@ -2,7 +2,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import pool from '../db.js';
+import pool from '../config/db.js';
 import { authenticateToken, getClientIp } from '../middleware/auth.js';
 import { authRateLimiter, forgotPasswordRateLimiter, passwordResetRateLimiter, unlockOverrideRateLimiter } from '../middleware/security.js';
 import {
@@ -12,10 +12,10 @@ import {
   sendConcurrentLoginChallengeEmail,
   sendGeofenceMismatchChallengeEmail,
   getAdminHrNotificationRecipients
-} from '../email.js';
+} from '../services/emailService.js';
 import { verify1to1, EMBEDDING_DIMENSION, MODEL_NAME, DEFAULT_EUCLIDEAN_THRESHOLD } from '../services/nodeFaceRecognitionService.js';
-import { sendTelegramSecurityAlert } from '../telegramService.js';
-import { JWT_SECRET } from '../config.js';
+import { sendTelegramSecurityAlert } from '../services/telegramService.js';
+import { JWT_SECRET } from '../config/index.js';
 import { invalidateOldUserSessions, emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
 
 export const SESSION_EXPIRY = '24h';

@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import sharp from 'sharp';
-import pool from '../db.js';
+import pool from '../config/db.js';
 import { emitToRoles } from './websocketService.js';
 import { getActiveShiftForUser, classifyAttendanceRecord } from './shiftService.js';
 

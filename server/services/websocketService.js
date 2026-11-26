@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import jwt from 'jsonwebtoken';
-import { JWT_SECRET } from '../config.js';
-import pool from '../db.js';
+import { JWT_SECRET } from '../config/index.js';
+import pool from '../config/db.js';
 
 let wss = null;
 const connectedClients = new Map(); // ws -> { userId, role, email, full_name, employee_id, token, isAlive }

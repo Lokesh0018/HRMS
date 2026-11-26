@@ -3,12 +3,12 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import pool from '../db.js';
+import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { validateTextLength } from '../middleware/validation.js';
 import { safeFileFilter } from '../middleware/security.js';
-import { sendTaskAssignedEmail, sendReportSubmittedEmail, getAdminHrNotificationRecipients } from '../email.js';
+import { sendTaskAssignedEmail, sendReportSubmittedEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
 const __filename = fileURLToPath(import.meta.url);

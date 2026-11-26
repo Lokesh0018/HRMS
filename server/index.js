@@ -5,7 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { testConnection } from './db.js';
+import { testConnection } from './config/db.js';
 
 import secureFilesRoutes from './routes/secureFiles.js';
 
@@ -25,9 +25,9 @@ import biometricsRoutes from './routes/biometrics.js';
 import shiftRoutes from './routes/shifts.js';
 
 import { securityHeaders } from './middleware/security.js';
-import { verifyEmailService } from './email.js';
-import { verifyTelegramService } from './telegramService.js';
-import { checkAndSendBirthdayGreetings } from './birthdayService.js';
+import { verifyEmailService } from './services/emailService.js';
+import { verifyTelegramService } from './services/telegramService.js';
+import { checkAndSendBirthdayGreetings } from './services/birthdayService.js';
 import { initFaceRecognitionEngine } from './services/nodeFaceRecognitionService.js';
 import { startOnboardingReminderScheduler } from './services/onboardingReminderService.js';
 import { initDailyPunchTable } from './services/dailyPunchPhotoService.js';

@@ -1,6 +1,6 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import pool from '../db.js';
+import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { 
   extractFaceEmbedding, 
@@ -12,7 +12,7 @@ import {
   DEFAULT_EUCLIDEAN_THRESHOLD,
   invalidateBiometricTemplateCache
 } from '../services/nodeFaceRecognitionService.js';
-import { JWT_SECRET } from '../config.js';
+import { JWT_SECRET } from '../config/index.js';
 
 const router = express.Router();
 
