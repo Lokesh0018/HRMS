@@ -3,7 +3,7 @@ import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   DollarSign, Users, LogOut, Briefcase,
   LayoutDashboard, ChevronRight, X,
-  CheckSquare, Clock, Trophy, MapPin, ShieldAlert, Award,
+  CheckSquare, Clock, Trophy, MapPin, ShieldAlert, Award, Send,
   Inbox, Sparkles, FolderPlus,
   Settings as SettingsIcon, Calendar,
   CalendarClock
@@ -157,6 +157,7 @@ export default function Layout() {
     if (p === '/admin/leaves') return 'Leaves';
     if (p.startsWith('/admin/geo')) return 'Geofence Configuration';
     if (p.startsWith('/admin/security')) return 'Security Incidents & Overrides';
+    if (p === '/admin/telegram') return 'Telegram & Override Codes';
     return p.replace('/admin/', '').replace('/', '').replace(/-/g, ' ') || 'Workspace';
   }, [location.pathname]);
 
@@ -333,6 +334,7 @@ export default function Layout() {
               {nav({ to: '/admin/careers', aliases: ['/admin/job-postings', '/admin/job-applications'], icon: Briefcase, label: 'Careers' })}
               {nav({ to: '/admin/geo', aliases: ['/admin/geofence'], icon: MapPin, label: 'Geofence' })}
               {nav({ to: '/admin/security', aliases: ['/admin/security-alerts'], icon: ShieldAlert, label: 'Security' })}
+              {isAdmin && nav({ to: '/admin/telegram', icon: Send, label: 'Telegram & Codes' })}
             </>
           )}
 

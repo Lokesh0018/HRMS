@@ -29,6 +29,7 @@ import AdminRequests from './pages/admin/AdminRequests';
 import AdminLeaves from './pages/admin/AdminLeaves';
 import GeoConfig from './pages/admin/GeoConfig';
 import SecurityAlerts from './pages/admin/SecurityAlerts';
+import AdminTelegram from './pages/admin/AdminTelegram';
 import PerformancePointsManager from './pages/admin/PerformancePointsManager';
 import AdminShifts from './pages/admin/AdminShifts';
 import Settings from './pages/employee/Settings';
@@ -89,6 +90,7 @@ function App() {
               <Route path="/admin/geofence" element={<GeoConfig />} />
               <Route path="/admin/security" element={<SecurityAlerts />} />
               <Route path="/admin/security-alerts" element={<SecurityAlerts />} />
+              <Route path="/admin/telegram" element={<AdminTelegram />} />
             </Route>
 
             {/* Fallback */}

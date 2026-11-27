@@ -5,6 +5,8 @@ import { requireRoles } from '../middleware/role.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
+import { getTelegramConfig, verifyTelegramService, TELEGRAM_FEATURES, getTelegramLog, sendTelegramTestMessage } from '../services/telegramService.js';
+
 const router = express.Router();
 
 // ----------------------------------------------------------------
@@ -240,6 +242,49 @@ router.post('/resolve/:id', authenticateToken, requireRoles(['Admin', 'HR']), as
   } catch (err) {
     console.error('Resolve alert error:', err);
     res.status(500).json({ error: 'Error resolving alert.' });
+  }
+});
+
+// =========================================================================
+// TELEGRAM BOT OVERVIEW (Admin only): config status, features, override codes, delivery log
+// Codes unlock accounts, so this is restricted to Admin and never cached.
+// =========================================================================
+router.get('/telegram', authenticateToken, requireRoles(['Admin']), async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const cfg = getTelegramConfig();
+    const verify = cfg.token ? await verifyTelegramService() : { configured: false };
+    const [activeCodes] = await pool.query(
+      `SELECT id, full_name, employee_id, role, override_code, override_code_expires_at
+       FROM users WHERE override_code IS NOT NULL AND (override_code_expires_at IS NULL OR override_code_expires_at > NOW())
+       ORDER BY override_code_expires_at DESC`);
+    const [codeHistory] = await pool.query(
+      `SELECT l.id, l.generated_code, l.reason, l.created_at, u.full_name, u.employee_id, u.role
+       FROM lockout_logs l JOIN users u ON u.id = l.user_id
+       ORDER BY l.created_at DESC, l.id DESC LIMIT 300`);
+    const deliveries = await getTelegramLog(300);
+    res.json({
+      config: {
+        configured: cfg.isConfigured, tokenSet: Boolean(cfg.token), chatCount: cfg.chatIds.length,
+        verified: Boolean(verify.verified), botUsername: verify.botUsername || null, error: verify.error || verify.reason || null
+      },
+      features: TELEGRAM_FEATURES,
+      activeCodes, codeHistory, deliveries
+    });
+  } catch (err) {
+    console.error('Telegram overview error:', err.message);
+    res.status(500).json({ error: 'Failed to load Telegram overview.' });
+  }
+});
+
+router.post('/telegram/test', authenticateToken, requireRoles(['Admin']), async (req, res) => {
+  try {
+    const out = await sendTelegramTestMessage(req.user.full_name || 'Admin');
+    if (!out.success) return res.status(400).json({ error: out.reason === 'Configuration missing' ? 'Telegram isn’t configured: set TELEGRAM_BOT_TOKEN and TELEGRAM_ADMIN_CHAT_IDS in server/.env.' : `Telegram rejected the message: ${out.error || 'unknown error'}` });
+    res.json({ message: `Test message delivered to ${out.delivered} of ${out.total} chat${out.total === 1 ? '' : 's'}.` });
+  } catch (err) {
+    console.error('Telegram test error:', err.message);
+    res.status(500).json({ error: 'Failed to send test message.' });
   }
 });
 
