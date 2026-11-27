@@ -486,7 +486,7 @@ function LeaveTable({ rows, renderPerson, actionProps }) {
               </div>
               <LeaveStatusPills req={req} />
               {req.reason && <p className="break-anywhere text-xs text-slate-600">&ldquo;{req.reason}&rdquo;</p>}
-              {req.hr_remark && <p className="text-[11px] text-slate-500"><span className="font-semibold text-slate-400">Remark:</span> {req.hr_remark}</p>}
+              {req.hr_remark && <p className="break-anywhere text-[11px] text-slate-500"><span className="font-semibold text-slate-400">Remark:</span> {req.hr_remark}</p>}
               <LeaveRowActions req={req} {...actionProps(req)} />
             </li>
           );
@@ -1267,7 +1267,7 @@ export default function AdminRequests() {
             </div>
           </div>
 
-          <div role="tablist" aria-label="Request status" className="flex w-full rounded-lg bg-slate-100 p-0.5 text-xs sm:inline-flex sm:w-auto">
+          <div role="tablist" aria-label="Request status" className="shm-no-scrollbar flex w-full overflow-x-auto rounded-lg bg-slate-100 p-0.5 text-xs sm:inline-flex sm:w-auto">
             {[
               { value: 'active', label: 'Pending approvals', icon: Hourglass, count: pendingCounts[requestCategory] ?? 0 },
               { value: 'past', label: 'Decision history', icon: History }
@@ -1280,7 +1280,7 @@ export default function AdminRequests() {
                   role="tab"
                   aria-selected={on}
                   onClick={() => setActiveTab(t.value)}
-                  className={`inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 transition-colors sm:flex-none ${FOCUS} ${on ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-slate-900'}`}
+                  className={`inline-flex h-9 flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 transition-colors sm:flex-none ${FOCUS} ${on ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-slate-900'}`}
                 >
                   {React.createElement(t.icon, { size: 14, 'aria-hidden': true })}
                   {t.label}
@@ -1440,23 +1440,23 @@ export default function AdminRequests() {
                 <input type="search" aria-label="Filter by employee" placeholder="Employee name or ID" value={lf.search} onChange={setLf('search')} className={`${TOOL_INPUT} w-full pl-8 pr-3`} />
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:flex">
-                <select aria-label="Department" value={lf.role} onChange={setLf('role')} className={`${TOOL_INPUT} cursor-pointer px-2.5`}>
+                <select aria-label="Department" value={lf.role} onChange={setLf('role')} className={`${TOOL_INPUT} w-full min-w-0 cursor-pointer px-2.5 lg:w-auto`}>
                   <option value="">All departments</option>
                   {['Staff', 'Intern', 'Accountant', 'HR'].map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
-                <input type="text" aria-label="Designation" placeholder="Designation" value={lf.designation} onChange={setLf('designation')} className={`${TOOL_INPUT} px-2.5 lg:w-36`} />
-                <select aria-label="Leave type" value={lf.type} onChange={setLf('type')} className={`${TOOL_INPUT} cursor-pointer px-2.5`}>
+                <input type="text" aria-label="Designation" placeholder="Designation" value={lf.designation} onChange={setLf('designation')} className={`${TOOL_INPUT} w-full min-w-0 px-2.5 lg:w-36`} />
+                <select aria-label="Leave type" value={lf.type} onChange={setLf('type')} className={`${TOOL_INPUT} w-full min-w-0 cursor-pointer px-2.5 lg:w-auto`}>
                   <option value="">All types</option>
                   <option value="Regular">Regular</option>
                   <option value="Emergency">Emergency</option>
                   <option value="Unpaid">Unpaid</option>
                 </select>
-                <select aria-label="Status" value={lf.status} onChange={setLf('status')} className={`${TOOL_INPUT} cursor-pointer px-2.5`}>
+                <select aria-label="Status" value={lf.status} onChange={setLf('status')} className={`${TOOL_INPUT} w-full min-w-0 cursor-pointer px-2.5 lg:w-auto`}>
                   <option value="">All statuses</option>
                   {(activeTab === 'active' ? ['Pending'] : ['Approved', 'Rejected', 'Cancelled']).map((st) => <option key={st} value={st}>{st}</option>)}
                 </select>
               </div>
-              <div className="flex items-center gap-2 lg:ml-auto">
+              <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
                 {leaveFiltersOn && (
                   <button type="button" onClick={() => setLeaveFilters({ search: '', role: '', designation: '', type: '', status: '' })} className={`inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 ${FOCUS}`}>
                     <X size={13} aria-hidden="true" />Clear filters

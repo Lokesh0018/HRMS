@@ -24,13 +24,14 @@ import requestRoutes from './routes/requests.js';
 import biometricsRoutes from './routes/biometrics.js';
 import shiftRoutes from './routes/shifts.js';
 
-import { securityHeaders } from './middleware/security.js';
+import { securityHeaders, scrubSensitiveResponse } from './middleware/security.js';
 import { verifyEmailService } from './services/emailService.js';
 import { verifyTelegramService } from './services/telegramService.js';
 import { checkAndSendBirthdayGreetings } from './services/birthdayService.js';
 import { initFaceRecognitionEngine } from './services/nodeFaceRecognitionService.js';
-import { startOnboardingReminderScheduler } from './services/onboardingReminderService.js';
-import { startLeaveAllocationScheduler } from './services/leaveService.js';
+import { checkAndDispatchPendingOnboardingReminders } from './services/onboardingReminderService.js';
+import { runMonthlyAllocation } from './services/leaveService.js';
+import { scheduleJob, getSchedulerStatus, stopAllJobs } from './services/scheduler.js';
 import { initDailyPunchTable } from './services/dailyPunchPhotoService.js';
 import { ensureShiftTablesExist } from './services/shiftService.js';
 import { initWebSocketServer } from './services/websocketService.js';
@@ -61,6 +62,7 @@ app.set('trust proxy', 1);
 
 // Security Headers Middleware (OWASP A02 & A05)
 app.use(securityHeaders);
+app.use(scrubSensitiveResponse);
 
 // CORS Whitelist Protection (OWASP A02 & Hardened Production Configuration)
 const devOrigins = [
@@ -185,11 +187,16 @@ app.get('/api/health/services', async (req, res) => {
     verifyTelegramService()
   ]);
 
+  // Public endpoint: job status and times only (no error text, results or host names)
+  const schedulers = await getSchedulerStatus()
+    .then((rows) => rows.map((r) => ({ task: r.task, status: r.last_status, lastStartedAt: r.last_started_at, lastFinishedAt: r.last_finished_at, runCount: r.run_count, intervalMinutes: r.interval_minutes, overdue: r.overdue })))
+    .catch(() => []);
   res.json({
     nodeEnv: process.env.NODE_ENV || 'development',
     timestamp: new Date().toISOString(),
     email: emailStatus,
-    telegram: telegramStatus
+    telegram: telegramStatus,
+    schedulers
   });
 });
 
@@ -294,35 +301,18 @@ const server = app.listen(PORT, HOST, async () => {
     console.error('Face recognition initialization warning:', faceErr.message);
   }
 
-  // Start 3-Working-Day Pending Onboarding Reminder Scheduler (Hourly)
-  try {
-    startOnboardingReminderScheduler();
-    console.log('✅ [ONBOARDING_MONITOR] 3-Working-Day Pending Onboarding Monitor Active');
-  } catch (onboardErr) {
-    console.error('Onboarding reminder scheduler warning:', onboardErr.message);
-  }
-
-  // Monthly paid-leave allocation (idempotent; checks every 6h, grants once per employee per month)
-  try {
-    startLeaveAllocationScheduler();
-    console.log('✅ [LEAVE] Monthly paid-leave allocation scheduler active');
-  } catch (leaveErr) {
-    console.error('Leave allocation scheduler warning:', leaveErr.message);
-  }
-
-  // Run automated birthday greeting scan on startup and schedule every 12 hours
-  setTimeout(() => {
-    checkAndSendBirthdayGreetings().catch(err => console.error('Birthday greeting startup scan notice:', err.message));
-  }, 3000);
-
-  setInterval(() => {
-    checkAndSendBirthdayGreetings().catch(err => console.error('Birthday greeting periodic scan notice:', err.message));
-  }, 12 * 60 * 60 * 1000);
+  // Background jobs: one runner, DB-locked per job, skipped if another instance ran it recently,
+  // last run recorded in scheduler_runs (see services/scheduler.js). All jobs are idempotent.
+  scheduleJob({ task: 'leave_allocation', intervalMs: 6 * 60 * 60 * 1000, initialDelayMs: 4000, fn: runMonthlyAllocation });
+  scheduleJob({ task: 'onboarding_reminders', intervalMs: 60 * 60 * 1000, initialDelayMs: 10000, fn: checkAndDispatchPendingOnboardingReminders });
+  scheduleJob({ task: 'birthday_greetings', intervalMs: 12 * 60 * 60 * 1000, initialDelayMs: 3000, fn: checkAndSendBirthdayGreetings });
+  console.log('✅ [SCHEDULER] Background jobs registered: leave_allocation (6h), onboarding_reminders (1h), birthday_greetings (12h)');
 });
 
 // Graceful Shutdown for Hostinger / PM2 / Passenger Lifecycle
 const handleGracefulShutdown = (signal) => {
   console.log(`Received ${signal}. Shutting down gracefully...`);
+  stopAllJobs();
   server.close(() => {
     console.log('HTTP server closed.');
     process.exit(0);

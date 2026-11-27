@@ -8,6 +8,7 @@ import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { validateTextLength } from '../middleware/validation.js';
+import { createRateLimiter } from '../middleware/security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -154,11 +155,17 @@ function handleApplication(req, res, referral = null) {
   applicationUpload(req, res, async (err) => {
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(400).json({ error: 'Uploaded file exceeds the maximum allowed size (20MB).' });
+        return res.status(400).json({ error: 'Uploaded file exceeds the maximum allowed size (10 MB).' });
       }
       return res.status(400).json({ error: 'File upload error: ' + err.message });
     } else if (err) {
       return res.status(400).json({ error: err.message });
+    }
+
+    // Honeypot: a hidden "website" field real users never fill. Bots that do get a fake success and nothing is stored.
+    if (String(req.body?.website || '').trim()) {
+      console.warn('[CAREERS] honeypot triggered, submission discarded');
+      return res.status(201).json({ message: 'Application submitted successfully!' });
     }
 
     const jobId = req.params.jobId;
@@ -272,10 +279,15 @@ function handleApplication(req, res, referral = null) {
   });
 }
 
-router.post('/apply/:jobId', (req, res) => handleApplication(req, res, null));
+// Anonymous public form: 5 applications per hour per IP
+const publicApplyLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5, message: 'Too many applications from this network. Please try again in an hour.' });
+// Employee referrals: 15 per hour per employee
+const referralLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 15, keyGenerator: (req) => `refer:${req.user?.id || 'anon'}`, message: 'Too many referrals in a short time. Please try again later.' });
+
+router.post('/apply/:jobId', publicApplyLimiter, (req, res) => handleApplication(req, res, null));
 
 // Employee portal: refer a candidate for an open role (resume required, recommendation required)
-router.post('/refer/:jobId', authenticateToken, requireRoles(REFERRER_ROLES), async (req, res) => {
+router.post('/refer/:jobId', authenticateToken, requireRoles(REFERRER_ROLES), referralLimiter, async (req, res) => {
   try { await ensureReferralColumns(); } catch { return res.status(500).json({ error: 'Referrals are not available right now.' }); }
   handleApplication(req, res, { userId: req.user.id });
 });

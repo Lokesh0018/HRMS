@@ -39,7 +39,9 @@ const daysIn = (ym) => { const [y, m] = ym.split('-').map(Number); return new Da
 const prevMonth = (ym) => { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`; };
 const dstr = (v) => {
   if (!v) return null;
-  if (v instanceof Date) return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
+  // Dates are read as 'YYYY-MM-DD' strings (DATE columns via dateStrings, DATETIMEs via DATE_FORMAT in SQL).
+  // A Date object can still arrive from other callers: render it in IST, never in the server's local zone.
+  if (v instanceof Date) return new Date(v.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
   return String(v).slice(0, 10);
 };
 const parseJSON = (v, fb) => { if (v == null) return fb; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch { return fb; } };
@@ -367,10 +369,12 @@ export function calculatePayroll({ employee, structure, attendance, policy, leav
   const calcDeductions = { ...deductions };
   DED_KEYS.forEach((k) => { if (has(`deductions.${k}`)) deductions[k] = r2(ov[`deductions.${k}`]); });
   const customDeductions = [
-    ...customDed.map((c) => ({ label: c.name || c.label || 'Deduction', amount: r2(c.amount), source: 'structure' })),
+    ...customDed.map((c) => ({ label: c.name || c.label || 'Deduction', amount: r2((Number(c.amount) || 0) * factor), source: 'structure' })),
     ...(Array.isArray(ov.customDeductions) ? ov.customDeductions.map((c) => ({ label: String(c.label), amount: r2(c.amount), source: 'manual' })) : [])
   ];
-  const totalDeductions = r2(DED_KEYS.reduce((a, k) => a + deductions[k], 0) + customDeductions.reduce((a, c) => a + c.amount, 0));
+  const rawDeductions = r2(DED_KEYS.reduce((a, k) => a + deductions[k], 0) + customDeductions.reduce((a, c) => a + c.amount, 0));
+  const deductionShortfall = r2(Math.max(0, rawDeductions - gross)); // can't recover more than was earned this month
+  const totalDeductions = r2(rawDeductions - deductionShortfall);
   const computedNet = r2(Math.max(0, gross - totalDeductions));
   const net = has('netOverride') ? r2(ov.netOverride) : computedNet;
 
@@ -378,7 +382,7 @@ export function calculatePayroll({ employee, structure, attendance, policy, leav
     monthlyGross, divisor, dailyRate: r2(dailyRate), prorationFactor: Math.round(factor * 10000) / 10000,
     lateArrivals: late, lateCarryIn: carry, penaltyApplies: applies, penaltyDays, lateCarryOut: carryOut,
     deductibleDays: deductible, halfDayDays, leaveAvailable: available, paidLeaveUsed, unpaidDays,
-    earnings, customEarnings, deductions, customDeductions, gross, totalDeductions, computedNet, net,
+    earnings, customEarnings, deductions, customDeductions, gross, totalDeductions, deductionShortfall, computedNet, net,
     calcEarnings, calcDeductions,
     adjustmentsTotal: r2(net - computedNet)
   };
@@ -412,7 +416,8 @@ async function eligibleEmployees(ym, userIds = null) {
   const first = `${ym}-01`;
   const last = `${ym}-${pad(daysIn(ym))}`;
   const [rows] = await pool.query(
-    `SELECT u.id, u.full_name, u.employee_id, u.role, u.designation, u.status, u.joining_date, u.created_at, u.terminated_at,
+    `SELECT u.id, u.full_name, u.employee_id, u.role, u.designation, u.status, u.joining_date,
+            DATE_FORMAT(u.created_at, '%Y-%m-%d') AS created_at, DATE_FORMAT(u.terminated_at, '%Y-%m-%d') AS terminated_at,
             s.basic_pay, s.hra, s.pf, s.other_allowances, s.custom_components, s.gross_salary
      FROM users u LEFT JOIN salary_structure s ON s.user_id = u.id
      WHERE u.role IN (?)
@@ -515,14 +520,18 @@ export async function publishPayslips(conn, run, userIds = null) {
   const status = PAYSLIP_STATUS[run.status] || 'Generated';
   for (const it of items) {
     const res = parseJSON(it.result, {}); const att = parseJSON(it.attendance, {});
-    if (!Number(res.monthlyGross) && !Number(it.net)) continue; // no salary structure yet -> don't publish/email a ₹0 payslip
+    if (!Number(res.monthlyGross) && !Number(it.net)) { // no salary structure -> no ₹0 payslip; withdraw a stale one
+      await conn.query('DELETE FROM monthly_payslips WHERE user_id = ? AND month_year = ?', [it.user_id, run.month]);
+      continue;
+    }
     const lines = [
       ...['da', 'special', 'overtime', 'bonus', 'otherEarnings'].filter((k) => Number(res.earnings?.[k]) > 0)
         .map((k) => ({ name: EARN_LABELS[k], amount: res.earnings[k], type: 'allowance' })),
       ...(res.customEarnings || []).map((c) => ({ name: c.label, amount: c.amount, type: 'allowance' })),
       ...['unpaidLeave', 'latePenalty', 'esi', 'pt', 'tds', 'advance', 'loan', 'other'].filter((k) => Number(res.deductions?.[k]) > 0)
         .map((k) => ({ name: k === 'unpaidLeave' ? `Unpaid leave (${res.unpaidDays} day${res.unpaidDays === 1 ? '' : 's'})` : DED_LABELS[k], amount: res.deductions[k], type: 'deduction' })),
-      ...(res.customDeductions || []).map((c) => ({ name: c.label, amount: c.amount, type: 'deduction' }))
+      ...(res.customDeductions || []).map((c) => ({ name: c.label, amount: c.amount, type: 'deduction' })),
+      ...(Number(res.deductionShortfall) > 0 ? [{ name: 'Not recovered this month (deductions above earnings)', amount: -Number(res.deductionShortfall), type: 'deduction' }] : [])
     ];
     const [[prev]] = await conn.query('SELECT gross_salary, total_deductions, net_salary FROM monthly_payslips WHERE user_id = ? AND month_year = ?', [it.user_id, run.month]);
     const isChanged = !prev || Number(prev.net_salary) !== Number(it.net) || Number(prev.gross_salary) !== Number(it.gross) || Number(prev.total_deductions) !== Number(it.deductions);
@@ -574,6 +583,26 @@ export async function getRun(ym) {
  * FOR UPDATE, so concurrent generate calls serialize instead of duplicating.
  * Regeneration keeps each employee's manual overrides unless resetAdjustments=true.
  */
+/**
+ * Month ordering: once payroll history exists, a month can't be generated while the previous
+ * month (with payable employees) is missing — leave and late carry-forward must flow in order.
+ */
+export async function previousMonthGap(ym) {
+  const [[first]] = await pool.query('SELECT MIN(month) m FROM payroll_runs r WHERE EXISTS (SELECT 1 FROM payroll_items i WHERE i.run_id = r.id)');
+  if (!first?.m || ym <= first.m) return null; // first payroll month (or earlier) can always be generated
+  const prev = (() => { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`; })();
+  const [[has]] = await pool.query('SELECT 1 x FROM payroll_runs r WHERE r.month = ? AND EXISTS (SELECT 1 FROM payroll_items i WHERE i.run_id = r.id)', [prev]);
+  if (has) return null;
+  const payable = (await eligibleEmployees(prev)).filter((e) => e.basic_pay != null);
+  return payable.length ? prev : null;
+}
+
+/** Later months that already have payroll, in order (regenerated after an earlier month changes). */
+export async function laterGeneratedMonths(ym) {
+  const [rows] = await pool.query('SELECT month FROM payroll_runs r WHERE month > ? AND EXISTS (SELECT 1 FROM payroll_items i WHERE i.run_id = r.id) ORDER BY month', [ym]);
+  return rows.map((r) => r.month);
+}
+
 /** Current IST month and working days still to come (used to warn before generating early). */
 export async function monthProgress(ym) {
   const today = istTodayStr();
@@ -587,7 +616,7 @@ export async function monthProgress(ym) {
   return { current: true, remainingWorkingDays: remaining };
 }
 
-const monthsBetween = (fromStr, toStr) => {
+export const monthsBetween = (fromStr, toStr) => {
   const out = []; let [y, m] = String(fromStr).slice(0, 7).split('-').map(Number);
   const [ey, em] = String(toStr).slice(0, 7).split('-').map(Number);
   while (y < ey || (y === ey && m <= em)) { out.push(`${y}-${pad(m)}`); m++; if (m > 12) { m = 1; y++; } }
@@ -612,23 +641,62 @@ export async function releasePayrollLeave(userId, fromStr, toStr, actor) {
 }
 
 /** Recalculate this employee's payroll in every already-generated month the dates touch. */
-export async function refreshPayrollFor(userId, fromStr, toStr, actor) {
+export async function refreshPayrollFor(userId, fromStr, toStr, actor, opts = {}) {
   await ensurePayrollSchema();
   const done = [];
-  for (const ym of monthsBetween(fromStr, toStr)) {
+  // Recalculating a month also recalculates the employee's later generated months (leave + late carry-forward flow forward)
+  const touched = monthsBetween(fromStr, toStr);
+  const [later] = await pool.query(
+    `SELECT DISTINCT r.month FROM payroll_runs r JOIN payroll_items i ON i.run_id = r.id WHERE i.user_id = ? AND r.month > ? ORDER BY r.month`,
+    [userId, touched[touched.length - 1]]);
+  for (const ym of [...touched, ...later.map((x) => x.month)]) {
     const [[has]] = await pool.query('SELECT 1 x FROM payroll_items i JOIN payroll_runs r ON r.id = i.run_id WHERE r.month = ? AND i.user_id = ?', [ym, userId]);
     if (!has) continue;
-    const out = await generatePayroll({ ym, actor, userIds: [userId] });
+    const out = await generatePayroll({ ym, actor, userIds: [userId], lockHeld: Boolean(opts.lockHeld) && touched.includes(ym) });
     if (out.ok) done.push(ym);
   }
   return done;
 }
 
-export async function generatePayroll({ ym, actor, userIds = null, resetAdjustments = false, excludeUserId = null }) {
+/**
+ * Serialise payroll work per month across connections (generation, leave decisions, attendance fixes).
+ * MySQL named locks: same-name GET_LOCK from another session waits until released.
+ */
+export async function withPayrollMonthLocks(months, fn) {
+  const list = [...new Set(months)].sort();
+  const conn = await pool.getConnection();
+  const held = [];
+  try {
+    for (const m of list) {
+      const [[r]] = await conn.query('SELECT GET_LOCK(?, 20) AS ok', [`shm_payroll_${m}`]);
+      if (Number(r.ok) !== 1) throw Object.assign(new Error(`Payroll for ${m} is busy; try again.`), { code: 'PAYROLL_BUSY' });
+      held.push(m);
+    }
+    return await fn();
+  } finally {
+    for (const m of held) await conn.query('SELECT RELEASE_LOCK(?)', [`shm_payroll_${m}`]).catch(() => {});
+    conn.release();
+  }
+}
+
+export async function generatePayroll(opts) {
+  if (opts.lockHeld) return generatePayrollUnlocked(opts);
+  return withPayrollMonthLocks([opts.ym], () => generatePayrollUnlocked(opts));
+}
+
+async function generatePayrollUnlocked({ ym, actor, userIds = null, resetAdjustments = false, excludeUserId = null }) {
   await ensurePayrollSchema();
   const policy = await getPolicy();
   const holidays = await holidaysFor(ym);
   await pool.query('INSERT IGNORE INTO payroll_runs (month, status, created_by) VALUES (?, ?, ?)', [ym, 'Draft', actor.id]);
+  // A one-employee recalculation (leave decision, attendance fix, row regenerate) must use the policy the
+  // month was generated with, so other employees aren't silently recalculated with a changed policy later.
+  let runPolicy = policy;
+  if (userIds) {
+    const [[saved]] = await pool.query('SELECT policy_snapshot FROM payroll_runs WHERE month = ?', [ym]);
+    const snap = parseJSON(saved?.policy_snapshot, null);
+    if (snap) runPolicy = { ...policy, ...snap };
+  }
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -643,8 +711,9 @@ export async function generatePayroll({ ym, actor, userIds = null, resetAdjustme
     for (const e of emps) {
       const ov = resetAdjustments ? {} : (prevOv.get(e.id) || {});
       if (Object.keys(ov).length) preserved++;
-      const it = await buildItem(e, ym, policy, holidays, ov, run.id);
-      await syncPayrollLeave(conn, run, e.id, it.result.paidLeaveUsed, actor);
+      const it = await buildItem(e, ym, runPolicy, holidays, ov, run.id);
+      // P2: no salary structure -> no payslip, so don't take paid leave either (and give back any held)
+      await syncPayrollLeave(conn, run, e.id, it.structure.configured ? it.result.paidLeaveUsed : 0, actor);
       await conn.query(
         `INSERT INTO payroll_items (run_id, user_id, employee, structure, attendance, calculated, overrides, result, gross, deductions, net, paid_leave_used, unpaid_days, late_carry_out)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -658,7 +727,8 @@ export async function generatePayroll({ ym, actor, userIds = null, resetAdjustme
         await audit(conn, { run, userId: e.id, actor, field: 'overrides', oldV: prevOv.get(e.id), newV: {}, reason: 'Regenerated with adjustments reset' });
       }
     }
-    await conn.query("UPDATE payroll_runs SET status = 'Generated', policy_snapshot = ?, generated_at = NOW() WHERE id = ?", [JSON.stringify(policy), run.id]);
+    if (userIds) await conn.query("UPDATE payroll_runs SET status = 'Generated' WHERE id = ?", [run.id]);
+    else await conn.query("UPDATE payroll_runs SET status = 'Generated', policy_snapshot = ?, generated_at = NOW() WHERE id = ?", [JSON.stringify(policy), run.id]);
     // Publish payslips to the employees' portal right away (email is sent by the route for changed ones)
     const [[freshRun]] = await conn.query('SELECT * FROM payroll_runs WHERE id = ?', [run.id]);
     const changed = await publishPayslips(conn, freshRun, emps.map((e) => e.id));
@@ -701,11 +771,16 @@ export async function updateItem({ ym, userId, changes, reason, remarks, actor }
       if (v === null) delete overrides[f]; else overrides[f] = (f === 'customEarnings' || f === 'customDeductions') ? v.map((c) => ({ label: c.label.trim(), amount: r2(c.amount) })) : Number(v);
       await audit(conn, { run, userId, actor, field: f, oldV: old ?? '(calculated)', newV: v === null ? '(calculated)' : overrides[f], reason });
     }
-    const result = calculatePayroll({ employee, structure, attendance, policy, leaveAvailable: calculated.leaveAvailable, carryIn: calculated.lateCarryIn, overrides });
-    if (result.paidLeaveUsed > calculated.leaveAvailable) { await conn.rollback(); return { error: `Paid leave used can't exceed the ${calculated.leaveAvailable} day(s) available.`, code: 400 }; }
+    // P4: current balance (locked) + what this payroll already holds — not the value from generation time
+    await conn.query('INSERT IGNORE INTO leave_balances (user_id) VALUES (?)', [userId]);
+    const [[balRow]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+    const freshAvailable = Number(balRow?.available_days || 0) + await runLeaveHeld(conn, run.id, userId);
+    const result = calculatePayroll({ employee, structure, attendance, policy, leaveAvailable: freshAvailable, carryIn: calculated.lateCarryIn, overrides });
+    if (structure.configured === false) result.paidLeaveUsed = 0; // P2: no structure, no leave taken
+    if (result.paidLeaveUsed > freshAvailable) { await conn.rollback(); return { error: `Paid leave used can't exceed the ${freshAvailable} day(s) available.`, code: 400 }; }
     if (result.paidLeaveUsed > result.deductibleDays) { await conn.rollback(); return { error: `Paid leave used can't exceed the ${result.deductibleDays} deductible day(s).`, code: 400 }; }
 
-    await syncPayrollLeave(conn, run, userId, result.paidLeaveUsed, actor);
+    await syncPayrollLeave(conn, run, userId, structure.configured === false ? 0 : result.paidLeaveUsed, actor);
     const newRemarks = remarks !== undefined ? String(remarks).slice(0, 1000) : item.remarks;
     if (remarks !== undefined && newRemarks !== item.remarks) await audit(conn, { run, userId, actor, field: 'remarks', oldV: item.remarks, newV: newRemarks, reason });
     await conn.query(

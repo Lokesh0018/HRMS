@@ -686,7 +686,7 @@ export default function AdminCareers() {
                     </button>
                   </div>
 
-                  <h2 className="mt-3 font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{job.title}</h2>
+                  <h2 className="mt-3 break-words font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{job.title}</h2>
                   <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-500">{job.description}</p>
 
                   <div className="mt-auto pt-4">
@@ -700,7 +700,7 @@ export default function AdminCareers() {
                       </span>
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
                         <Users size={14} className="text-[#246BDE]" aria-hidden="true" />
                         <span className="tabular-nums">{job.applicants_count || 0}</span> {job.applicants_count === 1 ? 'Applicant' : 'Applicants'}
@@ -851,7 +851,7 @@ export default function AdminCareers() {
                 )}
 
                 {['file', 'image', 'document'].includes(newField.type) && (
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label htmlFor="nf-formats" className={LABEL}>Allowed formats</label>
                       <input id="nf-formats" type="text" value={newField.allowedFormats} onChange={(e) => setNewField({ ...newField, allowedFormats: e.target.value })} placeholder="e.g. pdf, doc, docx" className={`${FIELD} bg-white font-mono`} />
@@ -877,9 +877,9 @@ export default function AdminCareers() {
 
           <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
             <button type="button" onClick={() => setActiveView('postings')} className={GHOST_BTN}>Cancel</button>
-            <button type="button" onClick={handleSaveFormConfig} disabled={actionLoading} className={PRIMARY_BTN}>
+            <button type="button" onClick={handleSaveFormConfig} disabled={actionLoading} className={`${PRIMARY_BTN} min-w-0`}>
               {actionLoading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}
-              <span className="truncate">Save form for "{selectedJobForConfig.title}"</span>
+              <span className="min-w-0 truncate">Save form for "{selectedJobForConfig.title}"</span>
             </button>
           </div>
         </section>
@@ -957,11 +957,11 @@ export default function AdminCareers() {
 
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="truncate font-display text-[15px] font-bold text-[#0B1B3A]">{app.candidate_name}</h3>
+                            <h3 className="max-w-full truncate font-display text-[15px] font-bold text-[#0B1B3A]">{app.candidate_name}</h3>
                             <Pill tone={APP_STATUS_TONE[app.status] || APP_STATUS_DEFAULT}>{app.status}</Pill>
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                            <span className="font-semibold text-[#0F172A]">{app.job_title}</span>
+                            <span className="break-words font-semibold text-[#0F172A]">{app.job_title}</span>
                             <span aria-hidden="true">·</span>
                             <span className="break-all">{app.email}</span>
                             {app.phone && (
@@ -1066,7 +1066,7 @@ export default function AdminCareers() {
 
                     {/* Actions */}
                     <div className="flex flex-col gap-3 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-                      <span className="font-mono text-[11px] text-slate-500">
+                      <span className="break-all font-mono text-[11px] text-slate-500">
                         Application ID: #{app.id} · Job ID: #{app.job_id}
                       </span>
                       <div className="grid grid-cols-2 gap-1.5 sm:flex">

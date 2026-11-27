@@ -35,7 +35,7 @@ function Pill({ tone, children }) {
 
 function Chip({ children }) {
   return (
-    <span className="inline-flex rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600">{children}</span>
+    <span className="inline-flex max-w-full break-all rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600">{children}</span>
   );
 }
 
@@ -221,7 +221,7 @@ export default function SecurityAlerts() {
 
   const renderRebindActions = (req, full) => (
     req.status === 'Pending' ? (
-      <div className={`flex items-center gap-2 ${full ? '' : 'justify-end'}`}>
+      <div className={`flex flex-wrap items-center gap-2 ${full ? '' : 'justify-end'}`}>
         <button
           type="button"
           onClick={() => handleApproveRebinding(req.id)}
@@ -428,7 +428,7 @@ export default function SecurityAlerts() {
                       </div>
                       <div className="col-span-2 min-w-0">
                         <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Reason</dt>
-                        <dd className="break-words text-slate-700">{req.reason}</dd>
+                        <dd className="break-anywhere text-slate-700">{req.reason}</dd>
                       </div>
                       <div className="col-span-2">
                         <dt className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Override code</dt>
@@ -470,7 +470,7 @@ export default function SecurityAlerts() {
 
                   <div className="mt-3 rounded-lg border border-rose-100 bg-rose-50/70 px-3 py-2.5">
                     <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-rose-700">Violation</span>
-                    <p className="mt-0.5 text-xs leading-relaxed text-rose-900">
+                    <p className="mt-0.5 break-anywhere text-xs leading-relaxed text-rose-900">
                       {usr.last_violation || 'Hardware or Geolocation mismatch violation recorded.'}
                     </p>
                   </div>
@@ -553,9 +553,9 @@ export default function SecurityAlerts() {
                       </div>
                       <Chip>{al.event_type}</Chip>
                     </div>
-                    <p className="text-xs text-slate-600">{al.reason}</p>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="font-mono text-[11px] text-slate-500">HW: {al.attempted_device ? `${al.attempted_device.slice(0, 10)}...` : '--'}</span>
+                    <p className="break-anywhere text-xs text-slate-600">{al.reason}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="break-all font-mono text-[11px] text-slate-500">HW: {al.attempted_device ? `${al.attempted_device.slice(0, 10)}...` : '--'}</span>
                       {renderResolve(al)}
                     </div>
                   </li>

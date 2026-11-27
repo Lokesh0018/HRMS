@@ -6,7 +6,7 @@ import { sendPayslipGeneratedEmail } from '../services/emailService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 import {
   isValidMonth, getPolicy, updatePolicy, getRun, generatePayroll, updateItem,
-  transitionRun, getAudit, buildWorkbook, ensurePayrollSchema, monthProgress
+  transitionRun, getAudit, buildWorkbook, ensurePayrollSchema, monthProgress, previousMonthGap, laterGeneratedMonths
 } from '../services/payrollService.js';
 
 const router = express.Router();
@@ -171,6 +171,8 @@ router.post('/generate-payslip', authenticateToken, requireRoles(['Admin', 'HR']
   if (!userId || !isValidMonth(targetMonth)) return res.status(400).json({ error: 'User ID and Month (YYYY-MM) are required' });
   if (isFutureMonth(targetMonth)) return res.status(400).json({ error: 'Payroll can’t be generated for a future month.' });
   if (await partialMonthGuard(req, res, targetMonth)) return;
+  const gapLegacy = await previousMonthGap(targetMonth);
+  if (gapLegacy) return res.status(409).json({ error: `Generate payroll for ${gapLegacy} first — months must be processed in order.`, previousMonth: gapLegacy });
   if (req.user.role === 'HR' && userId === req.user.id) return res.status(403).json({ error: 'HR can’t generate their own payroll.' });
   try {
     const [[target]] = await pool.query('SELECT role, full_name FROM users WHERE id = ?', [userId]);
@@ -181,7 +183,11 @@ router.post('/generate-payslip', authenticateToken, requireRoles(['Admin', 'HR']
     const data = await getRun(targetMonth);
     const item = data?.items.find((i) => i.user_id === userId) || null;
     notifyRun(targetMonth, { action: 'generated', userId });
-    const emailed = await notifyPayslipsPublished(targetMonth, out.changed, out.published);
+    let emailed = await notifyPayslipsPublished(targetMonth, out.changed, out.published);
+    for (const later of await laterGeneratedMonths(targetMonth)) {
+      const o = await generatePayroll({ ym: later, actor: req.user, userIds: [userId] });
+      if (o.ok) emailed += await notifyPayslipsPublished(later, o.changed, o.published);
+    }
     res.json({
       message: `Payslip generated for ${target.full_name} (${targetMonth}). Net salary: ₹${Number(item?.net || 0).toLocaleString('en-IN')}. Published to their portal${emailed ? ' and emailed' : ' (unchanged, no new email)'}.`,
       run: data?.run || null, item, netSalary: item?.net ?? null
@@ -199,7 +205,7 @@ router.get('/my-payslip', authenticateToken, async (req, res) => {
   // Interns are included in payroll (policy decision), so they can view their own payslip too.
   // Only the caller's own payslip is ever returned (WHERE p.user_id = req.user.id).
   const { month } = req.query;
-  const monthYear = month || new Date().toISOString().slice(0, 7);
+  const monthYear = month || new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7); // IST month
 
   try {
     const [rows] = await pool.query(
@@ -245,6 +251,7 @@ async function partialMonthGuard(req, res, month) {
 // Future months have no attendance yet: generating would pay full salary for days not worked and email it
 const isFutureMonth = (m) => m > new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
 const asyncH = (fn) => (req, res) => fn(req, res).catch((err) => {
+  if (err.code === 'PAYROLL_BUSY') return res.status(409).json({ error: err.message });
   if (err.code === 'LEAVE_SHORT') return res.status(409).json({ error: 'An employee’s leave balance changed while payroll was being calculated. Please generate again.' });
   console.error(`[PAYROLL] ${req.method} ${req.path} failed:`, err.code || err.message); // never logs salary data
   res.status(500).json({ error: 'Payroll operation failed.' });
@@ -268,13 +275,21 @@ router.post('/runs/:month/generate', authenticateToken, requireRoles(EDIT), mont
   if (req.user.role === 'HR' && ids?.includes(req.user.id)) return res.status(403).json({ error: 'HR can’t generate their own payroll.' });
   if (isFutureMonth(req.params.month)) return res.status(400).json({ error: 'Payroll can’t be generated for a future month.' });
   if (await partialMonthGuard(req, res, req.params.month)) return;
+  const gap = await previousMonthGap(req.params.month);
+  if (gap) return res.status(409).json({ error: `Generate payroll for ${gap} first — months must be processed in order so leave and late carry-forward are correct.`, previousMonth: gap });
   const out = await generatePayroll({ ym: req.params.month, actor: req.user, userIds: ids, resetAdjustments: req.body?.resetAdjustments === true, excludeUserId: req.user.role === 'HR' ? req.user.id : null });
   if (out.error) return fail(res, out);
   notifyRun(req.params.month, { action: 'generated' });
-  const emailed = await notifyPayslipsPublished(req.params.month, out.changed, out.published);
+  let emailed = await notifyPayslipsPublished(req.params.month, out.changed, out.published);
+  // Later months already generated depend on this one (leave balance, late carry-forward): recalculate them in order
+  const cascaded = [];
+  for (const later of await laterGeneratedMonths(req.params.month)) {
+    const o = await generatePayroll({ ym: later, actor: req.user, userIds: ids, excludeUserId: req.user.role === 'HR' ? req.user.id : null });
+    if (o.ok) { cascaded.push(later); emailed += await notifyPayslipsPublished(later, o.changed, o.published); notifyRun(later, { action: 'generated' }); }
+  }
   res.json({
-    message: `Payroll generated for ${out.count} employee${out.count === 1 ? '' : 's'}${out.preserved ? ` (${out.preserved} with manual adjustments kept)` : ''}. Payslips published to the employee portal${emailed ? `; ${emailed} email${emailed === 1 ? '' : 's'} sent` : ' (no changes, so no new emails)'}.`,
-    ...out, emailed
+    message: `Payroll generated for ${out.count} employee${out.count === 1 ? '' : 's'}${out.preserved ? ` (${out.preserved} with manual adjustments kept)` : ''}. Payslips published to the employee portal${emailed ? `; ${emailed} email${emailed === 1 ? '' : 's'} sent` : ' (no changes, so no new emails)'}.${cascaded.length ? ` Later months recalculated: ${cascaded.join(', ')}.` : ''}`,
+    ...out, emailed, cascaded
   });
 }));
 

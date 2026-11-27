@@ -5,7 +5,7 @@ import {
   ensureLeaveSchema, validateApplication, decideLeave, cancelLeave, getBalanceSummary,
   getLedger, getAllocationHistory, adjustBalance, istTodayStr, monthOf, getApprovalHistory, runMonthlyAllocation, countLeaveDays, isValidYmd, LEAVE_ROLES
 } from '../services/leaveService.js';
-import { releasePayrollLeave, refreshPayrollFor } from '../services/payrollService.js';
+import { releasePayrollLeave, refreshPayrollFor, withPayrollMonthLocks, monthsBetween } from '../services/payrollService.js';
 import { checkGeofence, isUserWorkFromHome } from '../utils/geofence.js';
 import { getHolidayForDate } from '../utils/holidays.js';
 import jwt from 'jsonwebtoken';
@@ -426,13 +426,24 @@ router.put('/leave/:id/decision', authenticateToken, requireRoles(['Admin', 'HR'
     const toD = String(finalToDate || current.final_to_date || current.requested_to_date).slice(0, 10);
     const rangeFrom = /^\d{4}-\d{2}-\d{2}$/.test(fromD) ? fromD : new Date(current.final_from_date).toISOString().slice(0, 10);
     const rangeTo = /^\d{4}-\d{2}-\d{2}$/.test(toD) ? toD : new Date(current.final_to_date).toISOString().slice(0, 10);
-    await releasePayrollLeave(current.user_id, rangeFrom, rangeTo, req.user).catch((e) => console.error('[PAYROLL] release before leave decision failed:', e.code || e.message));
-    const outcome = await decideLeave({
+    // Release -> decide -> recalculate payroll run under the same per-month payroll locks, so a payroll
+    // generation can't slip in between and the ledger and payroll rows can't disagree.
+    let outcome; let payrollMonths = [];
+    try {
+      await withPayrollMonthLocks(monthsBetween(rangeFrom, rangeTo), async () => {
+        await releasePayrollLeave(current.user_id, rangeFrom, rangeTo, req.user);
+        outcome = await decideLeave({
       requestId, status, actor: req.user, remark,
       finalFrom: finalFromDate, finalTo: finalToDate, reportingTime: reportingTime ? reportingTime.trim() : null
     });
-    const payrollMonths = await refreshPayrollFor(current.user_id, rangeFrom, rangeTo, req.user)
-      .catch((e) => { console.error('[PAYROLL] refresh after leave decision failed:', e.code || e.message); return []; });
+        payrollMonths = await refreshPayrollFor(current.user_id, rangeFrom, rangeTo, req.user, { lockHeld: true });
+      });
+    } catch (lockErr) {
+      console.error('[PAYROLL] leave decision with payroll sync failed:', lockErr.code || lockErr.message);
+      if (!outcome) return res.status(409).json({ error: lockErr.code === 'PAYROLL_BUSY' ? lockErr.message : 'Couldn’t sync payroll for this leave. Nothing was changed — please try again.' });
+      // Leave was decided but payroll recalculation failed: report it so an admin can regenerate the month
+      outcome.payrollWarning = 'Leave saved, but payroll for the month could not be recalculated. Regenerate it from Payroll.';
+    }
     if (outcome.error) return res.status(outcome.code || 400).json({ error: outcome.error, balance: outcome.balance });
     if (payrollMonths.length) emitToUser(current.user_id, 'payslip:updated', { userId: current.user_id, months: payrollMonths });
     const approvedFrom = outcome.request.final_from_date;
@@ -488,7 +499,8 @@ router.put('/leave/:id/decision', authenticateToken, requireRoles(['Admin', 'HR'
     });
 
     res.json({
-      message: `Leave request ${status.toLowerCase()}.`,
+      message: `Leave request ${status.toLowerCase()}.${outcome.payrollWarning ? ' ' + outcome.payrollWarning : ''}`,
+      payrollWarning: outcome.payrollWarning || null,
       requestId,
       status,
       payStatus: outcome.request.pay_status,

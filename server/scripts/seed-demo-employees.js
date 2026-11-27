@@ -6,8 +6,9 @@
 // Afterwards run scripts/seed-demo-activity.js for attendance, shift, tasks, requests and
 // alerts, then optionally generate payroll (see bottom of this file / README in output).
 //
-// Login for every demo employee: username or email below, password = DEMO_PASSWORD
-// (default "Demo@2026"). Change it with DEMO_PASSWORD='...' when seeding.
+// Login for every demo employee: username or email below, password = DEMO_PASSWORD.
+// DEMO_PASSWORD is required (no default is stored in the repo), e.g.
+//   PowerShell:  $env:DEMO_PASSWORD='...'; node scripts/seed-demo-employees.js; Remove-Item Env:DEMO_PASSWORD
 //
 // Usage (from server/):   node scripts/seed-demo-employees.js
 // Remove everything:      node scripts/remove-demo-employees.js
@@ -23,7 +24,8 @@ import { ensureLeaveSchema, allocateForMonth, decideLeave, adjustBalance, countL
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MANIFEST = path.join(__dirname, '..', '.demo-employees-manifest.json');
-const PASSWORD = process.env.DEMO_PASSWORD || 'Demo@2026';
+const PASSWORD = process.env.DEMO_PASSWORD || '';
+if (PASSWORD.length < 8) { console.error('Set DEMO_PASSWORD (8+ characters) in the environment before seeding demo employees.'); process.exit(1); }
 
 if (process.env.NODE_ENV === 'production') { console.error('Refusing to seed demo employees with NODE_ENV=production.'); process.exit(1); }
 if (fs.existsSync(MANIFEST)) { console.error('Demo employees already seeded. Run scripts/remove-demo-employees.js first.'); process.exit(1); }
@@ -122,7 +124,7 @@ try {
   console.log('Created 5 demo employees:');
   console.table(manifest.users.map((u) => ({ name: u.name, role: u.role, login: u.email, employee_id: u.employee_id })));
   console.log('Paid leave balances:', bal.map((b) => `${b.full_name}: ${Number(b.available_days)}`).join(' · '));
-  console.log(`Password for all demo employees: see DEMO_PASSWORD in ${path.relative(process.cwd(), fileURLToPath(import.meta.url))}`);
+  console.log('Password for all demo employees: the DEMO_PASSWORD you set for this run.');
   console.log('Next: node scripts/seed-demo-activity.js   (attendance, shift, tasks, requests, alerts)');
 } catch (err) {
   console.error('Seed failed:', err.message);

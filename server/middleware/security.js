@@ -1,6 +1,24 @@
 // Security Middleware: Headers, Multi-tier Rate Limiting, and File Validation
 // OWASP Top 10:2025 Hardened Implementation
 
+// 0. Response safety net: never send credential columns to the browser, even if a handler
+//    accidentally returns a full `users` row (defence in depth; handlers already build explicit objects).
+const NEVER_SEND = new Set(['password_hash', 'active_session_token', 'otp_hash', 'reset_token', 'token_hash']);
+function scrubSecrets(value, depth = 0) {
+  if (!value || typeof value !== 'object' || depth > 8 || Buffer.isBuffer(value) || value instanceof Date) return value;
+  if (Array.isArray(value)) { value.forEach((v) => scrubSecrets(v, depth + 1)); return value; }
+  for (const k of Object.keys(value)) {
+    if (NEVER_SEND.has(k)) delete value[k];
+    else scrubSecrets(value[k], depth + 1);
+  }
+  return value;
+}
+export const scrubSensitiveResponse = (req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body) => json(scrubSecrets(body));
+  next();
+};
+
 // 1. Production Security Headers Middleware
 export const securityHeaders = (req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -18,17 +36,23 @@ export const securityHeaders = (req, res, next) => {
     res.setHeader('Expires', '0');
   }
 
-  // Content Security Policy - Allows self, data URLs for images/biometrics, inline styles/scripts for Vite/React, WebAssembly/Blob for Face-API & Three.js
+  // Content Security Policy. The built app ships one external module script (no inline code) and face
+  // recognition runs server-side, so scripts need no 'unsafe-inline'/'unsafe-eval'. Extra API/WebSocket
+  // origins (e.g. a separate API domain) can be added with CSP_CONNECT_EXTRA="https://api.example.com wss://api.example.com".
+  const connectExtra = (process.env.CSP_CONNECT_EXTRA || '').trim();
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; " +
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; " +
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+    "script-src 'self' blob:; " +
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " + // React inline style attributes
     "font-src 'self' https://fonts.gstatic.com data:; " +
     "img-src 'self' data: blob: https:; " +
-    "connect-src 'self' https: ws: wss:; " +
+    `connect-src 'self' ws: wss:${connectExtra ? ' ' + connectExtra : ''}; ` +
     "media-src 'self' blob: data:; " +
     "worker-src 'self' blob:; " +
+    "object-src 'none'; " +
+    "base-uri 'self'; " +
+    "form-action 'self'; " +
     "frame-ancestors 'self';"
   );
 
