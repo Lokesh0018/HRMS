@@ -6,6 +6,7 @@ import {
   getLedger, getAllocationHistory, adjustBalance, istTodayStr, monthOf, getApprovalHistory, runMonthlyAllocation, countLeaveDays, isValidYmd, LEAVE_ROLES
 } from '../services/leaveService.js';
 import { releasePayrollLeave, refreshPayrollFor } from '../services/payrollService.js';
+import { checkGeofence, isUserWorkFromHome } from '../utils/geofence.js';
 import { getHolidayForDate } from '../utils/holidays.js';
 import jwt from 'jsonwebtoken';
 import pool from '../config/db.js';
@@ -664,8 +665,34 @@ router.post('/leave/admin/run-allocation', authenticateToken, requireRoles(['Adm
 // 6. POST /api/requests/attendance
 // Employee/Intern submits a Late Punch-In or Early Check-Out request
 // ----------------------------------------------------------------
+// Late punch-in requests record where and when they were raised (location verified at request time)
+let attReqColsReady = null;
+function ensureAttendanceRequestLocationColumns() {
+  if (!attReqColsReady) {
+    attReqColsReady = (async () => {
+      const [cols] = await pool.query('SHOW COLUMNS FROM attendance_requests');
+      const have = new Set(cols.map((c) => c.Field));
+      const adds = [];
+      if (!have.has('latitude')) adds.push('ADD COLUMN latitude DECIMAL(10,8) DEFAULT NULL');
+      if (!have.has('longitude')) adds.push('ADD COLUMN longitude DECIMAL(11,8) DEFAULT NULL');
+      if (!have.has('location_accuracy')) adds.push('ADD COLUMN location_accuracy DECIMAL(8,2) DEFAULT NULL');
+      if (!have.has('distance_from_office')) adds.push('ADD COLUMN distance_from_office INT DEFAULT NULL');
+      if (!have.has('location_verified')) adds.push("ADD COLUMN location_verified VARCHAR(20) DEFAULT NULL"); // office | field | wfh
+      if (!have.has('raised_at')) adds.push('ADD COLUMN raised_at DATETIME DEFAULT NULL');
+      if (adds.length) await pool.query(`ALTER TABLE attendance_requests ${adds.join(', ')}`);
+    })().catch((e) => { attReqColsReady = null; throw e; });
+  }
+  return attReqColsReady;
+}
+ensureAttendanceRequestLocationColumns().catch((e) => console.error('[requests] attendance request location columns:', e.message));
+
 router.post('/attendance', authenticateToken, async (req, res) => {
-  const { type, date, requestedTime, reason } = req.body;
+  const { type, date, reason } = req.body;
+  let { requestedTime } = req.body;
+  const isLatePunch = type === 'Late Punch-In';
+  // Late punch-in: the time is the moment the request is raised (server clock, IST) — never typed by the employee
+  const todayIST = getBusinessTodayStr();
+  if (isLatePunch) requestedTime = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false });
 
   if (!type || !date || !requestedTime || !reason || !reason.trim()) {
     return res.status(400).json({ error: 'Request type, date, requested time, and reason are required.' });
@@ -694,6 +721,39 @@ router.post('/attendance', authenticateToken, async (req, res) => {
     return res.status(400).json({ error: 'Please enter a valid time, e.g. 10:30 AM.' });
   }
 
+  let geo = null;
+  if (isLatePunch) {
+    if (String(date).slice(0, 10) !== todayIST) return res.status(400).json({ error: 'A late punch-in request can only be raised for today.' });
+    try { await ensureAttendanceRequestLocationColumns(); } catch { return res.status(500).json({ error: 'Punch-in requests are unavailable right now.' }); }
+    const [[already]] = await pool.query('SELECT id FROM attendance WHERE user_id = ? AND date = ? LIMIT 1', [req.user.id, todayIST]);
+    if (already) return res.status(400).json({ error: 'You have already punched in today.' });
+    const [[open]] = await pool.query(
+      "SELECT id, status FROM attendance_requests WHERE user_id = ? AND date = ? AND type = 'Late Punch-In' AND status IN ('Pending','Approved') LIMIT 1",
+      [req.user.id, todayIST]);
+    if (open) return res.status(409).json({ error: open.status === 'Approved' ? 'Your late punch-in is already approved — punch in now.' : 'You already have a pending late punch-in request for today.' });
+
+    // Verify the employee's current location against the geofence (WFH staff are exempt, as at punch-in)
+    const lat = Number(req.body.latitude); const lng = Number(req.body.longitude);
+    const accuracy = Number(req.body.accuracy);
+    const [[me]] = await pool.query('SELECT work_mode FROM users WHERE id = ?', [req.user.id]);
+    const wfh = isUserWorkFromHome(me?.work_mode);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return res.status(400).json({ error: 'Your current location is required to raise a punch-in request. Allow location access and try again.', requiresLocation: true });
+    }
+    if (wfh) {
+      geo = { inside: true, distance: null, via: 'wfh', place: 'Work from home' };
+    } else {
+      geo = await checkGeofence(req.user.id, lat, lng, todayIST);
+      if (!geo.inside) {
+        return res.status(403).json({
+          error: `You are ${geo.distance} m from ${geo.place} (allowed ${geo.radius} m). Move inside the office geofence to raise a punch-in request.`,
+          outsideGeofence: true, distance: geo.distance, radius: geo.radius
+        });
+      }
+    }
+    geo.lat = lat; geo.lng = lng; geo.accuracy = Number.isFinite(accuracy) ? accuracy : null;
+  }
+
   // No punch-in requests on Sundays or company holidays
   if (type === 'Late Punch-In') {
     const holiday = await getHolidayForDate(String(date).slice(0, 10));
@@ -708,9 +768,11 @@ router.post('/attendance', authenticateToken, async (req, res) => {
 
   try {
     const [result] = await pool.query(
-      `INSERT INTO attendance_requests (user_id, type, date, requested_time, reason, status)
-       VALUES (?, ?, ?, ?, ?, 'Pending')`,
-      [req.user.id, type, date, timeValue, reason.trim()]
+      `INSERT INTO attendance_requests (user_id, type, date, requested_time, reason, status${geo ? ', latitude, longitude, location_accuracy, distance_from_office, location_verified, raised_at' : ''})
+       VALUES (?, ?, ?, ?, ?, 'Pending'${geo ? ', ?, ?, ?, ?, ?, NOW()' : ''})`,
+      geo
+        ? [req.user.id, type, date, timeValue, reason.trim(), geo.lat, geo.lng, geo.accuracy, geo.distance, geo.via]
+        : [req.user.id, type, date, timeValue, reason.trim()]
     );
 
     const newRequestId = result.insertId;

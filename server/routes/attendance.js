@@ -532,6 +532,7 @@ router.post('/check-in', authenticateToken, async (req, res) => {
     // 4. Punch-In Timing Rules (Respects Assigned Shift's configurable timing policy or default schedule)
     let attendanceStatus = 'Present'; // On Time
     let approvedLateReqId = null;
+    let lateRequestRaisedAt = null;
 
     if (currentUser.role !== 'Admin') {
       const activeShift = await getActiveShiftForUser(userId, todayStr);
@@ -539,7 +540,7 @@ router.post('/check-in', authenticateToken, async (req, res) => {
 
       if (evalResult.status === 'OutOfTime') {
         const [lateReqRows] = await pool.query(
-          `SELECT id, status FROM attendance_requests 
+          `SELECT id, status, COALESCE(raised_at, created_at) AS raised_at FROM attendance_requests 
            WHERE user_id = ? AND date = ? AND type = 'Late Punch-In' AND status = 'Approved' 
            LIMIT 1`,
           [userId, todayStr]
@@ -558,6 +559,7 @@ router.post('/check-in', authenticateToken, async (req, res) => {
 
         attendanceStatus = 'Late';
         approvedLateReqId = lateReqRows[0].id;
+        lateRequestRaisedAt = lateReqRows[0].raised_at; // working time counts from when the request was raised
       } else if (evalResult.status === 'Late') {
         attendanceStatus = 'Late';
       } else {
@@ -570,8 +572,9 @@ router.post('/check-in', authenticateToken, async (req, res) => {
     const [result] = await pool.query(
       `INSERT INTO attendance 
        (user_id, date, check_in_time, device_fingerprint, ip_address, latitude, longitude, distance_from_office, status, notes)
-       VALUES (?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)`,
-      [userId, todayStr, clientDevice, clientIp, lat, lng, distanceMeters, attendanceStatus, attendanceNotes]
+       VALUES (?, ?, COALESCE(?, NOW()), ?, ?, ?, ?, ?, ?, ?)`,
+      [userId, todayStr, lateRequestRaisedAt, clientDevice, clientIp, lat, lng, distanceMeters, attendanceStatus,
+       lateRequestRaisedAt ? [attendanceNotes, 'Check-in time taken from approved late punch-in request'].filter(Boolean).join(' · ') : attendanceNotes]
     );
 
     // If an approved late request was used, mark it Completed

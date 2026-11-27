@@ -490,6 +490,17 @@ export default function Attendance() {
   };
 
   // Open Request Modal
+  // Late punch-in: capture current location first (verified against the geofence by the server)
+  const captureRequestLocation = async () => {
+    setRequestModal(prev => ({ ...prev, locating: true, locError: '', coords: null }));
+    try {
+      const pos = await getCurrentPosition({ enableHighAccuracy: true });
+      setRequestModal(prev => ({ ...prev, locating: false, coords: pos, locError: '' }));
+    } catch (err) {
+      setRequestModal(prev => ({ ...prev, locating: false, coords: null, locError: err.message || 'Could not get your location. Allow location access and try again.' }));
+    }
+  };
+
   const openRequestModal = (type) => {
     const now = new Date();
     const timeString = formatISTTime(now).replace(' IST', '');
@@ -498,8 +509,12 @@ export default function Attendance() {
       type,
       date: getIndianTodayStr(now),
       requestedTime: timeString,
-      reason: ''
+      reason: '',
+      coords: null,
+      locating: type === 'Late Punch-In',
+      locError: ''
     });
+    if (type === 'Late Punch-In') captureRequestLocation();
   };
 
   // Submit Late Punch-In or Early Check-Out Request
@@ -509,6 +524,11 @@ export default function Attendance() {
       setMessage({ type: 'error', text: 'Please provide a reason for the request.' });
       return;
     }
+    const isLate = requestModal.type === 'Late Punch-In';
+    if (isLate && !requestModal.coords) {
+      setRequestModal(prev => ({ ...prev, locError: prev.locError || 'Your current location is needed to raise a punch-in request.' }));
+      return;
+    }
 
     setSubmittingRequest(true);
     try {
@@ -516,12 +536,15 @@ export default function Attendance() {
         type: requestModal.type,
         date: requestModal.date,
         requestedTime: requestModal.requestedTime,
-        reason: requestModal.reason.trim()
+        reason: requestModal.reason.trim(),
+        ...(isLate ? { latitude: requestModal.coords.latitude, longitude: requestModal.coords.longitude, accuracy: requestModal.coords.accuracy } : {})
       });
 
       setMessage({
         type: 'success',
-        text: `${requestModal.type} request submitted to Admin successfully with status Pending!`
+        text: isLate
+          ? 'Late punch-in request sent with your verified location. Once approved, punch in — your time counts from now.'
+          : `${requestModal.type} request submitted to Admin successfully with status Pending!`
       });
 
       const newReqObj = {
@@ -543,7 +566,11 @@ export default function Attendance() {
       setRequestModal({ ...requestModal, isOpen: false });
       fetchData();
     } catch (err) {
-      setMessage({ type: 'error', text: err.message || 'Failed to submit request.' });
+      if (isLate && (err.data?.outsideGeofence || err.data?.requiresLocation)) {
+        setRequestModal(prev => ({ ...prev, locError: err.data.error || err.message }));
+      } else {
+        setMessage({ type: 'error', text: err.message || 'Failed to submit request.' });
+      }
     } finally {
       setSubmittingRequest(false);
     }
@@ -1401,25 +1428,57 @@ export default function Attendance() {
                       value={requestModal.date}
                       onChange={(e) => setRequestModal({ ...requestModal, date: e.target.value })}
                       required
-                      className={INPUT}
+                      readOnly={requestModal.type === 'Late Punch-In'}
+                      className={`${INPUT} ${requestModal.type === 'Late Punch-In' ? 'cursor-not-allowed bg-slate-100 text-slate-600' : ''}`}
                     />
                   </div>
 
                   <div>
                     <label htmlFor="att-req-time" className={FIELD_LABEL}>
-                      Requested time
+                      {requestModal.type === 'Late Punch-In' ? 'Punch-in time' : 'Requested time'}
                     </label>
                     <input
                       id="att-req-time"
                       type="text"
-                      value={requestModal.requestedTime}
+                      value={requestModal.type === 'Late Punch-In' ? `Now · ${requestModal.requestedTime}` : requestModal.requestedTime}
                       onChange={(e) => setRequestModal({ ...requestModal, requestedTime: e.target.value })}
                       placeholder="e.g. 09:30 AM or 03:30 PM"
                       required
-                      className={INPUT}
+                      readOnly={requestModal.type === 'Late Punch-In'}
+                      className={`${INPUT} ${requestModal.type === 'Late Punch-In' ? 'cursor-not-allowed bg-slate-100 text-slate-600' : ''}`}
                     />
+                    {requestModal.type === 'Late Punch-In' && (
+                      <p className="mt-1 text-[11px] leading-snug text-slate-500">Recorded when you submit. After approval your working time counts from this moment.</p>
+                    )}
                   </div>
                 </div>
+
+                {requestModal.type === 'Late Punch-In' && (
+                  <div
+                    role="status"
+                    className={`flex flex-col gap-2 rounded-lg border px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                      requestModal.locError ? 'border-rose-200 bg-rose-50 text-rose-700'
+                        : requestModal.coords ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-200 bg-[#F8FAFC] text-slate-600'}`}
+                  >
+                    <span className="flex items-start gap-2">
+                      {requestModal.locating ? <Loader2 size={15} className="mt-px shrink-0 animate-spin" aria-hidden="true" />
+                        : requestModal.locError ? <AlertTriangle size={15} className="mt-px shrink-0" aria-hidden="true" />
+                        : <MapPin size={15} className="mt-px shrink-0" aria-hidden="true" />}
+                      <span>
+                        {requestModal.locating ? 'Getting your current location…'
+                          : requestModal.locError ? requestModal.locError
+                          : requestModal.coords ? `Location captured (±${Math.round(requestModal.coords.accuracy || 0)} m). It’s checked against the office geofence when you submit.`
+                          : 'Location needed to raise this request.'}
+                      </span>
+                    </span>
+                    {!requestModal.locating && (
+                      <button type="button" onClick={captureRequestLocation} className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 self-start rounded-lg border border-current/20 bg-white px-2.5 text-[11px] font-semibold hover:bg-white/70 sm:self-auto">
+                        <RefreshCw size={12} aria-hidden="true" />{requestModal.coords ? 'Refresh' : 'Try again'}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label htmlFor="att-req-reason" className={FIELD_LABEL}>
@@ -1459,7 +1518,7 @@ export default function Attendance() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submittingRequest}
+                  disabled={submittingRequest || (requestModal.type === 'Late Punch-In' && (requestModal.locating || !requestModal.coords))}
                   className={`${BTN_SM} bg-[#246BDE] text-white hover:bg-[#1A56B7]`}
                 >
                   {submittingRequest ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
