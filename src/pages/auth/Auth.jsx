@@ -4,95 +4,20 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   Eye, EyeOff, ArrowRight, ArrowLeft, Loader2,
-  ShieldCheck, AlertCircle, KeyRound, CheckCircle2,
-  ScanFace, MapPin, Fingerprint, ArrowBigUp, ReceiptText, Download, Users,
-  Mail, MailCheck, RotateCw, Check, LockKeyhole, UserRound, Lock
+  ShieldCheck, AlertCircle, KeyRound, CheckCircle2, ArrowBigUp,
+  Mail, MailCheck, RotateCw, Check, LockKeyhole, UserRound, Lock,
+  ShieldAlert, ShieldX, TimerOff, MonitorSmartphone, LifeBuoy, Users,
+  UserPlus, CalendarClock, ListChecks, BadgeCheck, Wallet, Route
 } from 'lucide-react';
-import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/manrope';
 import { api } from '../../api/client';
 import LockoutModal from '../../components/modals/LockoutModal';
 import { getTranslation } from '../../utils/translations';
 import './auth.css';
 
-/* ------------------------------------------------------------------ */
-/* Small building blocks                                               */
-/* ------------------------------------------------------------------ */
 
-function Notice({ tone, children }) {
-  const tones = {
-    info: 'bg-[#EEF4FC] border-[#CFDDF2] text-[#0A1B3D]',
-    error: 'bg-[#FEF3F2] border-[#FBD5D1] text-[#9A2617]',
-    success: 'bg-[#ECFDF3] border-[#BBEBCD] text-[#086B3A]'
-  };
-  const Icon = tone === 'success' ? CheckCircle2 : AlertCircle;
-  return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className={`shm-fade-in flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm leading-relaxed ${tones[tone]}`}>
-      <Icon size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-      <span>{children}</span>
-    </div>
-  );
-}
-
-function FieldError({ id, children }) {
-  return (
-    <p id={id} className="mt-1.5 flex items-center gap-1.5 text-[13px] font-medium text-[#C4321C]">
-      <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
-      {children}
-    </p>
-  );
-}
-
-// Password input with show/hide toggle and Caps Lock warning
-function PasswordField({ id, label, value, onChange, autoComplete, placeholder, visible, onToggle, describedBy, action, error, disabled }) {
-  const [capsOn, setCapsOn] = useState(false);
-  const detectCaps = (e) => {
-    if (typeof e.getModifierState === 'function') setCapsOn(e.getModifierState('CapsLock'));
-  };
-  return (
-    <div className="shm-fieldwrap">
-      <div className="mb-1.5 flex items-center justify-between">
-        <label htmlFor={id} className="shm-label">{label}</label>
-        {action}
-      </div>
-      <div className="relative">
-        <Lock className="shm-field-icon" size={17} aria-hidden="true" />
-        <input
-          id={id}
-          type={visible ? 'text' : 'password'}
-          autoComplete={autoComplete}
-          required
-          value={value}
-          onChange={onChange}
-          onKeyDown={detectCaps}
-          onKeyUp={detectCaps}
-          onBlur={() => setCapsOn(false)}
-          disabled={disabled}
-          placeholder={placeholder}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={[error ? `${id}-error` : null, capsOn ? `${id}-caps` : null, describedBy].filter(Boolean).join(' ') || undefined}
-          className="shm-field pl-11 pr-12"
-        />
-        {onToggle && (
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-label={visible ? 'Hide password' : 'Show password'}
-            aria-pressed={visible}
-            className="shm-focus absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#5B6B86] transition-colors duration-200 hover:bg-[#EEF4FC] hover:text-[#0A1B3D] cursor-pointer"
-          >
-            {visible ? <EyeOff size={18} /> : <Eye size={18} />}
-          </button>
-        )}
-      </div>
-      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
-      {capsOn && (
-        <p id={`${id}-caps`} className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-[#B54708]">
-          <ArrowBigUp size={14} aria-hidden="true" /> Caps Lock is on
-        </p>
-      )}
-    </div>
-  );
-}
+const HR_CONTACT = `mailto:info@shmtechnologies.com?subject=${encodeURIComponent('HRMS portal access help')}`;
+const REMEMBER_KEY = 'shm_remember_id';
 
 const PASSWORD_RULES = [
   { id: 'len', label: 'At least 8 characters', test: (v) => v.length >= 8 },
@@ -113,17 +38,139 @@ function maskEmail(value) {
   return `${visible}${'•'.repeat(Math.max(1, name.length - visible.length))}@${domain}`;
 }
 
+function readRemembered() {
+  try { return localStorage.getItem(REMEMBER_KEY) || ''; } catch { return ''; }
+}
+
+// Session / access notices arrive via ?notice=… or sessionStorage (set by AuthContext)
+function readInitialNotice() {
+  try {
+    const notice = new URLSearchParams(window.location.search).get('notice');
+    const stored = sessionStorage.getItem('shm_session_notice');
+    if (notice === 'access_denied') return { kind: 'denied', message: '' };
+    if (notice === 'session_replaced') {
+      return { kind: 'replaced', message: stored || 'Your session was ended because this account was signed in on another device.' };
+    }
+    if (notice === 'session_expired' || stored) {
+      return { kind: 'expired', message: stored || 'Your session was ended because this account reached its session time limit.' };
+    }
+  } catch {
+    // sessionStorage may be unavailable (private mode); notices are optional
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Form building blocks                                                */
+/* ------------------------------------------------------------------ */
+
+function Notice({ tone, children }) {
+  const tones = {
+    info: 'bg-[#EEF4FD] border-[#D3E2F8] text-[#0B1B3A]',
+    error: 'bg-[#FEF3F2] border-[#FBD5D1] text-[#9A2617]',
+    success: 'bg-[#ECFDF3] border-[#BBEBCD] text-[#086B3A]'
+  };
+  const Icon = tone === 'success' ? CheckCircle2 : AlertCircle;
+  return (
+    <div role={tone === 'error' ? 'alert' : 'status'} className={`shm-fade-in flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm leading-relaxed ${tones[tone]}`}>
+      <Icon size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+function FieldError({ id, children }) {
+  return (
+    <p id={id} className="shm-fade-in mt-1.5 flex items-center gap-1.5 text-[13px] font-medium text-[#C4321C]">
+      <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
+      {children}
+    </p>
+  );
+}
+
+// Error / Caps Lock line under a field. With `reserve`, the line's height is
+// always kept so a message appearing never pushes the form around.
+function FieldMessages({ id, error, capsOn = false, reserve = false }) {
+  const body = error ? (
+    <FieldError id={`${id}-error`}>{error}</FieldError>
+  ) : capsOn ? (
+    <p id={`${id}-caps`} className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-[#B54708]">
+      <ArrowBigUp size={14} aria-hidden="true" /> Caps Lock is on
+    </p>
+  ) : null;
+  return reserve ? <div className="shm-msg-slot">{body}</div> : body;
+}
+
+// Eye icon that cross-fades between states
+function VisibilityIcon({ visible }) {
+  return (
+    <span className={`shm-eye ${visible ? 'is-visible' : ''}`} aria-hidden="true">
+      <Eye size={18} className="shm-eye-open" />
+      <EyeOff size={18} className="shm-eye-closed" />
+    </span>
+  );
+}
+
+// Password input with show/hide toggle and Caps Lock warning
+function PasswordField({ id, label, value, onChange, autoComplete, placeholder, visible, onToggle, describedBy, action, error, disabled, autoFocus, reserve = false }) {
+  const [capsOn, setCapsOn] = useState(false);
+  const detectCaps = (e) => {
+    if (typeof e.getModifierState === 'function') setCapsOn(e.getModifierState('CapsLock'));
+  };
+  return (
+    <div className="shm-fieldwrap">
+      <div className="mb-2 flex items-center justify-between">
+        <label htmlFor={id} className="shm-label">{label}</label>
+        {action}
+      </div>
+      <div className="relative">
+        <span className="shm-field-icon" aria-hidden="true"><Lock size={16} strokeWidth={2.1} /></span>
+        <input
+          id={id}
+          type={visible ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          required
+          autoFocus={autoFocus}
+          value={value}
+          onChange={onChange}
+          onKeyDown={detectCaps}
+          onKeyUp={detectCaps}
+          onBlur={() => setCapsOn(false)}
+          disabled={disabled}
+          placeholder={placeholder}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={[error ? `${id}-error` : null, capsOn ? `${id}-caps` : null, describedBy].filter(Boolean).join(' ') || undefined}
+          className={`shm-field shm-field-lead ${onToggle ? 'pr-12' : 'pr-4'}`}
+        />
+        {onToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            disabled={disabled}
+            aria-label={visible ? 'Hide password' : 'Show password'}
+            aria-pressed={visible}
+            className="shm-focus absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748F] transition-colors duration-200 hover:bg-[#EEF4FD] hover:text-[#0B1B3A] cursor-pointer disabled:cursor-not-allowed"
+          >
+            <VisibilityIcon visible={visible} />
+          </button>
+        )}
+      </div>
+      <FieldMessages id={id} error={error} capsOn={capsOn} reserve={reserve} />
+    </div>
+  );
+}
+
 // 3-step progress for the reset flow
 function ResetSteps({ current }) {
   const steps = ['Email', 'Verify', 'New password'];
   return (
-    <ol className="mb-6 flex items-center gap-2" aria-label="Password reset progress">
+    <ol className="mb-7 flex items-center gap-2" aria-label="Password reset progress">
       {steps.map((label, i) => {
         const state = i < current ? 'done' : i === current ? 'active' : 'todo';
         return (
-          <li key={label} className="flex flex-1 flex-col gap-1.5" aria-current={state === 'active' ? 'step' : undefined}>
+          <li key={label} className="flex flex-1 flex-col gap-2" aria-current={state === 'active' ? 'step' : undefined}>
             <span className={`shm-step-bar ${state !== 'todo' ? 'is-on' : ''}`} />
-            <span className={`text-[11px] font-semibold ${state === 'todo' ? 'text-[#667085]' : 'text-[#0A1B3D]'}`}>
+            <span className={`text-[11px] font-semibold uppercase tracking-[0.08em] ${state === 'todo' ? 'text-[#8090A8]' : 'text-[#246BDE]'}`}>
               <span className="sr-only">Step {i + 1}: </span>{label}
               {state === 'done' && <span className="sr-only"> (completed)</span>}
             </span>
@@ -134,37 +181,43 @@ function ResetSteps({ current }) {
   );
 }
 
-// Back link used at the top of every reset step
 function BackLink({ onClick, children }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="shm-focus -ml-2 mb-4 inline-flex h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[#5B6B86] transition-colors duration-200 hover:text-[#0A1B3D] cursor-pointer"
+      className="shm-focus group -ml-2 mb-5 inline-flex h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-[#64748F] transition-colors duration-200 hover:text-[#0B1B3A] cursor-pointer"
     >
-      <ArrowLeft size={16} aria-hidden="true" />
+      <ArrowLeft size={16} className="transition-transform duration-200 group-hover:-translate-x-0.5" aria-hidden="true" />
       {children}
     </button>
   );
 }
 
-function StepIcon({ children }) {
-  return (
-    <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-[#E6ECF5] bg-[#F7F9FC] text-[#1560D0]">
-      {children}
-    </span>
-  );
+function Eyebrow({ children, tone = 'blue' }) {
+  const color = { blue: 'text-[#246BDE]', amber: 'text-[#B54708]', red: 'text-[#B42318]' }[tone];
+  return <p className={`shm-eyebrow ${color}`}>{children}</p>;
 }
 
-function PrimaryButton({ loading, loadingText, children, disabled, className = '' }) {
+function StepIcon({ children, tone = 'blue' }) {
+  return <span className={`shm-step-icon is-${tone}`} aria-hidden="true">{children}</span>;
+}
+
+function PrimaryButton({ loading, loadingText, children, disabled, className = '', type = 'submit', onClick, success }) {
   return (
     <button
-      type="submit"
-      disabled={loading || disabled}
+      type={type}
+      onClick={onClick}
+      disabled={loading || disabled || success}
       aria-busy={loading}
-      className={`shm-btn-primary shm-focus group flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+      className={`shm-btn-primary shm-focus group ${success ? 'is-success' : ''} ${className}`}
     >
-      {loading ? (
+      {success ? (
+        <span className="shm-fade-in inline-flex items-center gap-2" role="status">
+          <CheckCircle2 size={18} aria-hidden="true" />
+          Signed in
+        </span>
+      ) : loading ? (
         <>
           <Loader2 size={18} className="animate-spin" aria-hidden="true" />
           <span>{loadingText}</span>
@@ -173,6 +226,8 @@ function PrimaryButton({ loading, loadingText, children, disabled, className = '
     </button>
   );
 }
+
+const ArrowIcon = <ArrowRight size={17} className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />;
 
 // Six single-digit boxes: auto-advance, backspace, arrows, paste and SMS/email autofill
 function OtpInput({ value, onChange, onComplete, disabled, invalid, describedBy }) {
@@ -248,8 +303,8 @@ function PasswordChecklist({ value, id = 'reset-rules' }) {
       {PASSWORD_RULES.map((r) => {
         const ok = r.test(value);
         return (
-          <li key={r.id} className={`flex items-center gap-1.5 text-xs font-medium transition-colors duration-200 ${ok ? 'text-[#086B3A]' : 'text-[#5B6B86]'}`}>
-            <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors duration-200 ${ok ? 'bg-[#12B76A] text-white' : 'border border-[#C3CEDF]'}`} aria-hidden="true">
+          <li key={r.id} className={`flex items-center gap-1.5 text-xs font-medium transition-colors duration-200 ${ok ? 'text-[#086B3A]' : 'text-[#64748F]'}`}>
+            <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors duration-200 ${ok ? 'bg-[#12B76A] text-white' : 'border border-[#C5D0E0]'}`} aria-hidden="true">
               {ok && <Check size={11} strokeWidth={3} />}
             </span>
             {r.label}
@@ -261,194 +316,184 @@ function PasswordChecklist({ value, id = 'reset-rules' }) {
   );
 }
 
-// Decorative product preview (attendance + previous payslip) for the brand side.
-// Shift 9:00 AM – 5:00 PM; checked in 9:02 AM; 6h 41m of 8h worked (≈84%).
-function ProductPreview() {
-  const now = new Date();
-  const today = now.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
-  const prevMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
-  const prevMonthLabel = prevMonthEnd.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
-  const paidOn = prevMonthEnd.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-
+// Shared layout for locked / session / access screens
+function StatusScreen({ tone, icon, eyebrow, title, children, actions }) {
   return (
-    <div className="shm-glass w-full max-w-[440px] rounded-[22px]" aria-hidden="true">
-      {/* Attendance */}
-      <div className="p-5">
-        <div className="flex items-center justify-between">
-          <p className="text-xs font-medium text-[#9FB4D6]">Today · {today}</p>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/12 px-2.5 py-1 text-[12px] font-semibold text-emerald-300 ring-1 ring-emerald-400/25">
-            <span className="shm-live-dot relative h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            Checked in
-          </span>
-        </div>
+    <div>
+      <StepIcon tone={tone}>{icon}</StepIcon>
+      <Eyebrow tone={tone}>{eyebrow}</Eyebrow>
+      <h2 className="shm-h2 mt-2">{title}</h2>
+      <div className="shm-lede mt-2">{children}</div>
+      <div className="mt-8 space-y-3">{actions}</div>
+    </div>
+  );
+}
 
-        <div className="mt-3.5 flex items-end justify-between">
-          <p className="flex items-baseline gap-1.5 leading-none text-white">
-            <span className="text-[32px] font-semibold tracking-tight tabular-nums">9:02</span>
-            <span className="text-sm font-medium text-[#9FB4D6]">AM</span>
-          </p>
-          <p className="text-right text-xs text-[#9FB4D6]">
-            <span className="block text-sm font-semibold text-white tabular-nums">6h 41m</span>
-            of 8h today
-          </p>
-        </div>
+function HrLink({ className = '', children = 'Contact HR' }) {
+  return (
+    <a href={HR_CONTACT} className={`shm-link shm-focus rounded ${className}`}>
+      {children}
+    </a>
+  );
+}
 
-        <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-          <div className="shm-bar-fill shm-bar-shimmer relative h-full w-[84%] overflow-hidden rounded-full bg-gradient-to-r from-[#1E6FE0] to-[#6BB0F2]" />
-        </div>
-        <div className="mt-2 flex justify-between text-[12px] font-medium text-[#8FA5CA] tabular-nums">
-          <span>9:00 AM</span>
-          <span>Shift 9 – 5</span>
-          <span>5:00 PM</span>
-        </div>
+/* ------------------------------------------------------------------ */
+/* Brand panel                                                          */
+/* ------------------------------------------------------------------ */
 
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[12px] font-medium text-[#C3D3EC]">
-          <span className="inline-flex items-center gap-1.5"><ScanFace size={13} className="text-[#6BB0F2]" /> Face verified</span>
-          <span className="inline-flex items-center gap-1.5"><MapPin size={13} className="text-[#6BB0F2]" /> Inside geofence</span>
-          <span className="inline-flex items-center gap-1.5"><Fingerprint size={13} className="text-[#6BB0F2]" /> Device bound</span>
-        </div>
-      </div>
+function LogoMark({ size = 40 }) {
+  return (
+    <span className="inline-flex shrink-0 rounded-full bg-white p-[2px]" style={{ width: size, height: size }}>
+      <img src="/logo.webp" alt="SHM Technologies logo" width={size} height={size} className="h-full w-full rounded-full object-contain" />
+    </span>
+  );
+}
 
-      {/* Previous payslip */}
-      <div className="flex items-center gap-3.5 border-t border-white/[0.08] px-5 py-4">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#1560D0]/30 text-[#A9D2FA] ring-1 ring-[#6BB0F2]/20">
-          <ReceiptText size={17} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-semibold text-white">Payslip · {prevMonthLabel}</p>
-          <p className="mt-0.5 text-[12px] text-[#9FB4D6]">Credited {paidOn} · Net pay <span className="tracking-widest">₹ ••••••</span></p>
-        </div>
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white/[0.08] px-2.5 py-1 text-[12px] font-semibold text-white ring-1 ring-white/10">
-          <Download size={12} /> PDF
-        </span>
+function BrandLockup({ size = 40 }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3.5">
+      <LogoMark size={size} />
+      <div className="min-w-0 leading-none">
+        <p className="shm-brand-name truncate">SHM Technologies</p>
+        <p className="shm-brand-sub mt-[7px]">HRMS Portal</p>
       </div>
     </div>
   );
 }
 
-// Compact attendance card for the phone hero (decorative)
-function MobilePreview() {
-  const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
-  return (
-    <div className="shm-glass rounded-2xl p-4">
-      <div className="flex items-center justify-between">
-        <p className="text-[12px] font-medium text-[#9FB4D6]">Today · {today}</p>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/12 px-2.5 py-1 text-[12px] font-semibold text-emerald-300 ring-1 ring-emerald-400/25">
-          <span className="shm-live-dot relative h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          Checked in
-        </span>
-      </div>
-      <div className="mt-3 flex items-end justify-between">
-        <p className="flex items-baseline gap-1.5 leading-none text-white">
-          <span className="text-[28px] font-semibold tracking-tight tabular-nums">9:02</span>
-          <span className="text-[13px] font-medium text-[#9FB4D6]">AM</span>
-        </p>
-        <p className="text-right text-[12px] text-[#9FB4D6]">
-          <span className="block text-[14px] font-semibold text-white tabular-nums">6h 41m</span>
-          of 8h today
-        </p>
-      </div>
-      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-        <div className="shm-bar-fill shm-bar-shimmer relative h-full w-[84%] overflow-hidden rounded-full bg-gradient-to-r from-[#1E6FE0] to-[#6BB0F2]" />
-      </div>
-      <div className="mt-2 flex justify-between text-[12px] font-medium text-[#8FA5CA] tabular-nums">
-        <span>9:00 AM</span>
-        <span>Shift 9 – 5</span>
-        <span>5:00 PM</span>
-      </div>
-    </div>
-  );
-}
-
-// One-line attendance status used on short laptop screens
-function CompactStatus({ short = false }) {
-  return (
-    <div className="shm-glass inline-flex items-center gap-x-3 whitespace-nowrap rounded-full px-4 py-2.5 text-[13px] text-[#C3D3EC]">
-      <span className="inline-flex items-center gap-2 font-semibold text-emerald-300">
-        <span className="shm-live-dot relative h-1.5 w-1.5 rounded-full bg-emerald-400" />
-        Checked in 9:02 AM
-      </span>
-      <span className="text-white/25">|</span>
-      <span>Shift 9 – 5</span>
-      {!short && (
-        <>
-          <span className="text-white/25">|</span>
-          <span className="tabular-nums">6h 41m worked</span>
-        </>
-      )}
-    </div>
-  );
-}
-
-// Logo-style pixel squares that drift upward and fade (fixed layout, staggered timing)
-const PIXELS = [
-  { left: '6%', size: 16, dur: 14, delay: 0 },
-  { left: '14%', size: 12, dur: 18, delay: 4 },
-  { left: '22%', size: 20, dur: 16, delay: 9 },
-  { left: '31%', size: 14, dur: 20, delay: 2 },
-  { left: '39%', size: 12, dur: 15, delay: 11 },
-  { left: '47%', size: 18, dur: 19, delay: 6 },
-  { left: '56%', size: 14, dur: 17, delay: 13 },
-  { left: '64%', size: 16, dur: 21, delay: 3 },
-  { left: '72%', size: 12, dur: 16, delay: 8 },
-  { left: '81%', size: 18, dur: 18, delay: 1 },
-  { left: '89%', size: 14, dur: 15, delay: 10 },
-  { left: '95%', size: 12, dur: 20, delay: 5 }
+// Employee lifecycle: five real stages of the app on one rail. A progress
+// light runs left to right on a loop and each stage lights up as it's reached.
+const LIFECYCLE = [
+  { label: 'Onboarding', icon: <UserPlus size={17} /> },
+  { label: 'Attendance', icon: <CalendarClock size={17} /> },
+  { label: 'Tasks', icon: <ListChecks size={17} /> },
+  { label: 'Approvals', icon: <BadgeCheck size={17} /> },
+  { label: 'Payroll', icon: <Wallet size={17} /> }
 ];
 
-function PixelDrift() {
+function LifecycleVisual() {
   return (
-    <div className="absolute inset-0">
-      {PIXELS.map((px, i) => (
-        <span
-          key={i}
-          className={`shm-pixel ${i % 2 ? 'hidden sm:block' : ''}`}
-          style={{
-            left: px.left,
-            width: px.size,
-            height: px.size,
-            animationDuration: `${px.dur}s`,
-            animationDelay: `-${px.delay}s`,
-            background: i % 3 === 0 ? '#2B8BE6' : '#6BB0F2'
-          }}
-        />
-      ))}
+    <div className="shm-life" aria-hidden="true">
+      <div className="shm-life-head">
+        <span className="shm-life-badge"><Route size={14} /></span>
+        <div className="min-w-0">
+          <p className="shm-life-title">Employee lifecycle</p>
+          <p className="shm-life-sub">Every stage, one connected workflow</p>
+        </div>
+        <span className="shm-life-count">{LIFECYCLE.length} stages</span>
+      </div>
+
+      <div className="shm-life-body">
+        {/* rail: faint track with ruler ticks + the running progress light */}
+        <div className="shm-life-rail">
+          <span className="shm-life-track" />
+          <span className="shm-life-clip"><span className="shm-life-run" /></span>
+        </div>
+        <ol className="shm-life-stages">
+          {LIFECYCLE.map((st, k) => (
+            <li key={st.label} className={`shm-stage is-${k}`} style={{ '--k': k }}>
+              <span className="shm-stage-node">{st.icon}</span>
+              <span className="shm-stage-num">{String(k + 1).padStart(2, '0')}</span>
+              <span className="shm-stage-label">{st.label}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
     </div>
   );
 }
 
-// Decorative backdrop: faint grid, film grain and a slowly breathing brand glow
-function Backdrop() {
+function BrandPanel({ year }) {
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-      <div className="shm-grid absolute inset-0" />
-      <div className="shm-scan absolute inset-x-0 top-0" />
-      <PixelDrift />
-      <div className="shm-glow absolute right-[-20%] top-1/2 h-[110vh] w-[110vh] -translate-y-1/2 lg:right-[0%]" />
-      <div className="shm-grain absolute inset-0" />
-      <div className="shm-vignette absolute inset-0" />
-    </div>
+    <aside className="shm-brand relative hidden min-h-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden text-white lg:grid" aria-label="SHM Technologies HRMS Portal">
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <div className="shm-bg-grid absolute inset-0" />
+        <div className="shm-bg-blob is-a" />
+        <div className="shm-bg-blob is-b" />
+        <div className="shm-bg-vignette absolute inset-0" />
+      </div>
+
+      <header style={{ '--d': '0ms' }} className="shm-rise shm-brand-x relative z-10 pt-9 shm-short:pt-6">
+        <BrandLockup size={42} />
+      </header>
+
+      <div className="shm-brand-x shm-auth-hero relative z-10">
+        <p style={{ '--d': '100ms' }} className="shm-rise shm-brand-eyebrow">SHM Technologies <span aria-hidden="true">/</span> Workforce Management</p>
+        <h2 style={{ '--d': '180ms' }} className="shm-rise shm-h1">
+          Your people.
+          <br />
+          Your operations.
+          <br />
+          <span className="text-[#A9D0FF]">One platform.</span>
+        </h2>
+        <p style={{ '--d': '260ms' }} className="shm-rise shm-hero-copy">
+          A connected workspace to manage your workforce, streamline everyday operations and empower every SHM team.
+        </p>
+      </div>
+
+      <div style={{ '--d': '340ms' }} className="shm-rise shm-brand-x shm-visual-row relative z-10 min-h-0">
+        <LifecycleVisual />
+      </div>
+
+      <footer style={{ '--d': '420ms' }} className="shm-rise shm-brand-x relative z-10 pb-8 shm-short:pb-5">
+        <p className="shm-brand-tagline">
+          <span>Secure access</span><span aria-hidden="true">·</span>
+          <span>Connected operations</span><span aria-hidden="true">·</span>
+          <span>Workforce management</span>
+        </p>
+        <p className="mt-2.5 text-[12px] text-[#7C8DAA]">&copy; {year} SHM Technologies. All rights reserved.</p>
+      </footer>
+    </aside>
   );
 }
+
+// Compact brand strip for phones and tablets
+function MobileBrand() {
+  return (
+    <header className="shm-mhead relative overflow-hidden px-5 pb-11 pt-6 text-white sm:px-10 lg:hidden">
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <div className="shm-bg-blob is-a" />
+      </div>
+      <div className="relative mx-auto max-w-[420px]">
+        <BrandLockup size={38} />
+        <p className="shm-h1-mobile mt-5 shm-short:hidden">
+          Your people. Your operations. <span className="text-[#A9D0FF]">One platform.</span>
+        </p>
+      </div>
+    </header>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                 */
+/* ------------------------------------------------------------------ */
 
 export default function Auth() {
   const { login, activate } = useAuth();
   const navigate = useNavigate();
 
-  // Form State
-  const [authCardView, setAuthCardView] = useState('login'); // 'login' | 'forgot'
-  const [identifier, setIdentifier] = useState('');
+  const [initialNotice] = useState(readInitialNotice);
+  const [rememberedId] = useState(readRemembered);
+
+  // Views: login | forgot | otp | reset | done | locked | session | denied
+  const [authCardView, setAuthCardView] = useState(() => {
+    if (initialNotice?.kind === 'denied') return 'denied';
+    if (initialNotice) return 'session';
+    return 'login';
+  });
+  const [identifier, setIdentifier] = useState(rememberedId);
+  const [rememberMe, setRememberMe] = useState(Boolean(rememberedId));
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [sessionNotice, setSessionNotice] = useState('');
+  const [lockInfo, setLockInfo] = useState({ kind: 'locked', reason: '' });
   const [fieldErrors, setFieldErrors] = useState({ identifier: '', password: '' });
   const [loginDone, setLoginDone] = useState(false);
   const cardBodyRef = useRef(null);
 
-  // One-shot horizontal shake on the card after a failed sign-in
+  // One-shot horizontal shake on the form after a failed sign-in
   const shakeCard = () => {
     const el = cardBodyRef.current;
     if (!el) return;
@@ -457,31 +502,15 @@ export default function Auth() {
     el.classList.add('shm-shake');
   };
 
+  // Notices are one-shot: clear them once read so a refresh shows the sign-in form
   useEffect(() => {
     try {
-      const params = new URLSearchParams(window.location.search);
-      const noticeParam = params.get('notice');
-      const storedNotice = sessionStorage.getItem('shm_session_notice');
-
-      if (noticeParam === 'session_replaced' || noticeParam === 'session_expired' || storedNotice) {
-        let message = storedNotice;
-        if (!message) {
-          if (noticeParam === 'session_expired') {
-            message = 'Your session was ended because this account reached its session time limit.';
-          } else if (noticeParam === 'session_replaced') {
-            message = 'Your session was ended because this account was signed in on another device.';
-          }
-        }
-        if (message) {
-          setSessionNotice(message);
-        }
-        sessionStorage.removeItem('shm_session_notice');
-        if (noticeParam) {
-          window.history.replaceState({}, document.title, window.location.pathname);
-        }
+      sessionStorage.removeItem('shm_session_notice');
+      if (new URLSearchParams(window.location.search).get('notice')) {
+        window.history.replaceState({}, document.title, window.location.pathname);
       }
     } catch {
-      // sessionStorage may be unavailable (private mode); notice is optional
+      // sessionStorage unavailable; nothing to clear
     }
   }, []);
 
@@ -517,6 +546,22 @@ export default function Auth() {
     showNewPass: false
   });
 
+  const goTo = (view, dir = 'fwd') => {
+    setSlideDir(dir);
+    setAuthCardView(view);
+    setForgotMessage({ type: '', text: '' });
+  };
+
+  // Remember-me keeps only the sign-in ID on this device (never the password)
+  const persistRemembered = (id) => {
+    try {
+      if (rememberMe) localStorage.setItem(REMEMBER_KEY, id);
+      else localStorage.removeItem(REMEMBER_KEY);
+    } catch {
+      // storage unavailable; remember-me is best effort
+    }
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     if (loading) return;
@@ -539,6 +584,7 @@ export default function Auth() {
 
     try {
       const res = await login(identifier.trim(), password);
+      persistRemembered(identifier.trim());
 
       if (res.requiresActivation) {
         setActivationState({
@@ -552,20 +598,26 @@ export default function Auth() {
         return;
       }
 
-      // Brief success state on the button before entering the app
+      // Brief success state on the button before entering the app (routing by role happens at '/')
       setLoginDone(true);
       setTimeout(() => navigate('/'), 700);
     } catch (err) {
-      shakeCard();
-      if (err.status !== 423 && err.status !== 429) {
-        setPassword('');
-        setTimeout(() => document.getElementById('password')?.focus(), 0);
-      }
       if (err.status === 423) {
-        setError(err.data?.reason || 'Account Locked due to security mismatch');
-      } else if (err.status === 429) {
-        setError(err.data?.message || err.message || 'Too many failed login attempts. Please wait 15 minutes before trying again.');
-      } else if (err.status === 401) {
+        setLockInfo({ kind: 'locked', reason: err.data?.reason || 'Account locked due to a security mismatch.' });
+        setPassword('');
+        goTo('locked');
+        return;
+      }
+      if (err.status === 429) {
+        setLockInfo({ kind: 'throttled', reason: err.data?.message || err.message || 'Too many failed login attempts. Please wait 15 minutes before trying again.' });
+        setPassword('');
+        goTo('locked');
+        return;
+      }
+      shakeCard();
+      setPassword('');
+      setTimeout(() => document.getElementById('password')?.focus(), 0);
+      if (err.status === 401) {
         setError('That email or password isn’t right. Check them and try again.');
       } else {
         setError(err.data?.error || err.message || 'We couldn’t sign you in. Please try again.');
@@ -584,8 +636,7 @@ export default function Auth() {
       return;
     }
 
-    const strongRegex = /^(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*])[A-Za-z\d!@#$%^&*]{8,}$/;
-    if (!strongRegex.test(newPassword)) {
+    if (!STRONG_PASSWORD.test(newPassword)) {
       setError('Password must be 8+ chars, include 1 uppercase, 1 number, and 1 special char.');
       return;
     }
@@ -604,12 +655,6 @@ export default function Auth() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const goTo = (view, dir = 'fwd') => {
-    setSlideDir(dir);
-    setAuthCardView(view);
-    setForgotMessage({ type: '', text: '' });
   };
 
   const requestCode = async () => {
@@ -729,96 +774,52 @@ export default function Auth() {
     if (fromDone) setPassword('');
     setOtp('');
     setResetToken('');
+    setError('');
     goTo('login', 'back');
   };
 
   const year = new Date().getFullYear();
+  const isStatusView = authCardView === 'locked' || authCardView === 'session' || authCardView === 'denied';
+  const enterClass = slideDir === 'back' ? 'shm-slide-back' : authCardView === 'login' || isStatusView ? 'shm-fade-in' : 'shm-slide-fwd';
 
   return (
-    <div className="shm-auth shm-backdrop relative flex min-h-dvh flex-col text-white lg:h-dvh lg:overflow-hidden selection:bg-[#1560D0] selection:text-white">
+    <div className="shm-auth relative flex min-h-dvh flex-col bg-[#F7F9FD] lg:grid lg:h-dvh lg:grid-cols-[53fr_47fr] lg:overflow-hidden selection:bg-[#246BDE] selection:text-white">
 
       {/* Global Security Lockout Modal */}
       <LockoutModal />
 
-      <Backdrop />
+      <BrandPanel year={year} />
+      <MobileBrand />
 
-      {/* ---------------- Top bar ---------------- */}
-      <header style={{ '--d': '0ms' }} className="shm-rise shm-frame relative z-10 flex h-[76px] w-full shrink-0 items-center justify-between px-6 sm:px-10 lg:h-[84px] lg:px-14 shm-short:lg:h-16">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex h-10 w-10 shrink-0 rounded-full bg-white p-0.5 ring-1 ring-white/20 lg:h-12 lg:w-12 lg:ring-4 lg:ring-white/10">
-            <img src="/logo.webp" alt="SHM Technologies logo" className="h-full w-full rounded-full object-contain" />
-          </span>
-          <div className="leading-tight">
-            <p className="text-[15px] font-bold tracking-tight lg:text-[18px]">SHM Technologies</p>
-            <p className="text-xs font-medium tracking-wide text-[#9FB4D6] lg:text-[13px]">HRMS Portal</p>
-          </div>
-        </div>
-      </header>
+      {/* ---------------- Authentication workspace ---------------- */}
+      <main className="shm-pane relative z-10 -mt-6 flex flex-1 flex-col rounded-t-[24px] text-[#10213F] lg:mt-0 lg:min-h-0 lg:overflow-y-auto lg:rounded-none">
+        <div className="shm-pane-body flex flex-1 items-center justify-center px-5 py-8 sm:px-10 lg:px-14 lg:py-10">
+          <div ref={cardBodyRef} style={{ '--d': '120ms' }} className="shm-rise w-full max-w-[410px]">
 
-      {/* ---------------- Main ---------------- */}
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col lg:items-center lg:justify-center">
-        <div className="shm-stage flex w-full max-w-[1200px] flex-1 flex-col lg:grid lg:flex-none lg:grid-cols-[minmax(0,1fr)_440px] lg:items-start lg:gap-16 lg:px-14 xl:gap-24">
+            <div key={authCardView} className={enterClass} aria-live="polite">
 
-          {/* Brand story — desktop only */}
-          <section className="hidden lg:block" aria-label="About the SHM HRMS portal">
-            <p style={{ '--d': '120ms' }} className="shm-rise text-xs font-semibold uppercase tracking-[0.2em] text-[#6BB0F2]">HRMS Portal</p>
-            <h1 style={{ '--d': '200ms' }} className="shm-rise shm-h1 mt-4 max-w-[520px]">
-              Your workday, <span className="shm-gradient-text">simplified.</span>
-            </h1>
-            <p style={{ '--d': '280ms' }} className="shm-rise mt-4 max-w-[420px] text-[15px] leading-relaxed text-[#9FB4D6]">
-              Attendance, tasks, payroll and requests for every SHM team member — secured with face and device verification.
-            </p>
-            <div style={{ '--d': '380ms' }} className="shm-rise mt-9 shm-short:hidden">
-              <div className="shm-tilt">
-                <ProductPreview />
-              </div>
-            </div>
-            <div style={{ '--d': '380ms' }} className="shm-rise mt-7 hidden shm-short:block" aria-hidden="true">
-              <CompactStatus />
-            </div>
-          </section>
+              {/* ---------- SIGN IN ---------- */}
+              {authCardView === 'login' && (
+                <>
+                  <div className="flex items-center gap-3">
+                    <span className="shm-step-icon is-blue is-sm" aria-hidden="true"><ShieldCheck size={18} strokeWidth={2.1} /></span>
+                    <Eyebrow>Secure account access</Eyebrow>
+                  </div>
+                  <h1 className="shm-h2 mt-5">Welcome back</h1>
+                  <p className="shm-lede mt-2">Sign in to continue to your SHM workspace.</p>
 
-          {/* Brand headline — phones & tablets only (hidden on short screens) */}
-          <section style={{ '--d': '100ms' }} className="shm-rise flex flex-1 flex-col justify-end px-6 pb-8 pt-4 sm:mx-auto sm:w-full sm:max-w-[480px] sm:px-10 sm:box-content lg:hidden shm-short:hidden" aria-label="About the SHM HRMS portal">
-            {/* Tall phones: compact live attendance card */}
-            <div className="mb-6 hidden [@media(min-height:880px)]:block" aria-hidden="true">
-              <MobilePreview />
-            </div>
-            {/* Medium phones: one-line status pill */}
-            <div className="mb-5 hidden [@media(min-height:780px)_and_(max-height:879.98px)]:block" aria-hidden="true">
-              <CompactStatus short />
-            </div>
-            <h1 className="shm-h1-mobile">
-              Your workday, <span className="shm-gradient-text">simplified.</span>
-            </h1>
-            <p className="mt-2.5 max-w-[340px] text-[14px] leading-relaxed text-[#9FB4D6] [@media(max-height:820px)]:hidden [@media(min-width:640px)_and_(min-height:880px)]:hidden">
-              Attendance, tasks, payroll and requests — in one secure place.
-            </p>
-          </section>
+                  {(error || success) && (
+                    <div className="mt-6 space-y-3">
+                      {error && <Notice tone="error">{error}</Notice>}
+                      {success && <Notice tone="success">{success}</Notice>}
+                    </div>
+                  )}
 
-          {/* Sign-in card: bottom sheet on mobile, floating card on desktop */}
-          <section className="shm-card shm-card-in relative mt-auto flex flex-none shm-short:flex-1 flex-col rounded-t-[28px] bg-white px-6 pt-8 pb-6 text-[#0A1B3D] sm:px-10 lg:mt-0 lg:flex-none lg:rounded-[28px] lg:p-10 shm-short:lg:p-8">
-            <div ref={cardBodyRef} className="mx-auto flex w-full max-w-[400px] flex-1 flex-col lg:max-w-none">
-              <div className="my-auto">
-                {authCardView === 'login' ? (
-                  /* ---------- SIGN IN ---------- */
-                  <div key="login" className={slideDir === 'back' ? 'shm-slide-back' : 'shm-fade-in'}>
-                    <h2 className="shm-h2">Welcome back</h2>
-                    <p className="mt-1.5 text-[15px] text-[#5B6B86]">Sign in to your SHM workspace.</p>
-
-                    {(sessionNotice || error || success) && (
-                      <div className="mt-5 space-y-3" aria-live="polite">
-                        {sessionNotice && <Notice tone="info">{sessionNotice}</Notice>}
-                        {error && <Notice tone="error">{error}</Notice>}
-                        {success && <Notice tone="success">{success}</Notice>}
-                      </div>
-                    )}
-
-                    <form onSubmit={handleLogin} className="mt-7 space-y-4 shm-short:mt-5" noValidate>
-                      <div className="shm-fieldwrap">
-                        <label htmlFor="identifier" className="shm-label mb-1.5 block">Email, username or employee ID</label>
-                        <div className="relative">
-                        <UserRound className="shm-field-icon" size={17} aria-hidden="true" />
+                  <form onSubmit={handleLogin} className="shm-login-form mt-7 space-y-1.5" noValidate>
+                    <div className="shm-fieldwrap">
+                      <label htmlFor="identifier" className="shm-label mb-2 block">Email, username or employee ID</label>
+                      <div className="relative">
+                        <span className="shm-field-icon" aria-hidden="true"><UserRound size={16} strokeWidth={2.1} /></span>
                         <input
                           id="identifier"
                           name="username"
@@ -827,294 +828,362 @@ export default function Auth() {
                           autoCapitalize="none"
                           spellCheck="false"
                           required
-                          autoFocus
+                          autoFocus={!rememberedId}
                           disabled={loading || loginDone}
                           value={identifier}
                           onChange={(e) => {
                             setIdentifier(e.target.value);
                             if (fieldErrors.identifier) setFieldErrors((f) => ({ ...f, identifier: '' }));
                           }}
-                          placeholder="name@shmtechnologies.com"
+                          placeholder="Enter your email or employee ID"
                           aria-invalid={fieldErrors.identifier ? true : undefined}
                           aria-describedby={fieldErrors.identifier ? 'identifier-error' : undefined}
-                          className="shm-field pl-11 pr-4"
+                          className="shm-field shm-field-lead pr-4"
                         />
-                        </div>
-                        {fieldErrors.identifier && <FieldError id="identifier-error">{fieldErrors.identifier}</FieldError>}
                       </div>
+                      <FieldMessages id="identifier" error={fieldErrors.identifier} reserve />
+                    </div>
 
-                      <PasswordField
-                        id="password"
-                        label={t.password}
-                        value={password}
-                        onChange={(e) => {
-                          setPassword(e.target.value);
-                          if (fieldErrors.password) setFieldErrors((f) => ({ ...f, password: '' }));
-                        }}
-                        error={fieldErrors.password}
-                        disabled={loading || loginDone}
-                        autoComplete="current-password"
-                        placeholder="Enter your password"
-                        visible={showPassword}
-                        onToggle={() => setShowPassword(!showPassword)}
-                        action={
-                          <button
-                            type="button"
-                            onClick={goToForgot}
-                            className="shm-focus rounded text-[13px] font-medium text-[#1560D0] transition-colors duration-200 hover:text-[#0A1B3D] cursor-pointer"
-                          >
-                            Forgot password?
-                          </button>
-                        }
-                      />
+                    <PasswordField
+                      id="password"
+                      label={t.password || 'Password'}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (fieldErrors.password) setFieldErrors((f) => ({ ...f, password: '' }));
+                      }}
+                      error={fieldErrors.password}
+                      disabled={loading || loginDone}
+                      autoFocus={Boolean(rememberedId)}
+                      autoComplete="current-password"
+                      placeholder="Enter your password"
+                      visible={showPassword}
+                      onToggle={() => setShowPassword(!showPassword)}
+                      reserve
+                    />
 
+                    <div className="flex items-center justify-between gap-3">
+                      <label className="shm-check-label group inline-flex cursor-pointer select-none items-center gap-2.5 text-[#33415C]">
+                        <input
+                          type="checkbox"
+                          className="shm-check shm-focus"
+                          checked={rememberMe}
+                          onChange={(e) => setRememberMe(e.target.checked)}
+                          disabled={loading || loginDone}
+                          aria-describedby="remember-hint"
+                        />
+                        Remember me
+                        <span id="remember-hint" className="sr-only">Keeps your sign-in ID on this device. Your password is never stored.</span>
+                      </label>
                       <button
-                        type="submit"
-                        disabled={loading || loginDone}
-                        aria-busy={loading}
-                        className={`shm-btn-primary shm-focus group !mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-white cursor-pointer disabled:cursor-not-allowed ${loginDone ? 'is-success' : 'disabled:opacity-70'}`}
+                        type="button"
+                        onClick={goToForgot}
+                        className="shm-link shm-focus rounded text-[14px] !font-medium cursor-pointer"
                       >
-                        {loginDone ? (
-                          <span className="shm-fade-in inline-flex items-center gap-2" role="status">
-                            <CheckCircle2 size={18} aria-hidden="true" />
-                            Signed in
-                          </span>
-                        ) : loading ? (
-                          <>
-                            <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-                            <span>Signing in…</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>Sign in</span>
-                            <ArrowRight size={17} className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
-                          </>
-                        )}
+                        Forgot password?
                       </button>
-                    </form>
+                    </div>
 
-                    <p className="mt-5 flex items-center justify-center gap-1.5 whitespace-nowrap text-[13px] text-[#5B6B86]">
-                      <Users size={15} className="hidden shrink-0 text-[#1560D0] min-[380px]:block" aria-hidden="true" />
-                      <span>All roles sign in here</span>
-                      <span aria-hidden="true" className="text-[#C3CEDF]">·</span>
-                      <span>Locked out? <span className="font-medium text-[#0A1B3D]">Contact HR</span></span>
+                    <PrimaryButton loading={loading} loadingText="Signing in…" success={loginDone} className="!mt-6 shm-short:!mt-5">
+                      <span>Sign in</span>
+                      {ArrowIcon}
+                    </PrimaryButton>
+                  </form>
+
+                  <div className="shm-divider mt-7 pt-5 text-center shm-short:mt-5 shm-short:pt-4">
+                    <p className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-[#33415C]">
+                      <Users size={14} className="text-[#246BDE]" aria-hidden="true" />
+                      All authorized roles sign in here.
+                    </p>
+                    <p className="mt-1.5 text-[13.5px] text-[#64748F]">
+                      Need assistance? <HrLink />.
                     </p>
                   </div>
-                ) : (
-                  /* ---------- RESET FLOW ---------- */
-                  <div
-                    key={authCardView}
-                    className={slideDir === 'back' ? 'shm-slide-back' : 'shm-slide-fwd'}
-                    aria-live="polite"
-                  >
-                    {authCardView === 'forgot' && (
-                      <>
-                        <BackLink onClick={goToLogin}>{t.backToSignIn || 'Back to sign in'}</BackLink>
-                        <ResetSteps current={0} />
-                        <StepIcon><Mail size={20} aria-hidden="true" /></StepIcon>
-                        <h2 className="shm-h2">Forgot your password?</h2>
-                        <p className="mt-1.5 text-[15px] leading-relaxed text-[#5B6B86]">
-                          Enter the email linked to your account. We'll send a 6-digit code to verify it's you.
-                        </p>
+                </>
+              )}
 
-                        {forgotMessage.text && (
-                          <div className="mt-5"><Notice tone={forgotMessage.type === 'error' ? 'error' : 'success'}>{forgotMessage.text}</Notice></div>
-                        )}
+              {/* ---------- FORGOT ---------- */}
+              {authCardView === 'forgot' && (
+                <>
+                  <BackLink onClick={goToLogin}>{t.backToSignIn || 'Back to sign in'}</BackLink>
+                  <ResetSteps current={0} />
+                  <StepIcon><Mail size={20} /></StepIcon>
+                  <Eyebrow>Account recovery</Eyebrow>
+                  <h2 className="shm-h2 mt-2">Forgot your password?</h2>
+                  <p className="shm-lede mt-2">
+                    Enter the email linked to your account. We'll send a 6-digit code to verify it's you.
+                  </p>
 
-                        <form onSubmit={handleForgotPassword} className="mt-6 space-y-5" noValidate>
-                          <div className="shm-fieldwrap">
-                            <label htmlFor="forgot-email" className="shm-label mb-1.5 block">Email address</label>
-                            <div className="relative">
-                            <Mail className="shm-field-icon" size={17} aria-hidden="true" />
-                            <input
-                              id="forgot-email"
-                              type="email"
-                              autoComplete="email"
-                              autoCapitalize="none"
-                              spellCheck="false"
-                              required
-                              autoFocus
-                              value={forgotEmail}
-                              onChange={(e) => {
-                                setForgotEmail(e.target.value);
-                                if (forgotMessage.type === 'error') setForgotMessage({ type: '', text: '' });
-                              }}
-                              placeholder="name@shmtechnologies.com"
-                              aria-invalid={forgotMessage.type === 'error' ? true : undefined}
-                              className="shm-field pl-11 pr-4"
-                            />
-                            </div>
-                          </div>
-                          <PrimaryButton loading={forgotLoading} loadingText="Sending code…">
-                            <span>Send verification code</span>
-                            <ArrowRight size={17} className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
-                          </PrimaryButton>
-                        </form>
-                      </>
-                    )}
+                  {forgotMessage.text && (
+                    <div className="mt-6"><Notice tone={forgotMessage.type === 'error' ? 'error' : 'success'}>{forgotMessage.text}</Notice></div>
+                  )}
 
-                    {authCardView === 'otp' && (
-                      <>
-                        <BackLink onClick={() => goTo('forgot', 'back')}>Change email</BackLink>
-                        <ResetSteps current={1} />
-                        <StepIcon><MailCheck size={20} aria-hidden="true" /></StepIcon>
-                        <h2 className="shm-h2">Check your email</h2>
-                        <p className="mt-1.5 text-[15px] leading-relaxed text-[#5B6B86]">
-                          We sent a 6-digit code to <span className="font-semibold text-[#0A1B3D] break-all">{maskEmail(forgotEmail.trim())}</span>. It expires in 10 minutes.
-                        </p>
-
-                        {forgotMessage.text && (
-                          <div className="mt-5"><Notice tone={forgotMessage.type === 'error' ? 'error' : 'success'}>{forgotMessage.text}</Notice></div>
-                        )}
-
-                        <form onSubmit={handleVerifyOtp} className="mt-6 space-y-5" noValidate>
-                          <OtpInput
-                            value={otp}
-                            onChange={(v) => {
-                              setOtp(v);
-                              if (forgotMessage.type === 'error') setForgotMessage({ type: '', text: '' });
-                            }}
-                            onComplete={(code) => handleVerifyOtp(null, code)}
-                            disabled={forgotLoading}
-                            invalid={forgotMessage.type === 'error'}
-                          />
-                          <PrimaryButton loading={forgotLoading} loadingText="Verifying…" disabled={!isCompleteOtp(otp)}>
-                            <ShieldCheck size={18} aria-hidden="true" />
-                            <span>Verify code</span>
-                          </PrimaryButton>
-                        </form>
-
-                        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 text-[13px] text-[#5B6B86]">
-                          <span>Didn't get it? Check spam, or</span>
-                          {resendIn > 0 ? (
-                            <span className="inline-flex h-11 items-center font-medium text-[#5B6B86] tabular-nums" aria-live="off">
-                              resend in 0:{String(resendIn).padStart(2, '0')}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={handleResend}
-                              disabled={forgotLoading}
-                              className="shm-focus inline-flex h-11 items-center gap-1 rounded px-1 font-semibold text-[#1560D0] transition-colors duration-200 hover:text-[#0A1B3D] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              <RotateCw size={13} aria-hidden="true" /> resend code
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )}
-
-                    {authCardView === 'reset' && (
-                      <>
-                        <ResetSteps current={2} />
-                        <StepIcon><LockKeyhole size={20} aria-hidden="true" /></StepIcon>
-                        <h2 className="shm-h2">Set a new password</h2>
-                        <p className="mt-1.5 text-[15px] leading-relaxed text-[#5B6B86]">
-                          You're verified. Choose a strong password you haven't used before.
-                        </p>
-
-                        {forgotMessage.text && (
-                          <div className="mt-5"><Notice tone="error">{forgotMessage.text}</Notice></div>
-                        )}
-
-                        <form onSubmit={handleResetPassword} className="mt-6 space-y-4" noValidate>
-                          {/* Hidden username helps password managers save the right account */}
-                          <input type="text" name="username" autoComplete="username" value={forgotEmail.trim()} readOnly hidden />
-                          <div>
-                            <PasswordField
-                              id="reset-new"
-                              label="New password"
-                              value={resetPass.next}
-                              onChange={(e) => {
-                                setResetPass((p) => ({ ...p, next: e.target.value }));
-                                if (resetErrors.next) setResetErrors((r) => ({ ...r, next: '' }));
-                              }}
-                              error={resetErrors.next}
-                              autoComplete="new-password"
-                              placeholder="Create a strong password"
-                              visible={resetPass.show}
-                              onToggle={() => setResetPass((p) => ({ ...p, show: !p.show }))}
-                              describedBy="reset-rules"
-                            />
-                            <PasswordChecklist value={resetPass.next} />
-                          </div>
-                          <PasswordField
-                            id="reset-confirm"
-                            label="Confirm new password"
-                            value={resetPass.confirm}
-                            onChange={(e) => {
-                              setResetPass((p) => ({ ...p, confirm: e.target.value }));
-                              if (resetErrors.confirm) setResetErrors((r) => ({ ...r, confirm: '' }));
-                            }}
-                            error={resetErrors.confirm}
-                            autoComplete="new-password"
-                            placeholder="Re-enter your password"
-                            visible={resetPass.show}
-                          />
-                          <PrimaryButton loading={forgotLoading} loadingText="Updating…" className="!mt-6">
-                            <KeyRound size={18} aria-hidden="true" />
-                            <span>Update password</span>
-                          </PrimaryButton>
-                        </form>
-                      </>
-                    )}
-
-                    {authCardView === 'done' && (
-                      <div className="text-center">
-                        <span className="shm-success-badge mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#ECFDF3] text-[#12B76A] ring-8 ring-[#ECFDF3]/60">
-                          <CheckCircle2 size={32} aria-hidden="true" />
-                        </span>
-                        <h2 className="shm-h2">Password updated</h2>
-                        <p className="mx-auto mt-1.5 max-w-[320px] text-[15px] leading-relaxed text-[#5B6B86]">
-                          You've been signed out of other devices. Sign in with your new password to continue.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={goToLogin}
+                  <form onSubmit={handleForgotPassword} className="mt-7 space-y-6" noValidate>
+                    <div className="shm-fieldwrap">
+                      <label htmlFor="forgot-email" className="shm-label mb-2 block">Email address</label>
+                      <div className="relative">
+                        <span className="shm-field-icon" aria-hidden="true"><Mail size={16} strokeWidth={2.1} /></span>
+                        <input
+                          id="forgot-email"
+                          type="email"
+                          autoComplete="email"
+                          autoCapitalize="none"
+                          spellCheck="false"
+                          required
                           autoFocus
-                          className="shm-btn-primary shm-focus group mt-7 flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-white cursor-pointer"
-                        >
-                          <span>{t.backToSignIn || 'Back to sign in'}</span>
-                          <ArrowRight size={17} className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
-                        </button>
+                          value={forgotEmail}
+                          onChange={(e) => {
+                            setForgotEmail(e.target.value);
+                            if (forgotMessage.type === 'error') setForgotMessage({ type: '', text: '' });
+                          }}
+                          placeholder="name@shmtechnologies.com"
+                          aria-invalid={forgotMessage.type === 'error' ? true : undefined}
+                          className="shm-field shm-field-lead pr-4"
+                        />
                       </div>
+                    </div>
+                    <PrimaryButton loading={forgotLoading} loadingText="Sending code…">
+                      <span>Send verification code</span>
+                      {ArrowIcon}
+                    </PrimaryButton>
+                  </form>
+                </>
+              )}
+
+              {/* ---------- OTP ---------- */}
+              {authCardView === 'otp' && (
+                <>
+                  <BackLink onClick={() => goTo('forgot', 'back')}>Change email</BackLink>
+                  <ResetSteps current={1} />
+                  <StepIcon><MailCheck size={20} /></StepIcon>
+                  <Eyebrow>Verify it's you</Eyebrow>
+                  <h2 className="shm-h2 mt-2">Check your email</h2>
+                  <p className="shm-lede mt-2">
+                    We sent a 6-digit code to <span className="font-semibold text-[#0B1B3A] break-all">{maskEmail(forgotEmail.trim())}</span>. It expires in 10 minutes.
+                  </p>
+
+                  {forgotMessage.text && (
+                    <div className="mt-6"><Notice tone={forgotMessage.type === 'error' ? 'error' : 'success'}>{forgotMessage.text}</Notice></div>
+                  )}
+
+                  <form onSubmit={handleVerifyOtp} className="mt-7 space-y-6" noValidate>
+                    <OtpInput
+                      value={otp}
+                      onChange={(v) => {
+                        setOtp(v);
+                        if (forgotMessage.type === 'error') setForgotMessage({ type: '', text: '' });
+                      }}
+                      onComplete={(code) => handleVerifyOtp(null, code)}
+                      disabled={forgotLoading}
+                      invalid={forgotMessage.type === 'error'}
+                    />
+                    <PrimaryButton loading={forgotLoading} loadingText="Verifying…" disabled={!isCompleteOtp(otp)}>
+                      <ShieldCheck size={18} aria-hidden="true" />
+                      <span>Verify code</span>
+                    </PrimaryButton>
+                  </form>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 text-[13px] text-[#64748F]">
+                    <span>Didn't get it? Check spam, or</span>
+                    {resendIn > 0 ? (
+                      <span className="inline-flex h-11 items-center font-semibold text-[#64748F] tabular-nums" aria-live="off">
+                        resend in 0:{String(resendIn).padStart(2, '0')}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleResend}
+                        disabled={forgotLoading}
+                        className="shm-focus inline-flex h-11 items-center gap-1 rounded px-1 font-semibold text-[#246BDE] transition-colors duration-200 hover:text-[#0B1B3A] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <RotateCw size={13} aria-hidden="true" /> resend code
+                      </button>
                     )}
                   </div>
-                )}
-              </div>
+                </>
+              )}
 
-              {/* Card footer */}
-              <div className="mt-6 flex items-center justify-center gap-1.5 border-t border-[#EDF1F7] pt-4 text-xs lg:hidden text-[#5B6B86] sm:mt-8 sm:pt-5 shm-short:mt-5 shm-short:pt-3.5 shm-short:lg:mt-6 shm-short:lg:pt-4">
-                <ShieldCheck size={13} className="text-[#1560D0]" aria-hidden="true" />
-                <span>{t.secureAuth}</span>
-                <span className="lg:hidden">· &copy; {year} SHM</span>
-              </div>
+              {/* ---------- RESET ---------- */}
+              {authCardView === 'reset' && (
+                <>
+                  <ResetSteps current={2} />
+                  <StepIcon><LockKeyhole size={20} /></StepIcon>
+                  <Eyebrow>Verified</Eyebrow>
+                  <h2 className="shm-h2 mt-2">Set a new password</h2>
+                  <p className="shm-lede mt-2">
+                    Choose a strong password you haven't used before.
+                  </p>
+
+                  {forgotMessage.text && (
+                    <div className="mt-6"><Notice tone="error">{forgotMessage.text}</Notice></div>
+                  )}
+
+                  <form onSubmit={handleResetPassword} className="mt-7 space-y-5" noValidate>
+                    {/* Hidden username helps password managers save the right account */}
+                    <input type="text" name="username" autoComplete="username" value={forgotEmail.trim()} readOnly hidden />
+                    <div>
+                      <PasswordField
+                        id="reset-new"
+                        label="New password"
+                        value={resetPass.next}
+                        onChange={(e) => {
+                          setResetPass((p) => ({ ...p, next: e.target.value }));
+                          if (resetErrors.next) setResetErrors((r) => ({ ...r, next: '' }));
+                        }}
+                        error={resetErrors.next}
+                        autoComplete="new-password"
+                        placeholder="Create a strong password"
+                        visible={resetPass.show}
+                        onToggle={() => setResetPass((p) => ({ ...p, show: !p.show }))}
+                        describedBy="reset-rules"
+                        autoFocus
+                      />
+                      <PasswordChecklist value={resetPass.next} />
+                    </div>
+                    <PasswordField
+                      id="reset-confirm"
+                      label="Confirm new password"
+                      value={resetPass.confirm}
+                      onChange={(e) => {
+                        setResetPass((p) => ({ ...p, confirm: e.target.value }));
+                        if (resetErrors.confirm) setResetErrors((r) => ({ ...r, confirm: '' }));
+                      }}
+                      error={resetErrors.confirm}
+                      autoComplete="new-password"
+                      placeholder="Re-enter your password"
+                      visible={resetPass.show}
+                    />
+                    <PrimaryButton loading={forgotLoading} loadingText="Updating…" className="!mt-7">
+                      <KeyRound size={18} aria-hidden="true" />
+                      <span>Update password</span>
+                    </PrimaryButton>
+                  </form>
+                </>
+              )}
+
+              {/* ---------- RESET DONE ---------- */}
+              {authCardView === 'done' && (
+                <div className="text-center">
+                  <span className="shm-success-badge mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-[#ECFDF3] text-[#12B76A] ring-8 ring-[#ECFDF3]/60">
+                    <CheckCircle2 size={32} aria-hidden="true" />
+                  </span>
+                  <h2 className="shm-h2">Password updated</h2>
+                  <p className="shm-lede mx-auto mt-2 max-w-[320px]">
+                    You've been signed out of other devices. Sign in with your new password to continue.
+                  </p>
+                  <PrimaryButton type="button" onClick={goToLogin} className="mt-8">
+                    <span>{t.backToSignIn || 'Back to sign in'}</span>
+                    {ArrowIcon}
+                  </PrimaryButton>
+                </div>
+              )}
+
+              {/* ---------- ACCOUNT LOCKED / TOO MANY ATTEMPTS ---------- */}
+              {authCardView === 'locked' && (lockInfo.kind === 'throttled' ? (
+                <StatusScreen
+                  tone="amber"
+                  icon={<ShieldAlert size={22} />}
+                  eyebrow="Sign-in paused"
+                  title="Too many attempts"
+                  actions={(
+                    <>
+                      <PrimaryButton type="button" onClick={goToForgot}>
+                        <KeyRound size={18} aria-hidden="true" />
+                        <span>Reset password</span>
+                      </PrimaryButton>
+                      <button type="button" onClick={goToLogin} className="shm-btn-secondary shm-focus">Back to sign in</button>
+                    </>
+                  )}
+                >
+                  <p>{lockInfo.reason}</p>
+                  <p className="mt-3">This protects your account from password guessing. Wait a few minutes, or reset your password now.</p>
+                </StatusScreen>
+              ) : (
+                <StatusScreen
+                  tone="red"
+                  icon={<LockKeyhole size={22} />}
+                  eyebrow="Account protection"
+                  title="Account locked"
+                  actions={(
+                    <>
+                      <a href={HR_CONTACT} className="shm-btn-primary shm-focus group">
+                        <LifeBuoy size={18} aria-hidden="true" />
+                        <span>Contact HR</span>
+                      </a>
+                      <button type="button" onClick={goToLogin} className="shm-btn-secondary shm-focus">Back to sign in</button>
+                    </>
+                  )}
+                >
+                  <p className="rounded-xl border border-[#FBD5D1] bg-[#FEF3F2] px-3.5 py-3 text-sm font-medium text-[#9A2617]">{lockInfo.reason}</p>
+                  <p className="mt-4">For your security, access to this account is paused. HR can unlock it once your identity is verified.</p>
+                </StatusScreen>
+              ))}
+
+              {/* ---------- SESSION ENDED ---------- */}
+              {authCardView === 'session' && (
+                <StatusScreen
+                  tone="blue"
+                  icon={initialNotice?.kind === 'replaced' ? <MonitorSmartphone size={22} /> : <TimerOff size={22} />}
+                  eyebrow="Session ended"
+                  title={initialNotice?.kind === 'replaced' ? 'Signed in on another device' : 'Your session has expired'}
+                  actions={(
+                    <PrimaryButton type="button" onClick={() => goTo('login', 'fwd')}>
+                      <span>Sign in again</span>
+                      {ArrowIcon}
+                    </PrimaryButton>
+                  )}
+                >
+                  <p>{initialNotice?.message}</p>
+                  {initialNotice?.kind === 'replaced' && (
+                    <p className="mt-3">
+                      Wasn't you?{' '}
+                      <button type="button" onClick={goToForgot} className="shm-focus rounded font-semibold text-[#246BDE] transition-colors duration-200 hover:text-[#0B1B3A] cursor-pointer">Reset your password</button>
+                    </p>
+                  )}
+                </StatusScreen>
+              )}
+
+              {/* ---------- ACCESS DENIED ---------- */}
+              {authCardView === 'denied' && (
+                <StatusScreen
+                  tone="red"
+                  icon={<ShieldX size={22} />}
+                  eyebrow="Restricted area"
+                  title="Access denied"
+                  actions={(
+                    <>
+                      <PrimaryButton type="button" onClick={() => goTo('login', 'fwd')}>
+                        <span>Sign in with another account</span>
+                        {ArrowIcon}
+                      </PrimaryButton>
+                      <a href={HR_CONTACT} className="shm-btn-secondary shm-focus">
+                        <LifeBuoy size={17} aria-hidden="true" /> Contact HR
+                      </a>
+                    </>
+                  )}
+                >
+                  <p>Your account doesn't have permission to open that page. Sign in with an authorized account, or ask HR to update your access.</p>
+                </StatusScreen>
+              )}
             </div>
-          </section>
+          </div>
         </div>
-      </div>
 
-      {/* ---------------- Bottom bar (desktop) ---------------- */}
-      <footer style={{ '--d': '500ms' }} className="shm-rise shm-frame relative z-10 hidden h-14 w-full shrink-0 items-center justify-between px-14 text-xs text-[#7F95BB] lg:flex shm-short:lg:h-11">
-        <span>&copy; {year} SHM Technologies. All rights reserved.</span>
-        <span className="inline-flex items-center gap-1.5">
-          <ShieldCheck size={14} className="text-[#6BB0F2]" aria-hidden="true" />
-          {t.secureAuth}
-        </span>
-      </footer>
+        {/* Copyright on phones/tablets (desktop shows it in the brand panel) */}
+        <p className="px-5 pb-6 text-center text-[12px] text-[#71809A] lg:hidden">&copy; {year} SHM Technologies. All rights reserved.</p>
+      </main>
 
       {/* ============================================================ */}
       {/* FORCED INITIAL ACTIVATION MODAL                               */}
       {/* ============================================================ */}
       {activationState.isOpen && createPortal(
-        <div className="shm-auth fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-[#050E22]/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="activation-title">
-          <div className="shm-fade-in my-auto w-full max-w-[440px] rounded-[24px] bg-white p-7 sm:p-9 text-[#0A1B3D] shadow-[0_24px_64px_-16px_rgba(5,14,34,0.45)]">
-            <span className="mb-5 flex h-11 w-11 items-center justify-center rounded-xl border border-[#E6ECF5] bg-[#F7F9FC] text-[#1560D0]">
-              <KeyRound size={20} aria-hidden="true" />
-            </span>
-            <h3 id="activation-title" className="shm-h2">Set your password</h3>
-            <p className="mt-2 text-[15px] leading-relaxed text-[#5B6B86]">
-              Welcome, <span className="font-medium text-[#0A1B3D]">{activationState.user?.fullName || 'Employee'}</span>. Create a permanent password to activate your account. This device will be bound to your profile.
+        <div className="shm-auth fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-[#050D20]/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="activation-title">
+          <div className="shm-fade-in my-auto w-full max-w-[440px] rounded-[24px] bg-white p-7 text-[#0B1B3A] shadow-[0_24px_64px_-16px_rgba(5,13,32,0.5)] sm:p-9">
+            <StepIcon><KeyRound size={20} /></StepIcon>
+            <Eyebrow>Account activation</Eyebrow>
+            <h3 id="activation-title" className="shm-h2 mt-2">Set your password</h3>
+            <p className="shm-lede mt-2">
+              Welcome, <span className="font-semibold text-[#0B1B3A]">{activationState.user?.fullName || 'Employee'}</span>. Create a permanent password to activate your account. This device will be bound to your profile.
             </p>
 
             {(error || success) && (
@@ -1124,7 +1193,7 @@ export default function Auth() {
               </div>
             )}
 
-            <form onSubmit={handleActivationSubmit} className="mt-6 space-y-4">
+            <form onSubmit={handleActivationSubmit} className="mt-6 space-y-5">
               <div>
                 <PasswordField
                   id="new-password"
@@ -1150,15 +1219,10 @@ export default function Auth() {
                 visible={activationState.showNewPass}
               />
 
-              <button
-                type="submit"
-                disabled={loading}
-                aria-busy={loading}
-                className="shm-btn-primary shm-focus !mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-70"
-              >
-                {loading ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ShieldCheck size={18} aria-hidden="true" />}
+              <PrimaryButton loading={loading} loadingText="Activating…" className="!mt-7">
+                <ShieldCheck size={18} aria-hidden="true" />
                 <span>Activate account</span>
-              </button>
+              </PrimaryButton>
             </form>
           </div>
         </div>,

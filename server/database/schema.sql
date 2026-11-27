@@ -302,7 +302,7 @@ CREATE TABLE IF NOT EXISTS leave_allocations (
 CREATE TABLE IF NOT EXISTS leave_transactions (
   id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id          VARCHAR(36)  NOT NULL,
-  txn_type         ENUM('ALLOCATION','DEDUCTION','RESTORE','EMERGENCY_PAID','EMERGENCY_UNPAID') NOT NULL,
+  txn_type         ENUM('ALLOCATION','DEDUCTION','RESTORE','EMERGENCY_PAID','EMERGENCY_UNPAID','ADJUSTMENT','PAYROLL_USE','PAYROLL_RESTORE') NOT NULL,
   days             DECIMAL(5,1) NOT NULL,
   txn_date         DATE         NOT NULL,
   ref_month        CHAR(7)      NOT NULL,
@@ -436,6 +436,84 @@ CREATE TABLE IF NOT EXISTS monthly_payslips (
   KEY idx_payslip_month (month_year),
   CONSTRAINT fk_payslip_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Advanced monthly payroll (runs, snapshots, policy, audit). Also created at startup by
+-- server/services/payrollService.js (ensurePayrollSchema).
+CREATE TABLE IF NOT EXISTS payroll_policy (
+  id                  TINYINT UNSIGNED NOT NULL,
+  late_enabled        TINYINT(1)   NOT NULL DEFAULT 1,
+  late_threshold      TINYINT UNSIGNED NOT NULL DEFAULT 3,
+  late_carry_forward  TINYINT(1)   NOT NULL DEFAULT 0,
+  late_roles          JSON         DEFAULT NULL,
+  divisor_mode        ENUM('fixed','calendar','working') NOT NULL DEFAULT 'fixed',
+  fixed_divisor       TINYINT UNSIGNED NOT NULL DEFAULT 26,
+  updated_by          VARCHAR(36)  DEFAULT NULL,
+  updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS payroll_runs (
+  id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  month           CHAR(7)      NOT NULL,
+  status          ENUM('Draft','Generated','Under Review','Approved','Finalized','Paid') NOT NULL DEFAULT 'Draft',
+  policy_snapshot JSON         DEFAULT NULL,
+  finalize_cycle  INT UNSIGNED NOT NULL DEFAULT 0,
+  created_by      VARCHAR(36)  DEFAULT NULL,
+  generated_at    DATETIME     DEFAULT NULL,
+  approved_by     VARCHAR(36)  DEFAULT NULL,
+  approved_at     DATETIME     DEFAULT NULL,
+  finalized_by    VARCHAR(36)  DEFAULT NULL,
+  finalized_at    DATETIME     DEFAULT NULL,
+  paid_at         DATETIME     DEFAULT NULL,
+  created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_payroll_run_month (month)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS payroll_items (
+  id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  run_id           INT UNSIGNED NOT NULL,
+  user_id          VARCHAR(36)  NOT NULL,
+  employee         JSON         NOT NULL,   -- snapshot: name, ids, role, designation, joining/exit
+  structure        JSON         NOT NULL,   -- snapshot of salary_structure at generation
+  attendance       JSON         NOT NULL,   -- computed attendance summary
+  calculated       JSON         NOT NULL,   -- engine output before overrides
+  overrides        JSON         DEFAULT NULL,
+  result           JSON         NOT NULL,   -- final values after overrides
+  gross            DECIMAL(12,2) NOT NULL DEFAULT 0,
+  deductions       DECIMAL(12,2) NOT NULL DEFAULT 0,
+  net              DECIMAL(12,2) NOT NULL DEFAULT 0,
+  paid_leave_used  DECIMAL(5,1)  NOT NULL DEFAULT 0,
+  unpaid_days      DECIMAL(5,1)  NOT NULL DEFAULT 0,
+  late_carry_out   TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  remarks          TEXT          DEFAULT NULL,
+  generated_at     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_payroll_item (run_id, user_id),
+  KEY idx_payroll_item_user (user_id),
+  CONSTRAINT fk_payroll_item_run FOREIGN KEY (run_id) REFERENCES payroll_runs (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS payroll_audit_log (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  run_id       INT UNSIGNED NOT NULL,
+  month        CHAR(7)      NOT NULL,
+  user_id      VARCHAR(36)  DEFAULT NULL,  -- employee (NULL for run-level actions)
+  actor_id     VARCHAR(36)  NOT NULL,
+  actor_role   VARCHAR(30)  DEFAULT NULL,
+  field        VARCHAR(60)  NOT NULL,
+  old_value    TEXT         DEFAULT NULL,
+  new_value    TEXT         DEFAULT NULL,
+  reason       VARCHAR(500) DEFAULT NULL,
+  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_payroll_audit_run (run_id, created_at),
+  KEY idx_payroll_audit_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO payroll_policy (id) VALUES (1);
 
 -- -----------------------------------------------------------------------------
 -- 10. rewards / birthday_wishes_log

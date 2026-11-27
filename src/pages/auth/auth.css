@@ -1,317 +1,628 @@
 /* ==========================================================================
-   SHM Auth — single-screen, brand-themed sign-in
-   Colours sampled from the SHM Technologies logo:
-     ink   #0A1B3D  (deep navy lettering)
-     royal #1560D0  (H / ring gradient mid)
-     sky   #2B8BE6  (ring highlight / pixels)
-   The `shm-short:` variant (max-height: 720px) is declared in src/index.css.
+   SHM Auth — "SHM Enterprise Workspace"
+   53 / 47 split: navy brand environment (left) + light auth workspace (right).
+     Navy   #07152F  #0B1B3A  #102C55   Blue  #174A91  #246BDE  #A9D0FF
+     Surface #F7F9FD   Text #10213F   Muted #71809A   Border #DCE5F2
+   Spacing follows a 4/8px rhythm. `shm-short:` (max-height 720px) lives in index.css.
    ========================================================================== */
 
 .shm-auth {
-  font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: 'Manrope Variable', 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'cv11', 'ss01';
 }
 
-/* ---------- Large-screen scaling ----------
-   The content stage scales up on big desktops so the page doesn't feel empty,
-   and the header/footer rows align to the same (scaled) content width. */
-.shm-auth { --shm-scale: 1; }
-@media (min-width: 1360px) and (min-height: 860px) { .shm-auth { --shm-scale: 1.08; } }
-@media (min-width: 1600px) and (min-height: 900px) { .shm-auth { --shm-scale: 1.15; } }
-@media (min-width: 1800px) and (min-height: 940px) { .shm-auth { --shm-scale: 1.22; } }
-@media (min-width: 2200px) and (min-height: 1100px) { .shm-auth { --shm-scale: 1.4; } }
-@media (min-width: 1024px) {
-  .shm-stage { zoom: var(--shm-scale); }
-  .shm-frame {
-    max-width: calc(1200px * var(--shm-scale));
-    margin-inline: auto;
-  }
-}
-
-/* Typography owned by this page (overrides global h1/h2/label rules in index.css) */
-.shm-auth .shm-h1 {
-  font-size: clamp(2.25rem, 3.4vw, 3.25rem);
-  font-weight: 600;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
-  color: #fff;
-}
-/* Page is exactly one screen tall: 100vh fallback, then the dynamic
-   viewport so mobile browser toolbars don't push content off-screen */
-.shm-auth .shm-h1-mobile {
-  font-size: clamp(1.75rem, 7.5vw, 2.25rem);
-  font-weight: 600;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
-  color: #fff;
-}
-.shm-auth .shm-h2 {
-  font-size: 1.625rem;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-  color: #0A1B3D;
-}
-.shm-auth .shm-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: #0A1B3D;
-}
-
-/* ---------- Backdrop ---------- */
-.shm-backdrop {
+/* ==========================================================================
+   Brand panel (desktop) — rows: logo / hero / system visual / footer.
+   Hero and visual are separate grid rows, so they can never overlap.
+   ========================================================================== */
+.shm-brand {
   background:
-    radial-gradient(45% 50% at 8% 0%, rgba(43, 139, 230, 0.16) 0%, rgba(43, 139, 230, 0) 70%),
-    linear-gradient(160deg, #0B1E45 0%, #071431 50%, #050E22 100%);
-  background-color: #071431;
+    radial-gradient(55% 40% at 18% 28%, rgba(23, 74, 145, 0.45) 0%, rgba(23, 74, 145, 0) 72%),
+    radial-gradient(60% 45% at 55% 72%, rgba(36, 107, 222, 0.2) 0%, rgba(36, 107, 222, 0) 70%),
+    linear-gradient(165deg, #0B1B3A 0%, #0A1834 40%, #07152F 100%);
+  background-color: #07152F;
+  isolation: isolate;
 }
-
-.shm-grid {
-  background-image:
-    linear-gradient(rgba(159, 180, 214, 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(159, 180, 214, 0.07) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 60% 60% at 35% 50%, #000 20%, transparent 75%);
-  -webkit-mask-image: radial-gradient(ellipse 60% 60% at 35% 50%, #000 20%, transparent 75%);
-}
-
-/* Static film grain for depth (SVG noise, no animation) */
-.shm-grain {
-  opacity: 0.07;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 160px 160px;
-}
-
-/* Soft edge vignette keeps focus on the content */
-.shm-vignette {
-  background: radial-gradient(ellipse 85% 80% at 50% 45%, rgba(5, 14, 34, 0) 55%, rgba(5, 14, 34, 0.55) 100%);
-}
-
-.shm-gradient-text {
-  background: linear-gradient(90deg, #6BB0F2 0%, #A9D2FA 25%, #2B8BE6 50%, #A9D2FA 75%, #6BB0F2 100%);
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shm-text-flow 10s linear infinite;
-}
-@keyframes shm-text-flow {
-  from { background-position: 0% 50%; }
-  to   { background-position: 100% 50%; }
-}
-
-.shm-glass {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.03) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 30px 60px -30px rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-/* Product preview wrapper: flat (no tilt) with a soft reflected glow underneath */
-.shm-tilt {
-  position: relative;
-}
-.shm-tilt::after {
+/* Fine seam where the two halves meet */
+.shm-brand::after {
   content: '';
   position: absolute;
-  inset: auto 8% -28px 8%;
-  height: 40px;
+  inset: 0 0 0 auto;
+  width: 1px;
+  background: linear-gradient(180deg, rgba(169, 208, 255, 0.05) 0%, rgba(169, 208, 255, 0.22) 50%, rgba(169, 208, 255, 0.05) 100%);
+  z-index: 20;
+}
+.shm-brand-x { padding-inline: clamp(2.5rem, 4vw, 4.5rem); }
+
+/* Background layers (shared with the mobile header) */
+.shm-bg-grid {
+  background-image:
+    linear-gradient(rgba(169, 208, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(169, 208, 255, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 75% 70% at 45% 55%, #000 15%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 45% 55%, #000 15%, transparent 82%);
+}
+/* Soft ambient shapes as radial gradients (no filter: blur, so no clipped edges) */
+.shm-bg-blob {
+  position: absolute;
   border-radius: 9999px;
-  background: radial-gradient(ellipse at center, rgba(30, 111, 224, 0.35) 0%, rgba(30, 111, 224, 0) 70%);
-  filter: blur(10px);
-  pointer-events: none;
+  will-change: transform;
+}
+.shm-bg-blob.is-a {
+  left: -25%; top: -30%;
+  width: 85%; aspect-ratio: 1;
+  background: radial-gradient(closest-side, rgba(23, 74, 145, 0.5) 0%, rgba(16, 44, 85, 0.25) 50%, rgba(16, 44, 85, 0) 100%);
+  animation: shm-drift-a 36s ease-in-out infinite alternate;
+}
+.shm-bg-blob.is-b {
+  right: -30%; bottom: -35%;
+  width: 95%; aspect-ratio: 1;
+  background: radial-gradient(closest-side, rgba(36, 107, 222, 0.24) 0%, rgba(23, 74, 145, 0.12) 50%, rgba(23, 74, 145, 0) 100%);
+  animation: shm-drift-b 42s ease-in-out infinite alternate;
+}
+@keyframes shm-drift-a { to { transform: translate3d(8%, 6%, 0); } }
+@keyframes shm-drift-b { to { transform: translate3d(-6%, -5%, 0); } }
+.shm-bg-vignette {
+  background: radial-gradient(ellipse 95% 90% at 45% 45%, rgba(4, 11, 26, 0) 55%, rgba(4, 11, 26, 0.55) 100%);
 }
 
-/* Sign-in card: fine brand-blue edge that fades down the sides */
-.shm-card {
-  border: 1px solid transparent;
+/* Brand lockup */
+.shm-brand-name {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: #FFFFFF;
+}
+@media (min-width: 640px) { .shm-brand-name { font-size: 1.125rem; } }
+.shm-brand-sub {
+  font-size: 0.65625rem;
+  font-weight: 650;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: rgba(169, 208, 255, 0.72);
+}
+
+/* Hero */
+.shm-auth-hero { padding-top: clamp(1.5rem, 7vh, 4.5rem); }
+.shm-brand-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #A9D0FF;
+}
+.shm-brand-eyebrow span { color: rgba(169, 208, 255, 0.4); }
+.shm-auth .shm-h1 {
+  margin-top: 1.25rem;
+  font-size: clamp(2.25rem, min(3.3vw, 6vh), 3.125rem); /* 46-50px at desktop sizes */
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.032em;
+  color: #FFFFFF;
+}
+.shm-hero-copy {
+  margin-top: 1.25rem;
+  max-width: 450px;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: rgba(201, 215, 238, 0.82);
+}
+
+/* Footer */
+.shm-brand-tagline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.625rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(195, 209, 232, 0.66);
+}
+.shm-brand-tagline span[aria-hidden] { color: #246BDE; }
+
+/* ---------- Employee lifecycle visual (own grid row) ----------
+   Loop (6s, after a 1.4s entrance): the progress light runs the rail linearly for
+   the first 80% of the cycle, holds, then fades. Stages sit at 0/25/50/75/100% of
+   the rail, so stage k is reached at 20k% of the cycle; each stage's --shm-on
+   eases 0 -> 1 at that moment and back to 0 as the run fades. */
+@property --shm-on {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+.shm-visual-row {
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-block: clamp(0.75rem, 3vh, 2rem);
+}
+.shm-life {
+  --cycle: 6s;
+  --start: 1.4s;
+  container-type: inline-size;
+  width: min(100cqw, 640px);
+  max-height: 100cqh;
+  font-size: clamp(10.5px, 1.95cqw, 13px);
+  border-radius: 1.25em;
+  padding: 1.15em 1.25em 1.4em;
   background:
-    linear-gradient(#FBFCFE, #FBFCFE) padding-box,
-    linear-gradient(180deg, rgba(107, 176, 242, 0.75) 0%, rgba(214, 226, 243, 0.6) 22%, rgba(255, 255, 255, 0) 60%) border-box;
+    radial-gradient(90% 70% at 50% 100%, rgba(36, 107, 222, 0.16) 0%, rgba(36, 107, 222, 0) 70%),
+    linear-gradient(180deg, rgba(16, 44, 85, 0.55) 0%, rgba(11, 27, 58, 0.55) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    inset 0 0 0 1px rgba(169, 208, 255, 0.13),
+    0 24px 48px -28px rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
-@media (min-width: 1024px) {
-  .shm-card {
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.06),
-      0 2px 4px rgba(5, 14, 34, 0.1),
-      0 40px 80px -24px rgba(2, 8, 24, 0.7);
-  }
+
+/* Panel header */
+.shm-life-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  padding-bottom: 1em;
+  border-bottom: 1px solid rgba(169, 208, 255, 0.08);
 }
+.shm-life-badge {
+  display: flex;
+  flex-shrink: 0;
+  width: 2.3em;
+  height: 2.3em;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.7em;
+  color: #A9D0FF;
+  background: rgba(36, 107, 222, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(169, 208, 255, 0.16);
+}
+.shm-life-badge svg { width: 1.15em; height: 1.15em; }
+.shm-life-title { font-size: 1.02em; font-weight: 700; letter-spacing: -0.01em; color: #FFFFFF; }
+.shm-life-sub { margin-top: 0.15em; font-size: 0.85em; color: rgba(201, 215, 238, 0.62); }
+.shm-life-count {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 0.3em 0.7em;
+  border-radius: 9999px;
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(169, 208, 255, 0.8);
+  box-shadow: inset 0 0 0 1px rgba(169, 208, 255, 0.18);
+}
+
+/* Rail + stages */
+.shm-life-body { position: relative; padding-top: 1.5em; }
+.shm-life-rail {
+  position: absolute;
+  top: calc(1.5em + 1.6em);   /* centre of the stage nodes */
+  left: 10%;
+  right: 10%;
+  height: 0;
+}
+.shm-life-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(169, 208, 255, 0.14);
+}
+/* fine ruler ticks along the rail */
+.shm-life-track::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, rgba(169, 208, 255, 0.16) 0 1px, transparent 1px 12px);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+}
+/* clip horizontally to the rail, leave room vertically for the glow */
+.shm-life-clip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -14px;
+  height: 28px;
+  clip-path: inset(0 0 0 0);
+}
+/* full-rail-width runner: gradient tail with a glowing head at its right edge */
+.shm-life-run {
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  animation: shm-life-run var(--cycle) linear var(--start) infinite;
+}
+.shm-life-run::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 13px;
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(36, 107, 222, 0) 0%, rgba(36, 107, 222, 0.55) 55%, #A9D0FF 100%);
+}
+.shm-life-run::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  top: 9px;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: #E6F1FF;
+  box-shadow: 0 0 6px 1px #A9D0FF, 0 0 18px 4px rgba(75, 158, 255, 0.7);
+}
+@keyframes shm-life-run {
+  0%   { transform: translateX(-100%); opacity: 1; }
+  80%  { transform: translateX(0);     opacity: 1; }
+  92%  { transform: translateX(0);     opacity: 1; }
+  100% { transform: translateX(0);     opacity: 0; }
+}
+
+.shm-life-stages {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shm-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  min-width: 0;
+  animation:
+    shm-stage-in 600ms cubic-bezier(0.2, 0.75, 0.2, 1) calc(0.5s + var(--k) * 110ms) both;
+}
+@keyframes shm-stage-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+/* per-stage activation timing (stage k is reached at 20k% of the cycle) */
+.shm-stage.is-0 { animation-name: shm-stage-in, shm-on-0; }
+.shm-stage.is-1 { animation-name: shm-stage-in, shm-on-1; }
+.shm-stage.is-2 { animation-name: shm-stage-in, shm-on-2; }
+.shm-stage.is-3 { animation-name: shm-stage-in, shm-on-3; }
+.shm-stage.is-4 { animation-name: shm-stage-in, shm-on-4; }
+.shm-stage {
+  animation-duration: 600ms, var(--cycle);
+  animation-timing-function: cubic-bezier(0.2, 0.75, 0.2, 1), linear;
+  animation-delay: calc(0.5s + var(--k) * 110ms), var(--start);
+  animation-iteration-count: 1, infinite;
+  animation-fill-mode: both, both;
+}
+@keyframes shm-on-0 { 0% { --shm-on: 0; } 4%,  92% { --shm-on: 1; } 98%, 100% { --shm-on: 0; } }
+@keyframes shm-on-1 { 0%, 19% { --shm-on: 0; } 24%, 92% { --shm-on: 1; } 98%, 100% { --shm-on: 0; } }
+@keyframes shm-on-2 { 0%, 39% { --shm-on: 0; } 44%, 92% { --shm-on: 1; } 98%, 100% { --shm-on: 0; } }
+@keyframes shm-on-3 { 0%, 59% { --shm-on: 0; } 64%, 92% { --shm-on: 1; } 98%, 100% { --shm-on: 0; } }
+@keyframes shm-on-4 { 0%, 79% { --shm-on: 0; } 84%, 92% { --shm-on: 1; } 98%, 100% { --shm-on: 0; } }
+
+.shm-stage-node {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: 3.2em;
+  height: 3.2em;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: color-mix(in srgb, #FFFFFF calc(var(--shm-on) * 100%), #8FB4E6);
+  background:
+    radial-gradient(circle at 50% 30%, rgba(169, 208, 255, calc(0.08 + var(--shm-on) * 0.22)) 0%, transparent 70%),
+    color-mix(in srgb, #1B4C94 calc(var(--shm-on) * 100%), #0E2247);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, #A9D0FF calc(var(--shm-on) * 100%), rgba(169, 208, 255, 0.2)),
+    0 0 0 calc(var(--shm-on) * 5px) rgba(75, 158, 255, 0.14),
+    0 0 calc(var(--shm-on) * 22px) rgba(75, 158, 255, 0.55),
+    0 10px 20px -12px rgba(0, 0, 0, 0.7);
+  transform: scale(calc(1 + var(--shm-on) * 0.06));
+}
+.shm-stage-node svg { width: 1.3em; height: 1.3em; }
+.shm-stage-num {
+  margin-top: 0.85em;
+  font-size: 0.7em;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, #A9D0FF calc(var(--shm-on) * 100%), rgba(169, 208, 255, 0.4));
+}
+.shm-stage-label {
+  margin-top: 0.2em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.92em;
+  font-weight: 600;
+  color: color-mix(in srgb, #FFFFFF calc(var(--shm-on) * 100%), rgba(201, 215, 238, 0.66));
+}
+
+/* ---------- Mobile / tablet brand strip ---------- */
+.shm-mhead {
+  background:
+    radial-gradient(70% 120% at 100% 0%, rgba(23, 74, 145, 0.6) 0%, rgba(23, 74, 145, 0) 65%),
+    linear-gradient(165deg, #0B1B3A 0%, #07152F 100%);
+}
+.shm-mhead .shm-bg-blob { animation: none; }
+.shm-auth .shm-h1-mobile {
+  font-size: clamp(1.375rem, 5.6vw, 1.75rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: #FFFFFF;
+}
+
+/* ==========================================================================
+   Authentication workspace
+   ========================================================================== */
+.shm-pane {
+  background:
+    radial-gradient(60% 40% at 50% 0%, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 70%),
+    #F7F9FD;
+  box-shadow: 0 -12px 32px -18px rgba(5, 13, 32, 0.5);
+}
+@media (min-width: 1024px) { .shm-pane { box-shadow: none; } }
+
+/* ---------- Typography (overrides global h1/h2/label rules in index.css) ---------- */
+.shm-auth .shm-h2 {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: #0B1B3A;
+}
+@media (min-width: 640px) { .shm-auth .shm-h2 { font-size: 2.125rem; } } /* 34px */
+@media (min-width: 1280px) and (min-height: 860px) { .shm-auth .shm-h2 { font-size: 2.25rem; } } /* 36px */
+.shm-auth .shm-label {
+  font-size: 0.84375rem;
+  font-weight: 600;
+  color: #10213F;
+}
+.shm-auth .shm-check-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.shm-lede {
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: #71809A;
+}
+.shm-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.71875rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.shm-step-icon {
+  display: flex;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.875rem;
+}
+.shm-step-icon.is-sm { width: 2.25rem; height: 2.25rem; margin-bottom: 0; border-radius: 0.625rem; }
+.shm-step-icon.is-blue {
+  color: #246BDE;
+  background: linear-gradient(160deg, #F4F8FF 0%, #E6EFFD 100%);
+  box-shadow: inset 0 0 0 1px #D6E4FA, inset 0 1px 0 #FFFFFF, 0 6px 14px -8px rgba(36, 107, 222, 0.45);
+}
+.shm-step-icon.is-amber { color: #B54708; background: #FFFAEB; box-shadow: inset 0 0 0 1px #FEDF89; }
+.shm-step-icon.is-red   { color: #B42318; background: #FEF3F2; box-shadow: inset 0 0 0 1px #FECDCA; }
+
+.shm-divider { border-top: 1px solid #E5EAF2; }
+.shm-link {
+  color: #246BDE;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: color 180ms ease, text-decoration-color 180ms ease;
+}
+.shm-link:hover { color: #174A91; text-decoration-color: currentColor; }
 
 /* ---------- Form controls ---------- */
 .shm-field {
   display: block;
-  height: 3rem;
+  height: 3.375rem; /* 54px */
   width: 100%;
-  border-radius: 0.75rem;
-  border: 1px solid #DCE3EE;
-  background: #fff;
-  color: #0A1B3D;
-  font-size: 1rem; /* 16px prevents iOS zoom on focus */
-  box-shadow: 0 1px 2px rgba(10, 27, 61, 0.04);
-  transition: border-color 200ms ease, box-shadow 200ms ease;
+  border-radius: 11px;
+  border: 1px solid #DCE5F2;
+  background: #FFFFFF;
+  color: #10213F;
+  font-size: 1rem; /* 16px on phones prevents iOS zoom on focus */
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(11, 27, 58, 0.04);
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
 }
-@media (min-width: 640px) {
-  .shm-field { font-size: 0.9375rem; }
-}
-/* Leading icon inside inputs */
-.shm-field-icon {
-  position: absolute;
-  left: 0.95rem;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #8A98B0;
-  pointer-events: none;
-  transition: color 200ms ease;
-  z-index: 1;
-}
-.shm-fieldwrap:focus-within .shm-field-icon { color: #1560D0; }
-.shm-auth .shm-fieldwrap .shm-label { transition: color 200ms ease; }
-.shm-auth .shm-fieldwrap:focus-within .shm-label { color: #1560D0; }
-
-.shm-field:disabled {
-  background: #F7F9FC;
-  color: #5B6B86;
-  cursor: not-allowed;
-}
-
-.shm-field::placeholder { color: #98A4B9; }
-.shm-field:hover { border-color: #C3CEDF; }
+@media (min-width: 640px) { .shm-field { font-size: 0.9375rem; } }
+.shm-field::placeholder { color: #94A3B8; font-weight: 400; }
+.shm-field:hover:not(:disabled):not(:focus) { border-color: #C2CFE3; }
 .shm-field:focus {
   outline: none;
-  border-color: #1560D0;
-  box-shadow: 0 0 0 4px rgba(21, 96, 208, 0.12);
+  border-color: #246BDE;
+  box-shadow: 0 0 0 4px rgba(36, 107, 222, 0.11);
 }
-/* Keep browser-autofilled fields white instead of the default blue tint */
+.shm-field:disabled {
+  background: #F7F9FD;
+  color: #71809A;
+  cursor: not-allowed;
+}
 .shm-field:-webkit-autofill,
 .shm-field:-webkit-autofill:hover {
-  -webkit-text-fill-color: #0A1B3D;
-  box-shadow: 0 0 0 1000px #fff inset, 0 1px 2px rgba(10, 27, 61, 0.04);
-  caret-color: #0A1B3D;
+  -webkit-text-fill-color: #10213F;
+  box-shadow: 0 0 0 1000px #fff inset, 0 1px 2px rgba(11, 27, 58, 0.04);
+  caret-color: #10213F;
 }
 .shm-field:-webkit-autofill:focus {
-  box-shadow: 0 0 0 1000px #fff inset, 0 0 0 4px rgba(21, 96, 208, 0.12);
+  box-shadow: 0 0 0 1000px #fff inset, 0 0 0 4px rgba(36, 107, 222, 0.11);
 }
 .shm-field[aria-invalid="true"] {
-  border-color: #E5483A;
-  box-shadow: 0 0 0 4px rgba(229, 72, 58, 0.1);
+  border-color: #F0A39B;
+  box-shadow: 0 0 0 3px rgba(229, 72, 58, 0.08);
 }
+.shm-field[aria-invalid="true"]:focus { border-color: #E5483A; }
 
+/* Reserved line under login fields so messages never shift the layout */
+.shm-msg-slot { min-height: 1.75rem; }
+
+.shm-field-lead { padding-left: 3.25rem; }
+/* Leading icon in a small light-blue tile */
+.shm-field-icon {
+  position: absolute;
+  left: 0.6rem;
+  top: 50%;
+  z-index: 1;
+  display: flex;
+  width: 1.95rem;
+  height: 1.95rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  transform: translateY(-50%);
+  color: #7F92B2;
+  background: #F3F6FB;
+  pointer-events: none;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+.shm-fieldwrap:focus-within .shm-field-icon { color: #246BDE; background: #E9F1FD; }
+.shm-fieldwrap:has([aria-invalid="true"]) .shm-field-icon { color: #D9534A; background: #FEF3F2; }
+.shm-auth .shm-fieldwrap .shm-label { transition: color 180ms ease; }
+.shm-auth .shm-fieldwrap:focus-within .shm-label { color: #246BDE; }
+
+/* Password visibility icon cross-fade */
+.shm-eye { position: relative; display: inline-flex; width: 18px; height: 18px; }
+.shm-eye svg {
+  position: absolute;
+  inset: 0;
+  transition: opacity 200ms ease, transform 260ms cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+.shm-eye .shm-eye-closed { opacity: 0; transform: scale(0.6) rotate(-20deg); }
+.shm-eye.is-visible .shm-eye-open { opacity: 0; transform: scale(0.6) rotate(20deg); }
+.shm-eye.is-visible .shm-eye-closed { opacity: 1; transform: none; }
+
+/* Remember-me checkbox: rounded, animated tick */
+.shm-check {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  border-radius: 6px;
+  border: 1.5px solid #BFCBDD;
+  background-color: #fff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 0 0;
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, background-size 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.shm-check:hover:not(:disabled) { border-color: #246BDE; background-color: #F3F7FE; }
+.shm-check:checked,
+.shm-check:checked:hover:not(:disabled) {
+  border-color: #246BDE;
+  background-color: #246BDE;
+  background-size: 0.78rem 0.78rem;
+}
+.shm-check:focus-visible { outline: none; box-shadow: 0 0 0 4px rgba(36, 107, 222, 0.22); }
+.shm-check:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* ---------- Buttons ---------- */
+.shm-btn-primary,
+.shm-btn-secondary {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 3.375rem; /* 54px */
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 11px;
+  font-size: 0.96875rem;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  text-decoration: none;
+}
 .shm-btn-primary {
-  background: #0A1B3D;
+  overflow: hidden;
+  isolation: isolate;
+  color: #fff;
+  background: linear-gradient(180deg, #102C55 0%, #07152F 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 1px 2px rgba(10, 27, 61, 0.2),
-    0 8px 20px -8px rgba(10, 27, 61, 0.45);
-  transition: background-color 200ms ease, box-shadow 200ms ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 1px 2px rgba(7, 21, 47, 0.25),
+    0 10px 22px -12px rgba(7, 21, 47, 0.7);
+  transition: transform 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
 }
-.shm-btn-primary:hover:not(:disabled) {
-  background: #1A3366;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 1px 2px rgba(10, 27, 61, 0.25),
-    0 12px 26px -8px rgba(10, 27, 61, 0.55);
-}
-.shm-btn-primary:active:not(:disabled) { background: #0A1B3D; }
-
-/* Brief success state after a correct sign-in */
-.shm-btn-primary.is-success,
-.shm-btn-primary.is-success:disabled {
-  background: #12B76A;
-  opacity: 1;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 10px 24px -8px rgba(18, 183, 106, 0.55);
-}
-
-.shm-focus:focus-visible {
-  outline: 2px solid #1560D0;
-  outline-offset: 2px;
-}
-
-/* One-time entrance only — nothing loops */
-.shm-fade-in {
-  animation: shm-fade 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-@keyframes shm-fade {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
-}
-
-/* ---------- Minimal motion ---------- */
-
-/* Brand glow behind the card - slow, subtle breathing */
-.shm-glow {
-  border-radius: 9999px;
-  background: radial-gradient(circle, rgba(30, 111, 224, 0.34) 0%, rgba(30, 111, 224, 0.12) 40%, rgba(30, 111, 224, 0) 70%);
-  animation: shm-breathe 9s ease-in-out infinite alternate;
-  will-change: opacity, transform;
-}
-@keyframes shm-breathe {
-  from { opacity: 0.7; transform: scale(1); }
-  to   { opacity: 1;   transform: scale(1.06); }
-}
-
-/* Staggered page entrance (delay set per element via --d) */
-.shm-rise {
-  animation: shm-rise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  animation-delay: var(--d, 0ms);
-}
-@keyframes shm-rise {
-  from { opacity: 0; transform: translateY(14px); }
-  to   { opacity: 1; transform: none; }
-}
-
-/* Sign-in card entrance */
-.shm-card-in {
-  animation: shm-card-in 800ms cubic-bezier(0.2, 0.7, 0.2, 1) 150ms both;
-}
-@keyframes shm-card-in {
-  from { opacity: 0; transform: translateY(22px) scale(0.985); }
-  to   { opacity: 1; transform: none; }
-}
-
-/* Shift progress bar fills once on load */
-.shm-bar-fill {
-  transform-origin: left center;
-  animation: shm-fill 1400ms cubic-bezier(0.2, 0.7, 0.2, 1) 650ms both;
-}
-@keyframes shm-fill {
-  from { transform: scaleX(0); }
-  to   { transform: scaleX(1); }
-}
-
-/* "Checked in" live dot - soft ping */
-.shm-live-dot::after {
+/* Hover brightening via a fading overlay (gradients can't transition directly) */
+.shm-btn-primary::before {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 9999px;
-  background: rgb(52, 211, 153);
-  animation: shm-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+  z-index: -1;
+  background: linear-gradient(180deg, #17407A 0%, #0B1F45 100%);
+  opacity: 0;
+  transition: opacity 180ms ease;
 }
-@keyframes shm-ping {
-  0%   { transform: scale(1); opacity: 0.6; }
-  80%, 100% { transform: scale(2.6); opacity: 0; }
+.shm-btn-primary:hover:not(:disabled)::before { opacity: 1; }
+.shm-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 2px 4px rgba(7, 21, 47, 0.25),
+    0 14px 28px -14px rgba(18, 61, 117, 0.85);
+}
+.shm-btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25), 0 1px 2px rgba(7, 21, 47, 0.25);
+}
+.shm-btn-primary:active:not(:disabled)::before { opacity: 0; }
+.shm-btn-primary:disabled { cursor: not-allowed; opacity: 0.55; }
+.shm-btn-primary[aria-busy="true"]:disabled { opacity: 0.85; }
+.shm-btn-primary.is-success,
+.shm-btn-primary.is-success:disabled {
+  opacity: 1;
+  background: #12B76A;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 12px 26px -10px rgba(18, 183, 106, 0.6);
 }
 
-/* ---------- Sign-in <-> reset flow transitions ----------
-   Forward steps enter from the right, going back enters from the left,
-   so the flow reads like moving through pages. transform/opacity only. */
-.shm-slide-fwd { animation: shm-slide-fwd 320ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
-.shm-slide-back { animation: shm-slide-back 320ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
-@keyframes shm-slide-fwd {
-  from { opacity: 0; transform: translateX(28px); }
-  to   { opacity: 1; transform: none; }
+.shm-btn-secondary {
+  color: #0B1B3A;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #DCE5F2, 0 1px 2px rgba(11, 27, 58, 0.04);
+  transition: background-color 180ms ease, box-shadow 180ms ease;
 }
-@keyframes shm-slide-back {
-  from { opacity: 0; transform: translateX(-28px); }
-  to   { opacity: 1; transform: none; }
+.shm-btn-secondary:hover { background: #F7F9FD; box-shadow: inset 0 0 0 1px #C4D1E4, 0 1px 2px rgba(11, 27, 58, 0.06); }
+
+.shm-focus:focus-visible {
+  outline: 2px solid #246BDE;
+  outline-offset: 2px;
 }
 
-/* Reset step progress */
+/* ---------- Reset step progress ---------- */
 .shm-step-bar {
   position: relative;
   display: block;
@@ -325,14 +636,14 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(90deg, #1560D0, #2B8BE6);
+  background: linear-gradient(90deg, #174A91, #246BDE);
   transform: scaleX(0);
   transform-origin: left center;
   transition: transform 420ms cubic-bezier(0.22, 0.8, 0.24, 1) 120ms;
 }
 .shm-step-bar.is-on::after { transform: scaleX(1); }
 
-/* OTP boxes */
+/* ---------- OTP boxes ---------- */
 .shm-auth .shm-otp-cell {
   height: 3.5rem;
   min-width: 0;
@@ -341,100 +652,76 @@
   padding: 0;
   text-align: center;
   font-size: 1.5rem;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  caret-color: #1560D0;
-  transition: border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
+  caret-color: #246BDE;
 }
-.shm-otp-cell.is-filled { border-color: #A9C4EA; background: #F5F9FF; }
+.shm-otp-cell.is-filled { border-color: #A9C8F2; background: #F7F9FD; }
 .shm-otp-cell:disabled { opacity: 0.6; cursor: not-allowed; }
 .shm-otp-cell[aria-invalid="true"] { animation: shm-shake 320ms ease; }
-@keyframes shm-shake {
-  0%, 100% { transform: none; }
-  25% { transform: translateX(-4px); }
-  75% { transform: translateX(4px); }
+
+/* Short phones: tighten so the sign-in form fits */
+@media (max-width: 1023.98px) and (max-height: 720px) {
+  .shm-mhead { padding-top: 1.1rem; padding-bottom: 2.5rem; }
+  .shm-pane-body { padding-top: 1.5rem; padding-bottom: 1rem; }
+  .shm-field, .shm-btn-primary, .shm-btn-secondary { height: 3.125rem; }
 }
 
-/* Card shake after a failed sign-in (one-shot, restarted from JS) */
+/* ==========================================================================
+   Motion
+   ========================================================================== */
+.shm-fade-in { animation: shm-fade 300ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes shm-fade {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+.shm-rise {
+  animation: shm-rise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes shm-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}
+.shm-slide-fwd { animation: shm-slide-fwd 320ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+.shm-slide-back { animation: shm-slide-back 320ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+@keyframes shm-slide-fwd {
+  from { opacity: 0; transform: translateX(24px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes shm-slide-back {
+  from { opacity: 0; transform: translateX(-24px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes shm-shake {
+  0%, 100% { transform: none; }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
 .shm-shake { animation: shm-shake 360ms ease; }
-
-/* Success check pop */
 .shm-success-badge { animation: shm-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms both; }
 @keyframes shm-pop {
   from { opacity: 0; transform: scale(0.6); }
   to   { opacity: 1; transform: none; }
 }
 
-/* ---------- Continuous ambient motion (theme-matched, low intensity) ---------- */
-
-/* Pixel squares from the logo drifting upward */
-.shm-pixel {
-  position: absolute;
-  bottom: -24px;
-  border-radius: 4px;
-  box-shadow: 0 0 18px rgba(107, 176, 242, 0.45);
-  opacity: 0;
-  animation-name: shm-pixel-rise;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  will-change: transform, opacity;
-}
-@keyframes shm-pixel-rise {
-  0%   { transform: translateY(0) rotate(0deg); opacity: 0; }
-  12%  { opacity: 0.45; }
-  70%  { opacity: 0.25; }
-  100% { transform: translateY(-75vh) rotate(90deg); opacity: 0; }
-}
-
-/* Soft scan light moving down the grid */
-.shm-scan {
-  height: 28vh;
-  background: linear-gradient(180deg, rgba(107, 176, 242, 0) 0%, rgba(107, 176, 242, 0.07) 50%, rgba(107, 176, 242, 0) 100%);
-  animation: shm-scan 11s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-  will-change: transform;
-}
-@keyframes shm-scan {
-  0%   { transform: translateY(-30vh); opacity: 0; }
-  15%  { opacity: 1; }
-  85%  { opacity: 1; }
-  100% { transform: translateY(105vh); opacity: 0; }
-}
-
-/* Light sheen sliding along the shift progress bar */
-.shm-bar-shimmer::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 40%;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.55) 50%, rgba(255, 255, 255, 0) 100%);
-  transform: translateX(-120%);
-  animation: shm-bar-sheen 3.2s ease-in-out 2.2s infinite;
-}
-@keyframes shm-bar-sheen {
-  0%   { transform: translateX(-120%); }
-  60%, 100% { transform: translateX(260%); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .shm-gradient-text,
-  .shm-pixel,
-  .shm-scan,
-  .shm-bar-shimmer::after { animation: none !important; }
-  .shm-pixel,
-  .shm-scan { display: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
+  .shm-bg-blob,
+  .shm-life-run,
+  .shm-stage,
   .shm-fade-in,
   .shm-rise,
-  .shm-card-in,
-  .shm-bar-fill,
-  .shm-glow,
-  .shm-live-dot::after,
   .shm-slide-fwd,
   .shm-slide-back,
   .shm-success-badge,
   .shm-otp-cell[aria-invalid="true"],
   .shm-shake { animation: none !important; }
-  .shm-step-bar::after { transition: none; }
+  .shm-life-run { transform: none; }     /* rail shown fully lit */
+  .shm-stage { --shm-on: 1; }            /* every stage shown active */
+  .shm-step-bar::after,
+  .shm-btn-primary,
+  .shm-btn-primary::before,
+  .shm-check,
+  .shm-eye svg { transition: none; }
+  .shm-btn-primary:hover:not(:disabled) { transform: none; }
 }
