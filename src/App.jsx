@@ -15,6 +15,7 @@ import Pay from './pages/employee/Pay';
 import Rewards from './pages/employee/Rewards';
 import Leaderboard from './pages/employee/Leaderboard';
 import LeaveRequests from './pages/employee/LeaveRequests';
+import Careers from './pages/employee/Careers';
 
 // Admin / HR Management Pages
 import AdminOverview from './pages/admin/AdminOverview';
@@ -54,6 +55,7 @@ function App() {
               <Route path="/payslips" element={<Pay />} />
               <Route path="/payroll" element={<AdminPayroll />} />
               <Route path="/rewards" element={<Rewards />} />
+              <Route path="/careers" element={<Careers />} />
               <Route path="/performance-points" element={<Rewards />} />
               <Route path="/leaderboard" element={<Leaderboard />} />
               <Route path="/requests" element={<LeaveRequests />} />

@@ -1,17 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { 
-  Camera, ShieldCheck, CheckCircle2, AlertCircle, 
+  Camera, ShieldCheck, CheckCircle2, AlertCircle,
   RefreshCw, Sparkles, X, Loader2, ScanFace, LogIn, LogOut
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { drawFaceScannerHUD } from '../../utils/faceBiometrics';
 
 export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose, onSuccess }) {
   const { user } = useAuth();
-  const { themeConfig } = useTheme();
 
   const [stream, setStream] = useState(null);
   const [scanning, setScanning] = useState(false);
@@ -195,126 +193,123 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
 
   if (!isOpen) return null;
 
-  return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto animate-in fade-in duration-300">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6 relative overflow-hidden my-auto">
-        
-        {/* Ambient Top Glow */}
-        <div 
-          className="absolute -top-12 -right-12 w-48 h-48 rounded-full blur-3xl opacity-20 pointer-events-none"
-          style={{ background: isSuccess ? '#10b981' : themeConfig.primary }}
-        />
+  const handleClose = () => {
+    stopCamera();
+    if (onClose) onClose();
+  };
 
-        {/* Modal Header */}
-        <div className="flex items-start justify-between relative z-10">
-          <div className="flex items-center gap-3">
-            <div 
-              className="p-3 rounded-2xl shadow-xs" 
-              style={{ backgroundColor: isSuccess ? '#dcfce7' : themeConfig.light, color: isSuccess ? '#15803d' : themeConfig.primary }}
-            >
-              {isCheckIn ? <LogIn size={22} /> : <LogOut size={22} />}
-            </div>
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-widest block" style={{ color: themeConfig.primary }}>
-                Biometric Facial Recognition
-              </span>
-              <h3 className="text-lg font-black text-slate-950 tracking-tight">
-                {isCheckIn ? 'Check-In Verification' : 'Check-Out Verification'}
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="face-attendance-title"
+        className="shm-menu flex max-h-[94vh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl"
+      >
+        {/* Header */}
+        <div
+          className="flex items-start justify-between gap-3 px-5 py-4 text-white sm:px-6"
+          style={{ background: 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)' }}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ring-1 ${isSuccess ? 'bg-emerald-500/20 text-emerald-300 ring-emerald-400/30' : 'bg-white/10 text-white ring-white/15'}`}>
+              {isCheckIn ? <LogIn size={18} /> : <LogOut size={18} />}
+            </span>
+            <div className="min-w-0">
+              <h3 id="face-attendance-title" className="font-display text-lg font-bold leading-tight">
+                {isCheckIn ? 'Check-in verification' : 'Check-out verification'}
               </h3>
+              <p className="text-xs text-slate-300">Face recognition</p>
             </div>
           </div>
-
           <button
             type="button"
-            onClick={() => {
-              stopCamera();
-              if (onClose) onClose();
-            }}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+            onClick={handleClose}
+            aria-label="Close"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
           >
             <X size={18} />
           </button>
         </div>
 
-        {/* Instructions */}
-        <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl text-xs text-slate-600 space-y-1">
-          <p className="font-bold text-slate-800 flex items-center gap-1.5">
-            <ScanFace size={15} style={{ color: themeConfig.primary }} />
-            <span>Facial Recognition Authentication</span>
-          </p>
-          <p className="text-[11px] text-slate-500 leading-relaxed">
-            {isEnrolled 
-              ? 'Position your face squarely within the oval outline in good lighting. Identity will be confirmed automatically.'
-              : 'Face ID is not registered. Please enroll your biometric face profile in Profile / Settings before punching in.'
-            }
-          </p>
+        {/* Body */}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+          <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3.5 py-3">
+            <ScanFace size={16} className="mt-0.5 shrink-0 text-[#246BDE]" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#0F172A]">Facial recognition authentication</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+                {isEnrolled
+                  ? 'Position your face squarely within the oval outline in good lighting. Identity will be confirmed automatically.'
+                  : 'Face ID is not registered. Please enroll your biometric face profile in Profile / Settings before punching in.'
+                }
+              </p>
+            </div>
+          </div>
+
+          {/* Video & Scanner HUD Viewport */}
+          <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl border border-[#1E3A6E] bg-[#07152F]">
+
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-cover -scale-x-100"
+            />
+
+            {/* Animated Biometric HUD Canvas */}
+            <canvas
+              ref={canvasRef}
+              className="absolute inset-0 w-full h-full pointer-events-none"
+            />
+
+            {/* Scanner Overlay HUD */}
+            {scanning && !isSuccess && (
+              <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-white">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#07152F]/70 px-2 py-0.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#60A5FA]"></span>
+                    Scanning
+                  </span>
+                  <span className="rounded-full bg-[#07152F]/70 px-2 py-0.5 tabular-nums">{matchScore > 0 ? `Match: ${(matchScore * 100).toFixed(0)}%` : 'Detecting...'}</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className="h-full bg-[#246BDE] transition-all duration-150"
+                    style={{ width: `${scanProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Success Overlay Confirmation */}
+            {isSuccess && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center space-y-2 bg-emerald-950/80 text-white backdrop-blur-xs">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500 text-white">
+                  <CheckCircle2 size={26} />
+                </div>
+                <p className="text-sm font-semibold">Identity verified</p>
+                <p className="text-[11px] text-emerald-200">Recording attendance...</p>
+              </div>
+            )}
+
+            {/* Error Overlay */}
+            {error && (
+              <div role="alert" className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-lg border border-rose-400/40 bg-rose-950/90 px-3 py-2.5 text-rose-100 backdrop-blur-xs">
+                <AlertCircle size={15} className="shrink-0 text-rose-300" />
+                <span className="text-[11px] font-medium leading-tight">{error}</span>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Video & Scanner HUD Viewport */}
-        <div className="relative w-full aspect-[4/3] bg-slate-950 rounded-2xl overflow-hidden border-2 border-slate-800 shadow-inner flex items-center justify-center">
-          
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            className="w-full h-full object-cover -scale-x-100"
-          />
-
-          {/* Animated Biometric HUD Canvas */}
-          <canvas
-            ref={canvasRef}
-            className="absolute inset-0 w-full h-full pointer-events-none"
-          />
-
-          {/* Scanner Overlay HUD */}
-          {scanning && !isSuccess && (
-            <div className="absolute inset-0 border-2 border-cyan-400/30 rounded-2xl pointer-events-none flex flex-col justify-between p-3">
-              <div className="flex justify-between items-center text-[10px] font-mono text-cyan-400">
-                <span className="flex items-center gap-1 animate-pulse">
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
-                  SCANNING
-                </span>
-                <span>{matchScore > 0 ? `MATCH: ${(matchScore * 100).toFixed(0)}%` : 'DETECTING...'}</span>
-              </div>
-              <div className="w-full bg-slate-800/80 rounded-full h-1.5 overflow-hidden">
-                <div 
-                  className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-150"
-                  style={{ width: `${scanProgress}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Success Overlay Confirmation */}
-          {isSuccess && (
-            <div className="absolute inset-0 bg-emerald-950/80 backdrop-blur-xs flex flex-col items-center justify-center text-white space-y-2 animate-in zoom-in-95 duration-200">
-              <div className="w-12 h-12 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-500/50">
-                <CheckCircle2 size={28} />
-              </div>
-              <p className="font-black text-sm">Identity Verified!</p>
-              <p className="text-[11px] text-emerald-300 font-medium">Recording telemetry...</p>
-            </div>
-          )}
-
-          {/* Error Overlay */}
-          {error && (
-            <div className="absolute inset-x-3 bottom-3 p-2.5 bg-rose-950/90 border border-rose-500/50 rounded-xl text-rose-200 text-xs flex items-center gap-2 backdrop-blur-xs animate-in slide-in-from-bottom-2">
-              <AlertCircle size={15} className="text-rose-400 shrink-0" />
-              <span className="leading-tight text-[11px] font-medium">{error}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-3 pt-2">
+        {/* Footer */}
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
           <button
             type="button"
-            onClick={() => {
-              stopCamera();
-              if (onClose) onClose();
-            }}
-            className="w-1/3 py-3 rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 font-bold text-xs text-slate-700 cursor-pointer transition-colors"
+            onClick={handleClose}
+            className="inline-flex h-10 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#246BDE]"
           >
             Cancel
           </button>
@@ -323,23 +318,22 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
             type="button"
             onClick={handleManualCapture}
             disabled={verifying || isSuccess || !isEnrolled}
-            className="w-2/3 py-3 rounded-2xl text-white font-black text-xs shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all hover:scale-102 active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed"
-            style={{ background: isSuccess ? '#10b981' : themeConfig.gradient }}
+            className={`inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-50 ${isSuccess ? 'bg-emerald-600' : 'bg-[#246BDE] hover:bg-[#1A56B7]'}`}
           >
             {verifying ? (
               <>
                 <Loader2 size={16} className="animate-spin" />
-                <span>{verifyingText || 'Verifying Biometrics...'}</span>
+                <span>{verifyingText || 'Verifying biometrics...'}</span>
               </>
             ) : isSuccess ? (
               <>
                 <CheckCircle2 size={16} />
-                <span>Punching Attendance...</span>
+                <span>Punching attendance...</span>
               </>
             ) : (
               <>
                 <ScanFace size={16} />
-                <span>Verify Face & Punch</span>
+                <span>Verify face & punch</span>
               </>
             )}
           </button>
