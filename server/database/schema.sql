@@ -260,7 +260,7 @@ CREATE TABLE IF NOT EXISTS leave_requests (
   decision_at         DATETIME     DEFAULT NULL,
   created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  leave_type          ENUM('Regular','Emergency') NOT NULL DEFAULT 'Regular',
+  leave_type          ENUM('Regular','Emergency','Unpaid') NOT NULL DEFAULT 'Regular',
   leave_days          DECIMAL(5,1) DEFAULT NULL,
   pay_status          ENUM('Pending','Paid','Unpaid') DEFAULT NULL,
   document_url        VARCHAR(500) DEFAULT NULL,

@@ -1,4 +1,10 @@
 import express from 'express';
+import multer from 'multer';
+import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
+import {
+  ensureLeaveSchema, validateApplication, decideLeave, cancelLeave, getBalanceSummary,
+  getLedger, getAllocationHistory, adjustBalance, istTodayStr, monthOf, getApprovalHistory, runMonthlyAllocation, countLeaveDays, isValidYmd, LEAVE_ROLES
+} from '../services/leaveService.js';
 import { getHolidayForDate } from '../utils/holidays.js';
 import jwt from 'jsonwebtoken';
 import pool from '../config/db.js';
@@ -150,11 +156,25 @@ export function broadcastRequestEvent(eventData) {
 // 1. POST /api/requests/leave
 // Employee/Intern submits a new leave request
 // ----------------------------------------------------------------
-router.post('/leave', authenticateToken, async (req, res) => {
-  const { reason, fromDate, toDate, reportingTime } = req.body;
+const leaveDocUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('document');
+const maybeLeaveDoc = (req, res, next) => {
+  if (!req.is('multipart/form-data')) return next();
+  leaveDocUpload(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Supporting document must be 5 MB or smaller.' : 'Could not read the uploaded document.' });
+    next();
+  });
+};
 
-  if (!reason || !reason.trim() || !fromDate || !toDate || !reportingTime) {
-    return res.status(400).json({ error: 'Reason, From Date, To Date, and Reporting Time are all required.' });
+router.post('/leave', authenticateToken, maybeLeaveDoc, async (req, res) => {
+  const { reason, fromDate, toDate } = req.body;
+  const leaveType = ['Emergency', 'Unpaid'].includes(req.body.leaveType) ? req.body.leaveType : 'Regular';
+  const reportingTime = (req.body.reportingTime || '').trim() || 'Next working day';
+
+  if (!LEAVE_ROLES.includes(req.user.role)) {
+    return res.status(403).json({ error: 'Leave applications are only available to employees.' });
+  }
+  if (!reason || !reason.trim() || !fromDate || !toDate) {
+    return res.status(400).json({ error: 'Leave type, From date, To date and Reason are required.' });
   }
 
   const reasonCheck = validateTextLength(reason, 1000, 'Leave reason', true);
@@ -162,32 +182,35 @@ router.post('/leave', authenticateToken, async (req, res) => {
     return res.status(400).json({ error: reasonCheck.error });
   }
 
-  // Validate dates
-  const start = new Date(fromDate);
-  const end = new Date(toDate);
-  if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-    return res.status(400).json({ error: 'Invalid date format provided.' });
-  }
-
-  if (start > end) {
-    return res.status(400).json({ error: 'From Date cannot be after To Date.' });
-  }
-
   try {
-    // Insert into database
+    // All balance / overlap / date checks are server-side; nothing from the client is trusted
+    const check = await validateApplication({ userId: req.user.id, leaveType, fromDate, toDate });
+    if (!check.ok) return res.status(400).json({ error: check.error, balance: check.summary || null });
+
+    let documentUrl = null;
+    if (req.file) {
+      try {
+        const stored = await processAndStoreSecureUpload({
+          fileBuffer: req.file.buffer, originalFilename: req.file.originalname, declaredMime: req.file.mimetype,
+          prefix: 'leave', allowedTypes: ['pdf', 'jpg', 'png', 'doc', 'docx']
+        });
+        documentUrl = stored.fileUrl;
+      } catch (upErr) {
+        return res.status(400).json({ error: upErr.message || 'Supporting document was rejected.' });
+      }
+    }
+
     const [result] = await pool.query(
-      `INSERT INTO leave_requests 
-       (user_id, reason, requested_from_date, requested_to_date, final_from_date, final_to_date, reporting_time, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending')`,
-      [
-        req.user.id,
-        reason.trim(),
-        fromDate,
-        toDate,
-        fromDate,
-        toDate,
-        reportingTime.trim()
-      ]
+      `INSERT INTO leave_requests
+       (user_id, reason, requested_from_date, requested_to_date, final_from_date, final_to_date, reporting_time, status,
+        leave_type, leave_days, pay_status, document_url, balance_policy)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, ?, ?, 'v1')`,
+      [req.user.id, reason.trim(), fromDate, toDate, fromDate, toDate, reportingTime,
+       leaveType, check.days, leaveType === 'Emergency' ? 'Pending' : null, documentUrl]
+    );
+    await pool.query(
+      "INSERT INTO leave_approval_history (leave_request_id, action, actor_id, actor_role, balance_before, balance_after) VALUES (?, 'Submitted', ?, ?, ?, ?)",
+      [result.insertId, req.user.id, req.user.role, check.summary.available, check.summary.available]
     );
 
     const newRequestId = result.insertId;
@@ -228,7 +251,9 @@ router.post('/leave', authenticateToken, async (req, res) => {
         requested_to_date: toDate,
         final_from_date: fromDate,
         final_to_date: toDate,
-        reporting_time: reportingTime.trim(),
+        reporting_time: reportingTime,
+        leave_type: leaveType,
+        leave_days: check.days,
         status: 'Pending',
         created_at: new Date().toISOString()
       },
@@ -236,8 +261,13 @@ router.post('/leave', authenticateToken, async (req, res) => {
     });
 
     res.status(201).json({
-      message: 'Leave request submitted successfully with status Pending!',
-      requestId: newRequestId
+      message: leaveType === 'Emergency'
+        ? 'Emergency leave submitted. It becomes paid only if approved.'
+        : leaveType === 'Unpaid'
+        ? `Unpaid leave for ${check.days} day${check.days === 1 ? '' : 's'} submitted for approval. Your paid balance is not used.`
+        : `Leave request for ${check.days} day${check.days === 1 ? '' : 's'} submitted for approval.`,
+      requestId: newRequestId,
+      days: check.days
     });
   } catch (err) {
     console.error('Leave submission error:', err);
@@ -309,7 +339,7 @@ router.get('/admin/past', authenticateToken, requireRoles(['Admin', 'HR']), asyn
       FROM leave_requests r
       JOIN users u ON r.user_id = u.id
       LEFT JOIN users u_act ON r.action_by = u_act.id
-      WHERE r.status IN ('Approved', 'Rejected')
+      WHERE r.status IN ('Approved', 'Rejected', 'Cancelled')
     `;
     const params = [];
 
@@ -381,40 +411,21 @@ router.put('/leave/:id/decision', authenticateToken, requireRoles(['Admin', 'HR'
       });
     }
 
-    // Determine final values
-    const approvedFrom = finalFromDate || current.requested_from_date;
-    const approvedTo = finalToDate || current.requested_to_date;
-    const reportTime = reportingTime ? reportingTime.trim() : current.reporting_time;
-    const remark = hrRemark ? hrRemark.trim() : null;
-
-    // Validate dates if modified
-    const start = new Date(approvedFrom);
-    const end = new Date(approvedTo);
-    if (start > end) {
-      return res.status(400).json({ error: 'Final From Date cannot be after Final To Date.' });
+    if (current.user_id === req.user.id) {
+      return res.status(403).json({ error: 'You can’t decide your own leave request.' });
     }
+    if (finalFromDate && !isValidYmd(String(finalFromDate))) return res.status(400).json({ error: 'Invalid final From date.' });
+    if (finalToDate && !isValidYmd(String(finalToDate))) return res.status(400).json({ error: 'Invalid final To date.' });
 
-    // 2. Update record
-    await pool.query(
-      `UPDATE leave_requests
-       SET status = ?,
-           final_from_date = ?,
-           final_to_date = ?,
-           reporting_time = ?,
-           hr_remark = ?,
-           action_by = ?,
-           decision_at = NOW()
-       WHERE id = ?`,
-      [
-        status,
-        approvedFrom,
-        approvedTo,
-        reportTime,
-        remark,
-        req.user.id,
-        requestId
-      ]
-    );
+    const remark = hrRemark ? hrRemark.trim() : null;
+    const outcome = await decideLeave({
+      requestId, status, actor: req.user, remark,
+      finalFrom: finalFromDate, finalTo: finalToDate, reportingTime: reportingTime ? reportingTime.trim() : null
+    });
+    if (outcome.error) return res.status(outcome.code || 400).json({ error: outcome.error, balance: outcome.balance });
+    const approvedFrom = outcome.request.final_from_date;
+    const approvedTo = outcome.request.final_to_date;
+    const reportTime = outcome.request.reporting_time;
 
     // 3. Dispatch Email to Employee
     if (current.employee_email) {
@@ -449,8 +460,11 @@ router.put('/leave/:id/decision', authenticateToken, requireRoles(['Admin', 'HR'
       finalToDate: approvedTo,
       reportingTime: reportTime,
       hrRemark: remark,
+      payStatus: outcome.request.pay_status,
+      balanceAfter: outcome.balanceAfter,
       actionByName: req.user.full_name || req.user.role
     });
+    emitToUser(current.user_id, 'leave:balance-updated', { balance: outcome.balanceAfter });
 
     // Also broadcast queue update to Admin/HR consoles
     broadcastRequestEvent({
@@ -462,14 +476,165 @@ router.put('/leave/:id/decision', authenticateToken, requireRoles(['Admin', 'HR'
     });
 
     res.json({
-      message: `Leave request has been marked as ${status}! (Email notification dispatched)`,
+      message: `Leave request ${status.toLowerCase()}.`,
       requestId,
-      status
+      status,
+      payStatus: outcome.request.pay_status,
+      balanceBefore: outcome.balanceBefore,
+      balanceAfter: outcome.balanceAfter
     });
 
   } catch (err) {
     console.error('Leave decision error:', err);
     res.status(500).json({ error: 'Failed to record decision.' });
+  }
+});
+
+// =========================================================================
+// LEAVE BALANCE, LEDGER, CANCELLATION, HISTORY
+// =========================================================================
+const canManageLeave = (actor, targetRole) => actor.role === 'Admin' || (actor.role === 'HR' && targetRole !== 'HR');
+
+// Employee: own balance summary + allocation history + ledger
+router.get('/leave/balance', authenticateToken, async (req, res) => {
+  try {
+    const [summary, allocations, ledger] = await Promise.all([
+      getBalanceSummary(req.user.id), getAllocationHistory(req.user.id), getLedger(req.user.id, 50)
+    ]);
+    res.json({ summary, allocations, ledger });
+  } catch (err) {
+    console.error('Leave balance error:', err);
+    res.status(500).json({ error: 'Failed to load leave balance.' });
+  }
+});
+
+// Employee: preview leave days for a range (Sundays + company holidays excluded)
+router.get('/leave/preview', authenticateToken, async (req, res) => {
+  const { from, to } = req.query;
+  if (!isValidYmd(String(from || '')) || !isValidYmd(String(to || '')) || from > to) return res.json({ days: 0 });
+  try {
+    const { days } = await countLeaveDays(from, to);
+    res.json({ days });
+  } catch { res.json({ days: 0 }); }
+});
+
+// Admin/HR: any employee's balance, allocation history, ledger and leave history
+router.get('/leave/admin/employee/:userId', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  try {
+    const [[emp]] = await pool.query('SELECT id, full_name, employee_id, role, designation, avatar_url FROM users WHERE id = ?', [req.params.userId]);
+    if (!emp) return res.status(404).json({ error: 'Employee not found.' });
+    const [summary, allocations, ledger, [history]] = await Promise.all([
+      getBalanceSummary(emp.id), getAllocationHistory(emp.id), getLedger(emp.id, 100),
+      pool.query(
+        `SELECT id, leave_type, status, pay_status, leave_days, reason, hr_remark,
+                DATE_FORMAT(final_from_date,'%Y-%m-%d') AS final_from_date, DATE_FORMAT(final_to_date,'%Y-%m-%d') AS final_to_date, created_at, decision_at
+         FROM leave_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 200`, [emp.id])
+    ]);
+    res.json({ employee: emp, summary, allocations, ledger, history });
+  } catch (err) {
+    console.error('Admin leave employee error:', err);
+    res.status(500).json({ error: 'Failed to load employee leave details.' });
+  }
+});
+
+// Admin/HR: every leave of every employee + per-employee balances (Leaves page)
+router.get('/leave/admin/all', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  try {
+    await ensureLeaveSchema();
+    const [leaves] = await pool.query(
+      `SELECT r.id, r.user_id, r.leave_type, r.status, r.pay_status, r.leave_days, r.reason, r.hr_remark, r.document_url,
+              r.balance_policy, r.reporting_time,
+              DATE_FORMAT(r.final_from_date,'%Y-%m-%d') AS from_date, DATE_FORMAT(r.final_to_date,'%Y-%m-%d') AS to_date,
+              r.created_at, r.decision_at, r.cancelled_at,
+              u.full_name AS employee_name, u.employee_id, u.role AS employee_role, u.designation, u.avatar_url, u.status AS employee_status,
+              a.full_name AS action_by_name
+       FROM leave_requests r
+       JOIN users u ON u.id = r.user_id
+       LEFT JOIN users a ON a.id = r.action_by
+       ORDER BY r.final_from_date DESC, r.id DESC
+       LIMIT 2000`);
+    const [employees] = await pool.query(
+      `SELECT u.id, u.full_name, u.employee_id, u.role, u.designation, u.avatar_url, u.status,
+              COALESCE(b.available_days,0) AS available, COALESCE(b.total_allocated,0) AS total_allocated, COALESCE(b.total_used,0) AS total_used,
+              COALESCE((SELECT carried_in FROM leave_allocations la WHERE la.user_id = u.id AND la.alloc_month = ?), 0) AS carried_forward,
+              COALESCE((SELECT days FROM leave_allocations la WHERE la.user_id = u.id AND la.alloc_month = ?), 0) AS this_month,
+              (SELECT COALESCE(SUM(days),0) FROM leave_transactions t WHERE t.user_id = u.id AND t.txn_type = 'ADJUSTMENT') AS adjustments,
+              (SELECT COALESCE(SUM(leave_days),0) FROM leave_requests x WHERE x.user_id = u.id AND x.pay_status = 'Unpaid') AS unpaid_days,
+              (SELECT COUNT(*) FROM leave_requests x WHERE x.user_id = u.id AND x.status = 'Pending') AS pending_count
+       FROM users u LEFT JOIN leave_balances b ON b.user_id = u.id
+       WHERE u.role IN (?) AND u.status IN ('Active','Locked')
+       ORDER BY u.full_name`, [monthOf(istTodayStr()), monthOf(istTodayStr()), LEAVE_ROLES]);
+    res.json({ leaves, employees });
+  } catch (err) {
+    console.error('Admin all leaves error:', err);
+    res.status(500).json({ error: 'Failed to load leaves.' });
+  }
+});
+
+// Admin/HR: manually add or remove paid leave days (audited in the ledger)
+router.post('/leave/admin/employee/:userId/adjust', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (!reason) return res.status(400).json({ error: 'Please give a reason for the adjustment.' });
+  if (reason.length > 200) return res.status(400).json({ error: 'Reason must be 200 characters or fewer.' });
+  try {
+    const [[emp]] = await pool.query('SELECT id, role, status FROM users WHERE id = ?', [req.params.userId]);
+    if (!emp || !LEAVE_ROLES.includes(emp.role)) return res.status(404).json({ error: 'Employee not found.' });
+    if (emp.id === req.user.id) return res.status(403).json({ error: 'You can’t adjust your own leave balance.' });
+    if (!canManageLeave(req.user, emp.role)) return res.status(403).json({ error: 'HR leave balances can only be adjusted by Admin.' });
+    const out = await adjustBalance({ userId: emp.id, delta: req.body?.delta, reason, actor: req.user });
+    if (out.error) return res.status(out.code || 400).json({ error: out.error, balance: out.balance });
+    emitToUser(emp.id, 'leave:balance-updated', { balance: out.balanceAfter });
+    broadcastRequestEvent({ type: 'LEAVE_STATUS_UPDATED', event: 'leave-request:updated', targetRoles: ['Admin', 'HR'] });
+    res.json({ message: `${out.delta > 0 ? 'Added' : 'Removed'} ${Math.abs(out.delta)} day${Math.abs(out.delta) === 1 ? '' : 's'}. New balance: ${out.balanceAfter}.`, ...out });
+  } catch (err) {
+    console.error('Leave adjust error:', err);
+    res.status(500).json({ error: 'Failed to adjust leave balance.' });
+  }
+});
+
+// Approval/audit trail of one request (owner or Admin/HR)
+router.get('/leave/:id/history', authenticateToken, async (req, res) => {
+  try {
+    await ensureLeaveSchema();
+    const [[r]] = await pool.query('SELECT user_id FROM leave_requests WHERE id = ?', [req.params.id]);
+    if (!r) return res.status(404).json({ error: 'Leave request not found.' });
+    if (r.user_id !== req.user.id && !['Admin', 'HR'].includes(req.user.role)) return res.status(403).json({ error: 'Not allowed.' });
+    res.json({ history: await getApprovalHistory(req.params.id) });
+  } catch (err) {
+    console.error('Leave history error:', err);
+    res.status(500).json({ error: 'Failed to load history.' });
+  }
+});
+
+// Cancel: employee withdraws own pending request; Admin/HR cancels pending or approved (restores balance)
+router.post('/leave/:id/cancel', authenticateToken, async (req, res) => {
+  const remark = typeof req.body?.remark === 'string' ? req.body.remark.trim().slice(0, 1000) : null;
+  try {
+    await ensureLeaveSchema();
+    const [[target]] = await pool.query('SELECT u.role FROM leave_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?', [req.params.id]);
+    if (!target) return res.status(404).json({ error: 'Leave request not found.' });
+    const actor = ['Admin', 'HR'].includes(req.user.role) && !canManageLeave(req.user, target.role)
+      ? { ...req.user, role: 'Employee' } // HR can't manage HR leave; treated as owner-only
+      : req.user;
+    const out = await cancelLeave({ requestId: req.params.id, actor, remark });
+    if (out.error) return res.status(out.code || 400).json({ error: out.error });
+    emitToUser(out.userId, 'leave:balance-updated', { balance: out.balanceAfter });
+    broadcastRequestEvent({ type: 'LEAVE_STATUS_UPDATED', event: 'leave-request:updated', requestId: Number(req.params.id), status: 'Cancelled', targetRoles: ['Admin', 'HR'] });
+    res.json({ message: out.restored > 0 ? `Leave cancelled. ${out.restored} day${out.restored === 1 ? '' : 's'} returned to the balance.` : 'Leave request cancelled.', restored: out.restored, balance: out.balanceAfter });
+  } catch (err) {
+    console.error('Leave cancel error:', err);
+    res.status(500).json({ error: 'Failed to cancel leave request.' });
+  }
+});
+
+// Admin: run this month's allocation now (idempotent; the scheduler does this automatically)
+router.post('/leave/admin/run-allocation', authenticateToken, requireRoles(['Admin']), async (req, res) => {
+  try {
+    const result = await runMonthlyAllocation();
+    res.json({ message: result.granted ? `Allocated ${result.granted} paid leave${result.granted === 1 ? '' : 's'} for ${result.month}.` : `Everyone already has their ${result.month} allocation.`, ...result });
+  } catch (err) {
+    console.error('Manual leave allocation error:', err);
+    res.status(500).json({ error: 'Allocation failed.' });
   }
 });
 

@@ -1738,15 +1738,16 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
     // 3. Fetch approved leaves for this user in this month
     const [leaveRows] = await pool.query(
       `SELECT id, reason, 
-              DATE_FORMAT(requested_from_date, '%Y-%m-%d') as from_date_str, 
-              DATE_FORMAT(requested_to_date, '%Y-%m-%d') as to_date_str, 
-              reporting_time, status, hr_remark
+              DATE_FORMAT(final_from_date, '%Y-%m-%d') as from_date_str, 
+              DATE_FORMAT(final_to_date, '%Y-%m-%d') as to_date_str, 
+              reporting_time, status, hr_remark, leave_type
        FROM leave_requests
-       WHERE user_id = ? AND status = 'Approved'
+       WHERE user_id = ?
+         AND (status = 'Approved' OR (status = 'Rejected' AND leave_type = 'Emergency'))
          AND (
-           DATE_FORMAT(requested_from_date, '%Y-%m') = ? OR
-           DATE_FORMAT(requested_to_date, '%Y-%m') = ? OR
-           (requested_from_date <= ? AND requested_to_date >= ?)
+           DATE_FORMAT(final_from_date, '%Y-%m') = ? OR
+           DATE_FORMAT(final_to_date, '%Y-%m') = ? OR
+           (final_from_date <= ? AND final_to_date >= ?)
          )`,
       // Real last day of the month (e.g. 2026-11-30) — '-31' is an invalid DATE in 30-day months and Feb
       [resolvedUserId, monthTarget, monthTarget, `${monthTarget}-${String(new Date(yearNum, monthNum, 0).getDate()).padStart(2, '0')}`, `${monthTarget}-01`]
@@ -1791,6 +1792,9 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
     let totalPresent = 0;
     let totalAbsent = 0;
     let totalLeaves = 0;
+    let totalPaidLeaves = 0;
+    let totalPaidEmergency = 0;
+    let totalUnpaidLeaves = 0;
     let totalHolidays = 0;
     let totalWorkingDays = 0;
 
@@ -1801,9 +1805,12 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
       const holiday = holidaysMap[dateStr] || null;
 
       // Check if date falls in any approved leave range
-      const leave = leaveRows.find(l => {
-        return l.from_date_str && l.to_date_str && dateStr >= l.from_date_str && dateStr <= l.to_date_str;
-      }) || null;
+      // Approved leave wins over a rejected-emergency marker on the same date
+      const inRange = (l) => l.from_date_str && l.to_date_str && dateStr >= l.from_date_str && dateStr <= l.to_date_str;
+      const leave = leaveRows.find(l => l.status === 'Approved' && inRange(l)) || null;
+      const rejectedEmergency = leave ? null : (leaveRows.find(l => l.status === 'Rejected' && inRange(l)) || null);
+      // PL = approved regular, PEL = approved emergency, UL = rejected emergency and absent
+      const leaveCode = leave ? (leave.leave_type === 'Emergency' ? 'PEL' : leave.leave_type === 'Unpaid' ? 'UL' : 'PL') : null;
 
       const attRecord = attendanceMap[dateStr] || null;
       const isFuture = dateStr > todayStr;
@@ -1835,6 +1842,7 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
       } else if (leave) {
         dayStatus = 'Leave';
         totalLeaves++;
+        if (leaveCode === 'PEL') totalPaidEmergency++; else if (leaveCode === 'UL') totalUnpaidLeaves++; else totalPaidLeaves++;
       } else if (isWeekend) {
         dayStatus = 'Weekend';
       } else if (isFuture) {
@@ -1846,7 +1854,9 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
         dayStatus = 'Absent';
         isAbsent = true;
         totalAbsent++;
+        if (rejectedEmergency) totalUnpaidLeaves++;
       }
+      const dayLeaveCode = leaveCode || (isAbsent && rejectedEmergency ? 'UL' : null);
 
       daysMap[dateStr] = {
         dateStr,
@@ -1859,7 +1869,8 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
         isLate,
         isOutOfTime,
         holiday: holiday ? { name: holiday.name, type: holiday.type } : null,
-        leave: leave ? { reason: leave.reason, reporting_time: leave.reporting_time } : null,
+        leave: leave ? { reason: leave.reason, reporting_time: leave.reporting_time, type: leave.leave_type || 'Regular', code: leaveCode } : null,
+        leave_code: dayLeaveCode,
         check_in_time: attRecord?.check_in_time || null,
         punch_in_time: attRecord?.check_in_time || null,
         check_out_time: attRecord?.check_out_time || null,
@@ -1894,6 +1905,9 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
       totalPresent,
       totalAbsent,
       totalLeaves,
+      totalPaidLeaves,
+      totalPaidEmergency,
+      totalUnpaidLeaves,
       totalHolidays,
       totalWorkingDays,
       days: daysMap
