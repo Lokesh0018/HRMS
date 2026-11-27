@@ -1,17 +1,95 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Award, Sparkles, TrendingUp, Users, Plus, CheckCircle,
-  AlertTriangle, Loader2, Star, Zap, Shield, Trophy,
-  ArrowUpRight, Clock, Search, Target, ChevronRight, Activity,
-  CheckCircle2, FileText, CheckSquare, Layers, Calendar,
-  Filter, Eye, Info, RefreshCw, BarChart2
+  Award, Sparkles, TrendingUp, Users, AlertTriangle, Loader2, Star, Zap, Trophy,
+  Search, CheckCircle2, CheckSquare, Calendar, Info, Crown, Target, Brain,
+  Handshake, Lightbulb, UserCheck
 } from 'lucide-react';
 import { api } from '../../api/client';
-import { useTheme } from '../../context/ThemeContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 
+/* ------------------------------------------------------------------ */
+/* Presentation helpers                                                */
+/* ------------------------------------------------------------------ */
+
+const FIELD =
+  'h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+
+const LABEL = 'mb-1.5 block text-xs font-semibold text-slate-700';
+
+const BADGE_ICONS = {
+  'Deliverable Quality & Bug-Free Execution': Star,
+  'Sprint Velocity & On-Time Completion': Zap,
+  'Problem Solving & Architecture': Brain,
+  'Peer Review & Team Collaboration': Handshake,
+  'Process Initiative & Innovation': Lightbulb,
+  'Milestone Target Accomplishment': Trophy
+};
+
+const MEDAL = {
+  1: 'bg-amber-400 text-[#3B2A00]',
+  2: 'bg-slate-300 text-slate-800',
+  3: 'bg-orange-300 text-orange-950'
+};
+
+const ROLE_TONE = {
+  Intern: 'border-sky-100 bg-sky-50 text-sky-700',
+  Staff: 'border-blue-100 bg-blue-50 text-[#1A56B7]'
+};
+
+function RankChip({ rank }) {
+  return (
+    <span
+      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold tabular-nums ${MEDAL[rank] || 'bg-slate-100 text-slate-600'}`}
+      aria-label={`Rank ${rank}`}
+    >
+      {rank <= 3 ? <span>{rank}</span> : <span>#{rank}</span>}
+    </span>
+  );
+}
+
+function RoleChip({ role }) {
+  return (
+    <span className={`inline-flex rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold ${ROLE_TONE[role] || 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+      {role}
+    </span>
+  );
+}
+
+function StatCard({ icon, tone, label, value, note, loading }) {
+  return (
+    <div className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+          {loading
+            ? <span className="mt-1.5 block h-7 w-16 animate-pulse rounded-md bg-slate-100" />
+            : <p className="mt-1 truncate font-display text-2xl font-bold tabular-nums text-[#0F172A]">{value}</p>}
+        </div>
+        <span className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border sm:flex ${tone}`}>
+          {React.createElement(icon, { size: 19, 'aria-hidden': true })}
+        </span>
+      </div>
+      <p className="mt-3 truncate border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">{note}</p>
+    </div>
+  );
+}
+
+function CardHeader({ icon, title, subtitle, children }) {
+  return (
+    <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="flex min-w-0 items-start gap-2.5">
+        {React.createElement(icon, { size: 18, className: 'mt-0.5 shrink-0 text-[#246BDE]', 'aria-hidden': true })}
+        <div className="min-w-0">
+          <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{title}</h2>
+          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 export default function PerformancePointsManager() {
-  const { themeConfig } = useTheme();
 
   const [employees, setEmployees] = useState([]);
   const [history, setHistory] = useState([]);
@@ -313,149 +391,158 @@ export default function PerformancePointsManager() {
 
   const hasAnyPointsInPeriod = graphData.totalPeriodPointsAwarded > 0;
 
+
+  const topRanked = graphData.ranking[0];
+  const earnersCount = graphData.ranking.filter((e) => e.period_points > 0).length;
+  const periodTitle = graphData.periodConfig?.title || 'the selected period';
+
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-7xl mx-auto pb-12">
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
 
-      {/* Header */}
-      <div className="vibrant-glass-card p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-cyan-400/15 via-blue-500/10 to-transparent rounded-full blur-3xl pointer-events-none"></div>
+      {/* ================= Banner ================= */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
+        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
+        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
 
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="p-2 rounded-2xl shadow-xs" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <TrendingUp size={20} />
+        <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="max-w-2xl space-y-1.5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+              <TrendingUp size={12} className="text-blue-300" aria-hidden="true" />
+              Merit and evaluation
             </div>
-            <span className="text-xs font-black uppercase tracking-widest" style={{ color: themeConfig.primary }}>
-              Workforce Merit & Evaluation Analytics
-            </span>
+            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Performance points</h1>
+            <p className="text-xs text-slate-300 lg:text-sm">
+              Track points over time, award points for tasks or achievements, and see how staff and interns rank for any period.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
-            Performance Points Manager
-          </h1>
-          <p className="text-slate-500 text-xs sm:text-sm mt-1 font-medium">
-            Monitor real-time performance line graphs, evaluate task achievements, and inspect employee merit rankings across customizable periods.
-          </p>
-        </div>
 
-        <div className="flex items-center gap-3 relative z-10">
-          <div className="px-4 py-2.5 bg-white/90 rounded-2xl border border-sky-200 text-center shadow-xs">
-            <span className="text-[10px] font-black text-sky-600 uppercase tracking-wider block">Roster Size</span>
-            <span className="text-lg font-black text-slate-950 font-mono">{employees.length} Members</span>
+          <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3.5 py-2 text-xs">
+              <Users size={15} className="text-blue-200" aria-hidden="true" />
+              <span className="text-slate-300">Roster size</span>
+              <span className="font-display text-sm font-bold tabular-nums text-white">{employees.length} members</span>
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
+      {/* ================= Summary cards ================= */}
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5" aria-label="Points summary">
+        <StatCard icon={Users} tone="bg-blue-50 text-[#246BDE] border-blue-100" label="Roster" value={employees.length} note="Staff and interns eligible for points" loading={loading} />
+        <StatCard icon={Sparkles} tone="bg-emerald-50 text-emerald-600 border-emerald-100" label="Points awarded" value={`${graphData.totalPeriodPointsAwarded} pts`} note={`During ${periodTitle}`} loading={loading} />
+        <StatCard icon={UserCheck} tone="bg-indigo-50 text-indigo-600 border-indigo-100" label="Members earning" value={earnersCount} note={`of ${graphData.ranking.length} ranked this period`} loading={loading} />
+        <StatCard
+          icon={Crown}
+          tone="bg-amber-50 text-amber-600 border-amber-100"
+          label="Top performer"
+          value={topRanked && topRanked.period_points > 0 ? `${topRanked.period_points} pts` : '0 pts'}
+          note={topRanked && topRanked.period_points > 0 ? topRanked.full_name : 'No points awarded yet'}
+          loading={loading}
+        />
+      </section>
+
+      {/* ================= Feedback ================= */}
       {feedback.text && (
-        <div className={`p-4 rounded-3xl text-xs sm:text-sm font-bold flex items-center gap-2.5 shadow-sm animate-in fade-in ${feedback.type === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-          }`}>
-          {feedback.type === 'error' ? <AlertTriangle size={18} className="shrink-0 text-red-600" /> : <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />}
+        <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${feedback.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}
+        >
+          {feedback.type === 'error'
+            ? <AlertTriangle size={16} className="shrink-0 text-rose-600" aria-hidden="true" />
+            : <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden="true" />}
           <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* 1. PROFESSIONAL MULTI-EMPLOYEE PERFORMANCE LINE GRAPH & FILTER DROPDOWN   */}
-      {/* ========================================================================= */}
-      <div className="vibrant-glass-card p-6 sm:p-8 space-y-6 relative overflow-hidden border border-slate-200/90 shadow-xl">
+      {/* ================= Trend chart + period rankings ================= */}
+      <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <CardHeader
+          icon={TrendingUp}
+          title="Points trend"
+          subtitle="One colour-coded line per employee across the selected period."
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="ppm-period" className="sr-only">Period</label>
+            <select
+              id="ppm-period"
+              value={selectedPeriod}
+              onChange={(e) => setSelectedPeriod(e.target.value)}
+              className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-medium text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
+            >
+              <option value="today">Today</option>
+              <option value="specific">Specific date</option>
+              <option value="last_week">Last week (Mon - Sat)</option>
+              <option value="last_month">Last one month</option>
+            </select>
 
-        {/* Graph Header: Title & Period Filter Dropdown */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-4 border-b border-slate-100/90">
-          <div>
-            <div className="flex items-center gap-2">
-              <TrendingUp size={20} style={{ color: themeConfig.primary }} />
-              <h2 className="text-lg font-black text-slate-950 tracking-tight">
-                Employee Performance Points Trajectory
-              </h2>
-
-            </div>
-            <p className="text-xs text-slate-500 mt-1 font-medium">
-              Individual color-coded performance progression lines for each employee across the selected timeframe.
-            </p>
-          </div>
-
-          {/* Period Filter Dropdown & Specific Date Picker */}
-          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
-
-            {/* Filter Dropdown */}
-            <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-2xl border border-slate-200 shadow-xs">
-              <Filter size={14} className="text-slate-500" />
-              <span className="text-xs font-bold text-slate-600">Period:</span>
-              <select
-                value={selectedPeriod}
-                onChange={(e) => setSelectedPeriod(e.target.value)}
-                className="bg-transparent border-0 font-black text-xs text-slate-900 focus:outline-none cursor-pointer pr-2"
-              >
-                <option value="today">1. Today</option>
-                <option value="specific">2. Specific Date</option>
-                <option value="last_week">3. Last Week (Mon - Sat)</option>
-                <option value="last_month">4. Last One Month</option>
-              </select>
-            </div>
-
-            {/* Specific Date Picker (Visible when 'specific' selected) */}
             {selectedPeriod === 'specific' && (
-              <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-2xl border border-sky-300 shadow-xs animate-in fade-in">
-                <Calendar size={14} className="text-sky-600" />
+              <div className="relative">
+                <label htmlFor="ppm-specific-date" className="sr-only">Date</label>
+                <Calendar size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                 <input
+                  id="ppm-specific-date"
                   type="date"
                   value={specificDate}
                   onChange={(e) => setSpecificDate(e.target.value)}
-                  className="bg-transparent border-0 font-black text-xs text-slate-900 focus:outline-none cursor-pointer"
+                  className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs font-medium text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
                 />
               </div>
             )}
 
-            {/* Total Period Points Summary Pill */}
-            <div className="px-3.5 py-2 rounded-2xl bg-slate-950 text-white font-mono text-xs font-black shadow-xs flex items-center gap-1.5">
-              <Sparkles size={13} className="text-cyan-400" />
-              <span>{graphData.totalPeriodPointsAwarded} pts Awarded</span>
-            </div>
-
+            <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-100 bg-blue-50 px-3 text-xs font-semibold tabular-nums text-[#1A56B7]">
+              <Sparkles size={13} aria-hidden="true" />
+              {graphData.totalPeriodPointsAwarded} pts awarded
+            </span>
           </div>
-        </div>
+        </CardHeader>
 
-        {/* Interactive Responsive SVG Line Graph Container */}
         {loading ? (
-          <div className="py-24 text-center text-slate-400 font-bold">
-            <Loader2 size={28} className="animate-spin mx-auto mb-3 text-sky-600" />
-            <span>Generating real-time performance line trajectories...</span>
+          <div className="space-y-4 p-5 sm:p-6" aria-busy="true">
+            <span className="sr-only">Loading performance data…</span>
+            <div className="h-[260px] animate-pulse rounded-lg bg-slate-100" />
+            <div className="flex flex-wrap gap-2">
+              {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-8 w-32 animate-pulse rounded-lg bg-slate-100" />)}
+            </div>
+            <div className="h-40 animate-pulse rounded-lg bg-slate-100" />
           </div>
         ) : employees.length === 0 ? (
-          <div className="py-16 text-center text-slate-400 font-bold">
-            No active personnel found.
+          <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
+              <Users size={20} aria-hidden="true" />
+            </span>
+            <p className="mt-3 text-sm font-semibold text-[#0F172A]">No active personnel found</p>
+            <p className="mt-1 text-xs text-slate-500">Staff and interns will appear here once they are on the roster.</p>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-5 p-5 sm:p-6">
 
-            {/* SVG Plot Arena */}
-            <div ref={plotContainerRef} className="w-full bg-slate-950 rounded-3xl p-4 sm:p-6 shadow-2xl border border-slate-800 relative overflow-hidden">
+            {/* Plot area */}
+            <div ref={plotContainerRef} className="relative w-full overflow-hidden rounded-lg border border-slate-100 bg-[#F8FAFC] p-3 sm:p-5">
 
-              {/* Tooltip Floating Card (Intelligent Boundary-Aware & Clamped) */}
+              {/* Tooltip (boundary-aware, clamped) */}
               {hoveredPoint && (
                 <div
                   ref={tooltipRef}
-                  className={`absolute z-30 pointer-events-none p-3 rounded-2xl bg-slate-900/95 text-white border border-slate-700 shadow-2xl backdrop-blur-md space-y-1 text-xs transition-all duration-100 ease-out max-w-[240px] ${
-                    tooltipPos.visible ? 'opacity-100 scale-100' : 'opacity-0 scale-95'
-                  }`}
+                  className={`pointer-events-none absolute z-30 max-w-[240px] space-y-1 rounded-lg border border-[#1E3A6E] bg-[#0B1B3A] p-3 text-xs text-white shadow-[0_12px_32px_-12px_rgba(7,21,47,0.6)] transition-opacity duration-100 ease-out ${tooltipPos.visible ? 'opacity-100' : 'opacity-0'}`}
                   style={{
                     left: `${tooltipPos.x}px`,
                     top: `${tooltipPos.y}px`,
                     transform: 'none'
                   }}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: hoveredPoint.employee.color }}></span>
-                    <strong className="text-xs font-black truncate">{hoveredPoint.employee.full_name}</strong>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: hoveredPoint.employee.color }}></span>
+                    <strong className="truncate text-xs font-semibold">{hoveredPoint.employee.full_name}</strong>
                   </div>
-                  <div className="text-[10px] text-slate-400 font-mono truncate">
-                    ID: {hoveredPoint.employee.employee_id || 'Staff'} • {hoveredPoint.employee.role}
+                  <div className="truncate text-[10.5px] text-slate-300">
+                    ID: {hoveredPoint.employee.employee_id || 'Staff'} · {hoveredPoint.employee.role}
                   </div>
-                  <div className="pt-1 border-t border-slate-800 flex items-center justify-between gap-4 font-mono text-[11px]">
-                    <span className="text-slate-400">{hoveredPoint.timeLabel}:</span>
-                    <strong className="text-cyan-300 font-black">+{hoveredPoint.points} pts</strong>
+                  <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-1 text-[11px]">
+                    <span className="text-slate-300">{hoveredPoint.timeLabel}:</span>
+                    <strong className="font-semibold tabular-nums text-emerald-300">+{hoveredPoint.points} pts</strong>
                   </div>
-                  <div className="text-[10px] font-mono text-slate-400">
-                    Lifetime: <strong className="text-white">{hoveredPoint.employee.overall_points} pts</strong>
+                  <div className="text-[10.5px] text-slate-300">
+                    Lifetime: <strong className="font-semibold tabular-nums text-white">{hoveredPoint.employee.overall_points} pts</strong>
                   </div>
                 </div>
               )}
@@ -463,14 +550,16 @@ export default function PerformancePointsManager() {
               <div className="w-full overflow-x-auto">
                 <svg
                   viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-                  className="w-full h-auto min-w-[550px] overflow-visible select-none"
+                  className="h-auto w-full min-w-[550px] select-none overflow-visible"
+                  role="img"
+                  aria-label={`Points trend for ${graphData.employeeSeries.length} employees`}
                   onMouseLeave={() => {
                     setHoveredPoint(null);
                     setHoveredEmployeeId(null);
                     setTooltipPos(prev => ({ ...prev, visible: false }));
                   }}
                 >
-                  {/* Background Grid Lines (Horizontal) */}
+                  {/* Horizontal grid lines */}
                   {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
                     const y = PAD_TOP + plotHeight - ratio * plotHeight;
                     const val = Math.round(ratio * maxYValue);
@@ -481,16 +570,16 @@ export default function PerformancePointsManager() {
                           y1={y}
                           x2={PAD_LEFT + plotWidth}
                           y2={y}
-                          stroke="#334155"
+                          stroke="#CBD5E1"
                           strokeDasharray="4 4"
                           strokeWidth="1"
-                          opacity="0.4"
+                          opacity="0.8"
                         />
                         <text
                           x={PAD_LEFT - 8}
                           y={y + 4}
                           textAnchor="end"
-                          className="font-mono text-[10px] fill-slate-500 font-bold"
+                          className="fill-slate-500 text-[10px] font-medium tabular-nums"
                         >
                           {val}p
                         </text>
@@ -498,7 +587,7 @@ export default function PerformancePointsManager() {
                     );
                   })}
 
-                  {/* Vertical Time Label Tick Lines */}
+                  {/* Vertical time ticks */}
                   {graphData.timeLabels.map((label, idx) => {
                     const pointsCount = graphData.timeLabels.length;
                     const x = PAD_LEFT + (idx / Math.max(1, pointsCount - 1)) * plotWidth;
@@ -509,15 +598,15 @@ export default function PerformancePointsManager() {
                           y1={PAD_TOP}
                           x2={x}
                           y2={PAD_TOP + plotHeight}
-                          stroke="#1e293b"
+                          stroke="#E2E8F0"
                           strokeWidth="1"
-                          opacity="0.5"
+                          opacity="0.9"
                         />
                         <text
                           x={x}
                           y={PAD_TOP + plotHeight + 20}
                           textAnchor="middle"
-                          className="font-mono text-[10px] fill-slate-400 font-bold"
+                          className="fill-slate-500 text-[10px] font-medium"
                         >
                           {label}
                         </text>
@@ -525,7 +614,7 @@ export default function PerformancePointsManager() {
                     );
                   })}
 
-                  {/* Employee Line Graphs */}
+                  {/* Employee lines */}
                   {graphData.employeeSeries.map((emp) => {
                     const pathStr = getEmployeePath(emp.data);
                     const isHovered = hoveredEmployeeId === emp.id;
@@ -534,7 +623,6 @@ export default function PerformancePointsManager() {
 
                     return (
                       <g key={emp.id} className="transition-opacity duration-200">
-                        {/* Glow outline behind highlighted path */}
                         {isHovered && (
                           <path
                             d={pathStr}
@@ -543,11 +631,10 @@ export default function PerformancePointsManager() {
                             strokeWidth="8"
                             strokeLinecap="round"
                             strokeLinejoin="round"
-                            opacity="0.3"
+                            opacity="0.2"
                           />
                         )}
 
-                        {/* Main Colored Path */}
                         <path
                           d={pathStr}
                           fill="none"
@@ -559,7 +646,6 @@ export default function PerformancePointsManager() {
                           className="transition-all duration-200"
                         />
 
-                        {/* Interactive Circles on Path Checkpoints */}
                         {(emp.data || []).map((pts, ptIdx) => {
                           const x = PAD_LEFT + (ptIdx / Math.max(1, pointsCount - 1)) * plotWidth;
                           const y = PAD_TOP + plotHeight - (pts / maxYValue) * plotHeight;
@@ -572,7 +658,7 @@ export default function PerformancePointsManager() {
                               cy={y}
                               r={isDotActive ? 7 : isHovered ? 5 : 3.5}
                               fill={emp.color}
-                              stroke="#0f172a"
+                              stroke="#FFFFFF"
                               strokeWidth={isDotActive ? 2.5 : 1.5}
                               opacity={isDimmed ? 0.25 : 1}
                               className="cursor-pointer transition-all duration-150"
@@ -602,93 +688,84 @@ export default function PerformancePointsManager() {
                 </svg>
               </div>
 
-              {/* Zero-points overlay notification if empty */}
               {!hasAnyPointsInPeriod && (
-                <div className="mt-2 py-3 px-4 rounded-2xl bg-slate-900/90 border border-slate-800 text-center text-xs text-slate-400 font-medium flex items-center justify-center gap-2">
-                  <Info size={14} className="text-amber-400" />
-                  <span>No performance points recorded for this period. Baseline 0pt trajectories displayed above.</span>
+                <div role="status" className="mt-3 flex items-center justify-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs font-medium text-amber-800">
+                  <Info size={14} className="shrink-0 text-amber-600" aria-hidden="true" />
+                  <span>No performance points recorded for this period. Baseline 0 pt lines are shown above.</span>
                 </div>
               )}
-
             </div>
 
-            {/* Interactive Graph Legend (Scrollable / Wrapping) */}
+            {/* Legend */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-500 uppercase tracking-wider text-[10px]">
-                  Employee Trajectory Legend ({graphData.employeeSeries.length} Lines)
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Legend ({graphData.employeeSeries.length} lines)
                 </span>
-                <span className="text-[11px] text-slate-400 italic">
-                  Hover over an employee name to isolate their line graph
+                <span className="text-[11px] text-slate-400">
+                  Hover a name to isolate its line; click to select for awarding
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto p-1 pr-2">
+              <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto p-0.5">
                 {graphData.employeeSeries.map((emp) => {
                   const isHovered = hoveredEmployeeId === emp.id;
                   const isDimmed = hoveredEmployeeId !== null && hoveredEmployeeId !== emp.id;
 
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={emp.id}
                       onMouseEnter={() => setHoveredEmployeeId(emp.id)}
                       onMouseLeave={() => setHoveredEmployeeId(null)}
                       onClick={() => setForm(prev => ({ ...prev, userId: emp.id }))}
-                      className={`px-3 py-1.5 rounded-2xl border transition-all cursor-pointer flex items-center gap-2 text-xs select-none ${isHovered
-                          ? 'bg-slate-950 text-white border-slate-800 shadow-md scale-102 ring-2'
-                          : isDimmed
-                            ? 'opacity-40 bg-white/60 border-slate-200 text-slate-600'
-                            : 'bg-white border-slate-200 text-slate-800 hover:border-slate-300 shadow-2xs'
+                      className={`inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border px-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${isHovered
+                        ? 'border-[#246BDE] bg-blue-50 text-[#0B1B3A]'
+                        : isDimmed
+                          ? 'border-slate-200 bg-white text-slate-600 opacity-40'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                         }`}
-                      style={{ ringColor: isHovered ? emp.color : undefined }}
                     >
-                      <span
-                        className="w-3 h-3 rounded-full shrink-0 ring-2 ring-white/20 shadow-xs"
-                        style={{ backgroundColor: emp.color }}
-                      ></span>
-                      <span className="font-bold truncate max-w-[130px]">{emp.full_name}</span>
-                      <span className={`font-mono font-black text-[11px] px-1.5 py-0.2 rounded-md ${emp.period_points > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
-                        }`}>
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: emp.color }} aria-hidden="true"></span>
+                      <span className="max-w-[130px] truncate font-medium">{emp.full_name}</span>
+                      <span className={`rounded-md px-1.5 text-[10.5px] font-semibold tabular-nums ${emp.period_points > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                         {emp.period_points > 0 ? `+${emp.period_points}p` : '0p'}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* ========================================================================= */}
-            {/* EMPLOYEE RANKINGS LIST UNDER THE GRAPH (SORTED BY PERIOD POINTS)          */}
-            {/* ========================================================================= */}
-            <div className="pt-4 border-t border-slate-100 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-base font-black text-slate-950 flex items-center gap-2">
-                    <Trophy size={18} className="text-amber-500" />
-                    <span>Period Performance Standings & Rankings</span>
-                  </h3>
-                  <p className="text-xs text-slate-500 font-medium">
-                    Ranked by total points accrued during {graphData.periodConfig?.title || 'the selected period'} (Highest to Lowest).
-                  </p>
+            {/* Period rankings */}
+            <div className="space-y-3 border-t border-slate-100 pt-5">
+              <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                <div className="flex items-start gap-2.5">
+                  <Trophy size={18} className="mt-0.5 shrink-0 text-amber-500" aria-hidden="true" />
+                  <div>
+                    <h3 className="font-display text-[15px] font-bold text-[#0B1B3A]">Period standings</h3>
+                    <p className="text-xs text-slate-500">
+                      Ranked by points earned during {periodTitle} (highest to lowest).
+                    </p>
+                  </div>
                 </div>
-
-                <span className="text-xs font-mono font-bold text-slate-500 self-start sm:self-auto">
-                  {graphData.ranking.length} Ranked Personnel
+                <span className="self-start rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-slate-600 sm:self-auto">
+                  {graphData.ranking.length} ranked
                 </span>
               </div>
 
-              {/* Ranking Table / Cards */}
-              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
-                <table className="w-full text-left text-xs border-collapse">
+              {/* Desktop table */}
+              <div className="hidden overflow-hidden rounded-lg border border-slate-200 md:block">
+                <table className="w-full border-collapse text-left text-xs">
                   <thead>
-                    <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-black uppercase text-[10px] tracking-wider">
-                      <th className="py-3 px-4 w-16 text-center">Rank</th>
-                      <th className="py-3 px-4">Employee</th>
-                      <th className="py-3 px-4">Employee ID</th>
-                      <th className="py-3 px-4">Role</th>
-                      <th className="py-3 px-4 text-right">Period Points</th>
-                      <th className="py-3 px-4 text-right">Lifetime Points</th>
-                      <th className="py-3 px-4 text-center">Action</th>
+                    <tr className="bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th scope="col" className="w-16 px-4 py-3 text-center">Rank</th>
+                      <th scope="col" className="px-4 py-3">Employee</th>
+                      <th scope="col" className="px-4 py-3">Employee ID</th>
+                      <th scope="col" className="px-4 py-3">Role</th>
+                      <th scope="col" className="px-4 py-3 text-right">Period points</th>
+                      <th scope="col" className="px-4 py-3 text-right">Lifetime points</th>
+                      <th scope="col" className="px-4 py-3 text-center">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -699,81 +776,58 @@ export default function PerformancePointsManager() {
                       return (
                         <tr
                           key={emp.id}
-                          className={`hover:bg-sky-50/50 transition-colors ${isSelected ? 'bg-sky-50/80 font-bold' : ''
-                            }`}
+                          aria-selected={isSelected}
+                          className={`transition-colors ${isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50/70'}`}
                         >
-                          {/* Rank */}
-                          <td className="py-3 px-4 text-center font-black">
-                            {emp.rank === 1 ? (
-                              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-400 text-amber-950 font-black shadow-xs">
-                                🥇
-                              </span>
-                            ) : emp.rank === 2 ? (
-                              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-300 text-slate-900 font-black shadow-xs">
-                                🥈
-                              </span>
-                            ) : emp.rank === 3 ? (
-                              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-700 text-white font-black shadow-xs">
-                                🥉
-                              </span>
-                            ) : (
-                              <span className="font-mono text-slate-500">#{emp.rank}</span>
-                            )}
+                          <td className="px-4 py-3 text-center">
+                            <RankChip rank={emp.rank} />
                           </td>
 
-                          {/* Employee Name & Avatar */}
-                          <td className="py-3 px-4">
+                          <td className="px-4 py-3">
                             <div className="flex items-center gap-2.5">
-                              <div
-                                className="w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs text-white shrink-0 shadow-xs"
+                              <span
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 ring-slate-200"
                                 style={{ backgroundColor: emp.color }}
+                                aria-hidden="true"
                               >
                                 {emp.full_name?.charAt(0)}
-                              </div>
-                              <div>
-                                <strong className="text-slate-900 block truncate max-w-[160px]">{emp.full_name}</strong>
-                                <span className="text-[10px] text-slate-400 block">{emp.designation || 'Staff'}</span>
+                              </span>
+                              <div className="min-w-0">
+                                <span className={`block max-w-[180px] truncate text-[13px] text-[#0F172A] ${isTop3 ? 'font-semibold' : 'font-medium'}`}>{emp.full_name}</span>
+                                <span className="block text-[11px] text-slate-500">{emp.designation || 'Staff'}</span>
                               </div>
                             </div>
                           </td>
 
-                          {/* Employee ID */}
-                          <td className="py-3 px-4 font-mono font-bold text-slate-600">
+                          <td className="px-4 py-3 font-mono text-[11.5px] text-slate-600">
                             {emp.employee_id || 'SHM-STA'}
                           </td>
 
-                          {/* Role */}
-                          <td className="py-3 px-4">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${emp.role === 'Intern' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
-                              }`}>
-                              {emp.role}
-                            </span>
+                          <td className="px-4 py-3">
+                            <RoleChip role={emp.role} />
                           </td>
 
-                          {/* Period Points */}
-                          <td className="py-3 px-4 text-right">
-                            <span className={`font-mono font-black text-sm ${emp.period_points > 0 ? 'text-emerald-700' : 'text-slate-400'
-                              }`}>
+                          <td className="px-4 py-3 text-right">
+                            <span className={`font-display text-sm font-bold tabular-nums ${emp.period_points > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
                               {emp.period_points > 0 ? `+${emp.period_points} pts` : '0 pts'}
                             </span>
                           </td>
 
-                          {/* Lifetime Overall Points */}
-                          <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums text-[#0F172A]">
                             {emp.overall_points} pts
                           </td>
 
-                          {/* Award Points Action */}
-                          <td className="py-3 px-4 text-center">
+                          <td className="px-4 py-3 text-center">
                             <button
                               type="button"
                               onClick={() => {
                                 setForm(prev => ({ ...prev, userId: emp.id }));
                                 document.getElementById('award-points-console')?.scrollIntoView({ behavior: 'smooth' });
                               }}
-                              className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors cursor-pointer"
+                              aria-label={`Select ${emp.full_name} for awarding`}
+                              className={`inline-flex h-8 cursor-pointer items-center rounded-lg border px-3 text-[11.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${isSelected ? 'border-[#246BDE] bg-[#246BDE] text-white hover:bg-[#1A56B7]' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                             >
-                              Select
+                              {isSelected ? 'Selected' : 'Select'}
                             </button>
                           </td>
                         </tr>
@@ -782,61 +836,93 @@ export default function PerformancePointsManager() {
                   </tbody>
                 </table>
               </div>
+
+              {/* Mobile list */}
+              <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 md:hidden">
+                {graphData.ranking.map((emp) => {
+                  const isSelected = form.userId === emp.id;
+                  return (
+                    <li key={emp.id} className={`flex items-center gap-3 px-3 py-3 ${isSelected ? 'bg-blue-50/70' : ''}`}>
+                      <RankChip rank={emp.rank} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: emp.color }} aria-hidden="true" />
+                          <span className="truncate text-[13px] font-semibold text-[#0F172A]">{emp.full_name}</span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                          <RoleChip role={emp.role} />
+                          <span className="font-mono">{emp.employee_id || 'SHM-STA'}</span>
+                          <span>· {emp.designation || 'Staff'}</span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-500">
+                          <span className={`font-semibold tabular-nums ${emp.period_points > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
+                            {emp.period_points > 0 ? `+${emp.period_points} pts` : '0 pts'}
+                          </span>
+                          {' '}this period · <span className="font-semibold tabular-nums text-[#0F172A]">{emp.overall_points} pts</span> lifetime
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm(prev => ({ ...prev, userId: emp.id }));
+                          document.getElementById('award-points-console')?.scrollIntoView({ behavior: 'smooth' });
+                        }}
+                        aria-label={`Select ${emp.full_name} for awarding`}
+                        className={`inline-flex h-9 shrink-0 cursor-pointer items-center rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${isSelected ? 'border-[#246BDE] bg-[#246BDE] text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
+                      >
+                        {isSelected ? 'Selected' : 'Select'}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
 
           </div>
         )}
+      </section>
 
-      </div>
+      {/* ================= Award console + lifetime standings ================= */}
+      <div id="award-points-console" className="grid scroll-mt-6 grid-cols-1 gap-6 lg:grid-cols-12">
 
-      {/* ========================================================================= */}
-      {/* 2. AWARD PERFORMANCE POINTS CONSOLE (TASK VS MANUAL) */}
-      {/* ========================================================================= */}
-      <div id="award-points-console" className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-
-        {/* Award Entry Console (7 Cols) */}
-        <div className="lg:col-span-7 vibrant-glass-card p-6 sm:p-8 space-y-6">
-
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <Award size={18} style={{ color: themeConfig.primary }} />
-              <h2 className="text-base font-bold text-slate-950">Award Performance Points</h2>
-            </div>
-
-            {/* Option A vs Option B Toggle */}
-            <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200">
+        {/* Award form */}
+        <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-7">
+          <CardHeader icon={Award} title="Award points" subtitle="Link points to a task, or record a manual achievement.">
+            <div role="radiogroup" aria-label="Award method" className="inline-flex w-full rounded-lg bg-slate-100 p-0.5 text-xs sm:w-auto">
               <button
                 type="button"
+                role="radio"
+                aria-checked={awardMethod === 'task'}
                 onClick={() => setAwardMethod('task')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${awardMethod === 'task' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-500 hover:text-slate-900'
-                  }`}
+                className={`inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] sm:flex-none ${awardMethod === 'task' ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-slate-900'}`}
               >
-                <CheckSquare size={13} />
-                <span>Option A: Link Task</span>
+                <CheckSquare size={13} aria-hidden="true" />
+                Link to task
               </button>
-
               <button
                 type="button"
+                role="radio"
+                aria-checked={awardMethod === 'manual'}
                 onClick={() => setAwardMethod('manual')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${awardMethod === 'manual' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-500 hover:text-slate-900'
-                  }`}
+                className={`inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] sm:flex-none ${awardMethod === 'manual' ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-slate-900'}`}
               >
-                <Sparkles size={13} />
-                <span>Option B: Manual Entry</span>
+                <Sparkles size={13} aria-hidden="true" />
+                Manual entry
               </button>
             </div>
-          </div>
+          </CardHeader>
 
-          <form onSubmit={handleEvaluationSubmit} className="space-y-4 text-xs">
+          <form onSubmit={handleEvaluationSubmit} className="space-y-5 px-5 py-5 sm:px-6">
 
-            {/* Candidate Selector */}
+            {/* Employee */}
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Select Employee / Intern *</label>
+              <label htmlFor="ppm-user" className={LABEL}>Employee or intern <span className="text-rose-600">*</span></label>
               <select
+                id="ppm-user"
                 required
                 value={form.userId}
                 onChange={(e) => setForm({ ...form, userId: e.target.value })}
-                className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-bold text-slate-900 shadow-2xs cursor-pointer"
+                className={`${FIELD} cursor-pointer`}
               >
                 {employees.map((emp) => (
                   <option key={emp.id} value={emp.id}>
@@ -846,24 +932,27 @@ export default function PerformancePointsManager() {
               </select>
             </div>
 
-            {/* OPTION A: Select Task */}
+            {/* Task (link-to-task mode) */}
             {awardMethod === 'task' && (
-              <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-2 animate-in fade-in">
-                <label className="block font-bold text-sky-900">Select Employee's Task to Appraise *</label>
+              <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-4">
+                <label htmlFor="ppm-task" className={LABEL}>Task to appraise <span className="text-rose-600">*</span></label>
                 {loadingTasks ? (
-                  <div className="py-3 text-center text-slate-400 font-medium flex items-center justify-center gap-2">
-                    <Loader2 size={14} className="animate-spin text-sky-600" />
-                    <span>Loading employee assigned tasks...</span>
+                  <div className="flex items-center gap-2" aria-busy="true">
+                    <Loader2 size={14} className="animate-spin text-[#246BDE]" aria-hidden="true" />
+                    <div className="h-10 flex-1 animate-pulse rounded-lg bg-white/80" />
+                    <span className="sr-only">Loading assigned tasks…</span>
                   </div>
                 ) : employeeTasks.length === 0 ? (
-                  <div className="p-3 bg-white rounded-xl border border-sky-200 text-slate-500 text-[11px] font-medium">
-                    No active tasks assigned to this employee. Switch to <strong>Option B: Manual Entry</strong> to award points directly.
+                  <div className="flex items-start gap-2 rounded-lg border border-blue-100 bg-white px-3 py-2.5 text-xs text-slate-600">
+                    <Info size={14} className="mt-0.5 shrink-0 text-[#246BDE]" aria-hidden="true" />
+                    <span>No active tasks are assigned to this employee. Switch to <strong className="font-semibold text-[#0F172A]">Manual entry</strong> to award points directly.</span>
                   </div>
                 ) : (
                   <select
+                    id="ppm-task"
                     value={form.taskId}
                     onChange={(e) => setForm({ ...form, taskId: e.target.value })}
-                    className="w-full p-2.5 bg-white border border-sky-300 rounded-xl outline-none font-bold text-slate-900 cursor-pointer shadow-2xs"
+                    className="h-10 w-full cursor-pointer rounded-lg border border-blue-200 bg-white px-3 text-[13px] text-slate-900 outline-none focus:border-[#246BDE] focus:ring-2 focus:ring-[#246BDE]/15"
                   >
                     {employeeTasks.map(t => (
                       <option key={t.id} value={t.id}>
@@ -875,134 +964,160 @@ export default function PerformancePointsManager() {
               </div>
             )}
 
-            {/* Point Allocation */}
+            {/* Points */}
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Performance Points to Award *</label>
-              <div className="flex items-center gap-2">
+              <label htmlFor="ppm-points" className={LABEL}>Points to award <span className="text-rose-600">*</span></label>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <input
+                  id="ppm-points"
                   type="number"
                   min={1}
                   required
                   value={form.points}
                   onChange={(e) => setForm({ ...form, points: e.target.value })}
-                  className="w-28 p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-black text-center text-sm font-mono text-slate-900 shadow-2xs"
+                  className="h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-center font-display text-sm font-bold tabular-nums text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15 sm:w-28"
                 />
-                <div className="flex flex-wrap gap-1 flex-1">
-                  {POINT_PRESETS.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setForm({ ...form, points: p })}
-                      className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold transition-all cursor-pointer ${parseInt(form.points) === p
-                          ? 'bg-slate-950 text-cyan-300 shadow-xs'
-                          : 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-700'
-                        }`}
-                    >
-                      +{p}
-                    </button>
-                  ))}
+                <div className="flex flex-1 flex-wrap gap-1.5" role="group" aria-label="Point presets">
+                  {POINT_PRESETS.map((p) => {
+                    const on = parseInt(form.points) === p;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setForm({ ...form, points: p })}
+                        className={`inline-flex h-9 min-w-[44px] cursor-pointer items-center justify-center rounded-lg border px-2.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${on
+                          ? 'border-[#246BDE] bg-[#246BDE] text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                      >
+                        +{p}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
 
-            {/* Appraisal Category Badge */}
-            <div>
-              <label className="block font-bold text-slate-700 mb-1.5">Appraisal Category / Badge *</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {EVALUATION_BADGES.map((b) => (
-                  <button
-                    key={b.name}
-                    type="button"
-                    onClick={() => setForm({ ...form, badgeName: b.name })}
-                    className={`p-2.5 rounded-2xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${form.badgeName === b.name
-                        ? 'bg-sky-50 border-sky-400 text-sky-950 ring-2 ring-sky-300 shadow-xs'
-                        : 'bg-white/80 border-slate-200 hover:bg-white text-slate-700'
-                      }`}
-                  >
-                    <span className="text-base">{b.icon}</span>
-                    <span className="truncate text-[11px] font-bold">{b.name}</span>
-                  </button>
-                ))}
+            {/* Category / badge */}
+            <fieldset>
+              <legend className={LABEL}>Category <span className="text-rose-600">*</span></legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {EVALUATION_BADGES.map((b) => {
+                  const on = form.badgeName === b.name;
+                  const Icon = BADGE_ICONS[b.name] || Award;
+                  return (
+                    <button
+                      key={b.name}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setForm({ ...form, badgeName: b.name })}
+                      className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${on
+                        ? 'border-[#246BDE] bg-blue-50 text-[#0B1B3A] ring-1 ring-[#246BDE]'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                    >
+                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${on ? 'bg-[#246BDE] text-white' : 'bg-slate-100 text-slate-500'}`}>
+                        <Icon size={14} aria-hidden="true" />
+                      </span>
+                      <span className="truncate text-xs font-medium">{b.name}</span>
+                    </button>
+                  );
+                })}
               </div>
-            </div>
+            </fieldset>
 
-            {/* Reason / Remarks */}
+            {/* Reason */}
             <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                {awardMethod === 'task' ? 'Appraisal Note / Feedback (Optional)' : 'Achievement & Performance Description *'}
+              <label htmlFor="ppm-reason" className={LABEL}>
+                {awardMethod === 'task' ? 'Appraisal note (optional)' : <>Achievement description <span className="text-rose-600">*</span></>}
               </label>
               <textarea
-                rows={2}
+                id="ppm-reason"
+                rows={3}
                 required={awardMethod === 'manual'}
                 value={form.reason}
                 onChange={(e) => setForm({ ...form, reason: e.target.value })}
                 placeholder={awardMethod === 'task' ? "Add review note or deliverable feedback..." : "Describe the achievement, milestone impact, or initiative..."}
-                className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs resize-none"
+                className="w-full resize-none rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3.5 text-white font-black rounded-2xl shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all hover:scale-101 active:scale-99 disabled:opacity-50"
-              style={{ background: themeConfig.gradient }}
+              className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {submitting ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-              <span>Award +{form.points} Points to Employee</span>
+              {submitting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
+              <span>Award +{form.points} points</span>
             </button>
           </form>
-        </div>
+        </section>
 
-        {/* Directory & Point Standings (5 Cols) */}
-        <div className="lg:col-span-5 vibrant-glass-card p-6 sm:p-8 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <h2 className="text-base font-bold text-slate-950">Lifetime Merit Standings</h2>
-            <span className="text-xs font-mono font-bold text-slate-500">{employees.length} Total</span>
+        {/* Lifetime standings */}
+        <section className="flex flex-col overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-5">
+          <CardHeader icon={Target} title="Lifetime standings" subtitle="Total points per member. Click to select.">
+            <span className="self-start rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-slate-600 sm:self-auto">{employees.length} total</span>
+          </CardHeader>
+
+          <div className="px-5 pt-4 sm:px-6">
+            <label htmlFor="ppm-search" className="sr-only">Search members</label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} aria-hidden="true" />
+              <input
+                id="ppm-search"
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search by name, role or ID..."
+                className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
+              />
+            </div>
           </div>
 
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search candidate..."
-              className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-xs font-semibold outline-none focus:border-blue-600 shadow-2xs"
-            />
-          </div>
-
-          <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+          <div className="max-h-[520px] flex-1 space-y-1.5 overflow-y-auto px-5 py-4 sm:px-6">
             {filteredEmployees.map((emp) => {
               const pts = emp.reward_points || 0;
               const isSelected = form.userId === emp.id;
 
               return (
-                <div
+                <button
+                  type="button"
                   key={emp.id}
+                  aria-pressed={isSelected}
                   onClick={() => setForm({ ...form, userId: emp.id })}
-                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${isSelected
-                      ? 'bg-sky-50 border-sky-400 shadow-md ring-2 ring-sky-300'
-                      : 'bg-white/80 border-slate-200/80 hover:bg-white hover:shadow-xs'
+                  className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${isSelected
+                    ? 'border-[#246BDE] bg-blue-50/70 ring-1 ring-[#246BDE]'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
                     }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-slate-950 text-cyan-300 flex items-center justify-center font-bold text-xs">
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-semibold text-[#1A56B7] ring-1 ring-slate-200" aria-hidden="true">
                       {emp.full_name?.charAt(0)}
-                    </div>
-                    <div>
-                      <strong className="text-xs text-slate-900 block truncate max-w-[140px]">{emp.full_name}</strong>
-                      <span className="text-[10px] text-slate-400 font-medium">{emp.role} • {emp.designation || 'Staff'}</span>
-                    </div>
-                  </div>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-semibold text-[#0F172A]">{emp.full_name}</span>
+                      <span className="block truncate text-[11px] text-slate-500">{emp.role} · {emp.designation || 'Staff'}</span>
+                    </span>
+                  </span>
 
-                  <div className="text-right">
-                    <span className="font-mono font-black text-sm text-slate-950 block">{pts} pts</span>
-                  </div>
-                </div>
+                  <span className="shrink-0 font-display text-sm font-bold tabular-nums text-[#0B1B3A]">
+                    {pts} <span className="text-[11px] font-semibold text-slate-400">pts</span>
+                  </span>
+                </button>
               );
             })}
+            {filteredEmployees.length === 0 && (
+              <div className="flex flex-col items-center justify-center py-10 text-center">
+                <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
+                  <Search size={18} aria-hidden="true" />
+                </span>
+                <p className="mt-3 text-sm font-semibold text-[#0F172A]">No matching members</p>
+                <p className="mt-1 text-xs text-slate-500">Try a different name, role or ID.</p>
+              </div>
+            )}
           </div>
-        </div>
+        </section>
 
       </div>
 
