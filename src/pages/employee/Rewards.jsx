@@ -1,17 +1,40 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  Award, Trophy, Star, TrendingUp, ShieldCheck, 
-  BarChart3, Medal, Users, Sparkles, AlertCircle, CheckCircle, 
-  Loader2, Calendar, Info, CheckSquare, Zap, Clock, ChevronRight
+import {
+  Award, Trophy, Star, TrendingUp, AlertCircle,
+  Calendar, Info, CheckSquare, RefreshCw
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
+
+const STAT_TONES = {
+  blue: 'bg-blue-50 text-[#246BDE] border-blue-100',
+  sky: 'bg-sky-50 text-sky-600 border-sky-100',
+  indigo: 'bg-indigo-50 text-indigo-600 border-indigo-100',
+  amber: 'bg-amber-50 text-amber-600 border-amber-100'
+};
+
+function StatCard({ label, value, unit, icon, tone, note }) {
+  return (
+    <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
+          <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#0F172A]">
+            {value} <span className="font-sans text-xs font-medium text-slate-400">{unit}</span>
+          </p>
+        </div>
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${STAT_TONES[tone]}`}>
+          {icon}
+        </span>
+      </div>
+      <p className="mt-3 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">{note}</p>
+    </div>
+  );
+}
 
 export default function Rewards() {
   const { user } = useAuth();
-  const { themeConfig } = useTheme();
   const [summary, setSummary] = useState({ points: 0, rewards: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -130,251 +153,185 @@ export default function Rewards() {
   const activeGraphData = graphTimeframe === 'weekly' ? weeklyData : monthlyData;
   const maxPts = Math.max(...activeGraphData.map(d => d.pts), 30);
 
+  const segBtn = (active) =>
+    `h-8 cursor-pointer rounded-md px-3 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${
+      active ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-[#0F172A]'
+    }`;
+
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-6xl mx-auto pb-12">
-      
-      {/* Header */}
-      <div className="vibrant-glass-card p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-purple-400/15 via-fuchsia-500/10 to-transparent rounded-full blur-3xl pointer-events-none"></div>
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
 
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="p-2 rounded-2xl shadow-xs" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <Trophy size={20} />
-            </div>
-            <span className="text-xs font-black uppercase tracking-widest" style={{ color: themeConfig.primary }}>
-              {isIntern ? "Intern Performance & Progression" : "Merit & Recognition"}
+      {/* Banner */}
+      <section
+        className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm"
+        style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}
+      >
+        <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#246BDE]/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-[#246BDE]/20 blur-3xl" />
+        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+              <Trophy size={12} />
+              {isIntern ? "Intern performance & progression" : "Merit & recognition"}
             </span>
+            <h1 className="mt-3 font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">
+              {isIntern ? "Intern evaluation points" : "Performance points & recognition"}
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-xs text-slate-300 lg:text-sm">
+              {isIntern
+                ? "Track your skill milestones, task evaluations, and mentor scores recorded directly into your permanent profile."
+                : "Accumulate merit points from completed deliverables, verified attendance, and administrative evaluations."}
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
-            {isIntern ? "Intern Evaluation Points" : "Performance Points & Recognition"}
-          </h1>
-          <p className="text-slate-500 text-xs sm:text-sm mt-1 font-medium">
-            {isIntern 
-              ? "Track your skill milestones, task evaluations, and mentor scores recorded directly into your permanent profile." 
-              : "Accumulate merit points from completed deliverables, verified attendance, and administrative evaluations."}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3 relative z-10">
-          <div className="px-4 py-2.5 bg-white/90 rounded-2xl border border-purple-200 text-center shadow-xs">
-            <span className="text-[10px] font-black text-purple-600 uppercase tracking-wider block">Official Standing</span>
-            <span className="text-lg font-black text-slate-950 font-mono">{summary.points} Points</span>
+          <div className="shrink-0 rounded-xl border border-white/15 bg-white/10 px-5 py-3 text-left sm:text-right">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-blue-200">Official standing</p>
+            <p className="font-display text-2xl font-bold tabular-nums">{summary.points} <span className="text-sm font-medium text-slate-300">points</span></p>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Error Banner */}
+      {/* Error */}
       {error && (
-        <div className="p-4 rounded-3xl bg-red-50 text-red-700 border border-red-200 text-xs sm:text-sm font-bold flex items-center justify-between shadow-sm animate-in fade-in">
+        <div role="alert" className="flex flex-col gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
-            <AlertCircle size={18} className="shrink-0 text-red-600" />
+            <AlertCircle size={16} className="shrink-0" />
             <span>{error}</span>
           </div>
-          <button 
-            type="button" 
+          <button
+            type="button"
             onClick={fetchData}
-            className="px-3 py-1 bg-red-100 hover:bg-red-200 text-red-900 rounded-xl text-xs font-black cursor-pointer"
+            className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-[#246BDE]"
           >
-            Retry
+            <RefreshCw size={13} /> Retry
           </button>
         </div>
       )}
 
-      {/* Intern Policy Banner */}
+      {/* Intern policy */}
       {isIntern && (
-        <div className="p-4 rounded-3xl bg-sky-50/80 border border-sky-200/90 flex items-center gap-3 text-xs text-sky-950 font-semibold shadow-xs">
-          <Info size={18} className="shrink-0 text-sky-600" />
+        <div role="status" className="flex items-start gap-3 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-xs font-medium text-[#0B1B3A]">
+          <Info size={16} className="mt-0.5 shrink-0 text-[#246BDE]" />
           <span>
-            <strong>Evaluation System Policy:</strong> Every intern receives up to <strong>30 points/week (120 points/month)</strong> purely for skill evaluation, mentor assessment, and performance grading.
+            <strong>Evaluation system policy:</strong> Every intern receives up to <strong>30 points/week (120 points/month)</strong> purely for skill evaluation, mentor assessment, and performance grading.
           </span>
         </div>
       )}
 
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        
-        <div className="vibrant-glass-card p-5 relative overflow-hidden metric-pod-glow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Total Accumulated</span>
-            <div className="p-1.5 rounded-xl" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <Award size={16} />
-            </div>
-          </div>
-          <p className="text-2xl font-black text-slate-950 mt-2 font-mono">
-            {pointsBreakdown.total} <span className="text-xs font-bold font-sans text-slate-400">Pts</span>
-          </p>
-          <span className="text-[10px] font-bold text-emerald-600 mt-1 block">
-            ● Active Record
-          </span>
-        </div>
-
-        <div className="vibrant-glass-card p-5 relative overflow-hidden metric-pod-glow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Task Deliverables</span>
-            <div className="p-1.5 rounded-xl bg-sky-50 text-sky-600">
-              <CheckSquare size={16} />
-            </div>
-          </div>
-          <p className="text-2xl font-black text-slate-950 mt-2 font-mono">
-            {pointsBreakdown.taskPoints} <span className="text-xs font-bold font-sans text-slate-400">Pts</span>
-          </p>
-          <span className="text-[10px] font-bold text-sky-600 mt-1 block">
-            From verified tasks
-          </span>
-        </div>
-
-        <div className="vibrant-glass-card p-5 relative overflow-hidden metric-pod-glow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Manual Commendations</span>
-            <div className="p-1.5 rounded-xl bg-purple-50 text-purple-600">
-              <Star size={16} />
-            </div>
-          </div>
-          <p className="text-2xl font-black text-slate-950 mt-2 font-mono">
-            {pointsBreakdown.manualPoints} <span className="text-xs font-bold font-sans text-slate-400">Pts</span>
-          </p>
-          <span className="text-[10px] font-bold text-purple-600 mt-1 block">
-            Leadership recognition
-          </span>
-        </div>
-
-        <div className="vibrant-glass-card p-5 relative overflow-hidden metric-pod-glow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Monthly Ceiling</span>
-            <div className="p-1.5 rounded-xl bg-amber-50 text-amber-600">
-              <Calendar size={16} />
-            </div>
-          </div>
-          <p className="text-2xl font-black text-slate-950 mt-2 font-mono">
-            120 <span className="text-xs font-bold font-sans text-slate-400">Max / Mo</span>
-          </p>
-          <span className="text-[10px] font-bold text-amber-600 mt-1 block">
-            30 Pts / Week limit
-          </span>
-        </div>
-
+      {/* Stats */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5">
+        <StatCard label="Total accumulated" value={pointsBreakdown.total} unit="pts" icon={<Award size={18} />} tone="blue" note="Active record" />
+        <StatCard label="Task deliverables" value={pointsBreakdown.taskPoints} unit="pts" icon={<CheckSquare size={18} />} tone="sky" note="From verified tasks" />
+        <StatCard label="Manual commendations" value={pointsBreakdown.manualPoints} unit="pts" icon={<Star size={18} />} tone="indigo" note="Leadership recognition" />
+        <StatCard label="Monthly ceiling" value={120} unit="max / mo" icon={<Calendar size={18} />} tone="amber" note="30 pts / week limit" />
       </div>
 
-      {/* PERFORMANCE VELOCITY GRAPH */}
-      <div className="vibrant-glass-card p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-xl" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <TrendingUp size={18} />
-            </div>
+      {/* Trend chart */}
+      <section className="rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <TrendingUp size={18} className="shrink-0 text-[#246BDE]" />
             <div>
-              <h2 className="text-base font-black text-slate-950">Performance Velocity Flow Chart</h2>
-              <span className="text-xs text-slate-400 font-medium">Accumulation over active sprints (Real Database Telemetry)</span>
+              <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">Points trend</h2>
+              <p className="text-xs text-slate-500">Points earned over the current {graphTimeframe === 'weekly' ? 'week' : 'month'}</p>
             </div>
           </div>
-
-          <div className="flex bg-white/90 p-1 rounded-2xl border border-slate-200 shadow-2xs">
-            <button
-              type="button"
-              onClick={() => setGraphTimeframe('weekly')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                graphTimeframe === 'weekly' ? 'bg-slate-950 text-cyan-300 shadow-xs' : 'text-slate-600 hover:text-slate-950'
-              }`}
-            >
-              Weekly Sprint
+          <div className="inline-flex self-start rounded-lg bg-slate-100 p-0.5 sm:self-auto">
+            <button type="button" onClick={() => setGraphTimeframe('weekly')} className={segBtn(graphTimeframe === 'weekly')}>
+              Weekly
             </button>
-            <button
-              type="button"
-              onClick={() => setGraphTimeframe('monthly')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                graphTimeframe === 'monthly' ? 'bg-slate-950 text-cyan-300 shadow-xs' : 'text-slate-600 hover:text-slate-950'
-              }`}
-            >
-              Monthly Cycle
+            <button type="button" onClick={() => setGraphTimeframe('monthly')} className={segBtn(graphTimeframe === 'monthly')}>
+              Monthly
             </button>
           </div>
         </div>
 
-        {/* Animated Bar Curve */}
-        {loading ? (
-          <div className="py-16 text-center text-slate-400 font-bold">
-            <Loader2 size={24} className="animate-spin mx-auto mb-2 text-cyan-600" />
-            <span>Loading performance telemetry...</span>
-          </div>
-        ) : (
-          <div className="h-48 flex items-end justify-between gap-3 pt-6 px-2">
-            {activeGraphData.map((d, i) => {
-              const hPct = Math.max(12, Math.round((d.pts / maxPts) * 100));
-              return (
-                <div key={i} className="flex-1 flex flex-col items-center gap-2 h-full justify-end group">
-                  <span className="text-[10px] font-mono font-bold text-slate-400 group-hover:text-slate-900 transition-colors">
-                    {d.pts} pts
-                  </span>
-                  <div className="w-full max-w-[48px] bg-slate-100 rounded-2xl overflow-hidden p-1 flex items-end h-full">
-                    <div 
-                      className="w-full rounded-xl transition-all duration-700 shadow-sm group-hover:brightness-110"
-                      style={{
-                        height: `${hPct}%`,
-                        background: themeConfig.gradient
-                      }}
-                    ></div>
+        <div className="px-5 py-5">
+          {loading ? (
+            <div className="flex h-48 items-end gap-3" aria-label="Loading points trend">
+              {[40, 65, 30, 80, 55, 45, 70].map((h, i) => (
+                <div key={i} className="flex-1 animate-pulse rounded-lg bg-slate-100" style={{ height: `${h}%` }} />
+              ))}
+            </div>
+          ) : (
+            <div className="flex h-48 items-end justify-between gap-2 sm:gap-3">
+              {activeGraphData.map((d, i) => {
+                const hPct = Math.max(12, Math.round((d.pts / maxPts) * 100));
+                return (
+                  <div key={i} className="group flex h-full flex-1 flex-col items-center justify-end gap-2">
+                    <span className="text-[10px] font-semibold tabular-nums text-slate-400 transition-colors group-hover:text-[#0F172A]">
+                      {d.pts} pts
+                    </span>
+                    <div className="flex h-full w-full max-w-[48px] items-end overflow-hidden rounded-lg bg-[#F8FAFC] ring-1 ring-slate-100">
+                      <div
+                        className="w-full rounded-lg transition-all duration-700"
+                        style={{ height: `${hPct}%`, background: 'linear-gradient(180deg, #6BA3F0 0%, #246BDE 100%)' }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-medium text-slate-600">{d.label}</span>
                   </div>
-                  <span className="text-xs font-bold text-slate-600">{d.label}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
 
-      {/* DETAILED MERIT & EVALUATION LOG */}
-      <div className="vibrant-glass-card p-6 sm:p-8 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <Star size={18} style={{ color: themeConfig.primary }} />
-            <h2 className="text-base font-black text-slate-950">Performance & Evaluation Log</h2>
+      {/* Log */}
+      <section className="rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <Star size={18} className="shrink-0 text-[#246BDE]" />
+            <div>
+              <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">Points history</h2>
+              <p className="text-xs text-slate-500">Every award and evaluation on your record</p>
+            </div>
           </div>
-          <span className="text-xs font-mono font-bold text-slate-400">{summary.rewards?.length || 0} Entries</span>
+          <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
+            {summary.rewards?.length || 0} entries
+          </span>
         </div>
 
         {loading ? (
-          <div className="py-16 text-center text-slate-400 font-bold">
-            <Loader2 size={24} className="animate-spin mx-auto mb-2 text-cyan-600" />
-            <span>Loading evaluation records...</span>
+          <div className="space-y-3 p-5" aria-label="Loading points history">
+            {[0, 1, 2].map(i => <div key={i} className="h-16 animate-pulse rounded-lg bg-slate-100" />)}
           </div>
         ) : summary.rewards?.length === 0 ? (
-          <div className="py-16 text-center text-slate-400 space-y-2">
-            <Trophy size={36} className="mx-auto text-slate-300" />
-            <p className="font-bold text-sm text-slate-600">No performance points recorded yet.</p>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+          <div className="flex flex-col items-center px-5 py-14 text-center">
+            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
+              <Trophy size={20} />
+            </span>
+            <p className="mt-3 text-sm font-semibold text-[#0F172A]">No performance points recorded yet</p>
+            <p className="mt-1 max-w-sm text-xs text-slate-500">
               Points awarded for completed tasks, deliverable quality, and leadership commendations will appear here.
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <ul className="divide-y divide-slate-100">
             {summary.rewards.map((r) => (
-              <div 
+              <li
                 key={r.id}
-                className="p-4 rounded-2xl bg-white/80 border border-slate-200/80 hover:bg-white hover:shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="flex flex-col gap-2 px-5 py-3.5 hover:bg-slate-50/70 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-900 border border-purple-200">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#1A56B7]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#246BDE]" />
                       {r.badge_name || 'Performance Assessment'}
                     </span>
-                    <span className="text-xs font-bold text-slate-800">{r.reason}</span>
+                    <span className="text-[13px] font-medium text-[#0F172A]">{r.reason}</span>
                   </div>
-                  <div className="flex items-center gap-3 text-[11px] text-slate-400 font-medium">
-                    <span>Awarded by: <strong className="text-slate-600">{r.awarded_by_name || 'HR / Admin'}</strong></span>
-                    <span>•</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                    <span>Awarded by <span className="font-semibold text-slate-700">{r.awarded_by_name || 'HR / Admin'}</span></span>
+                    <span aria-hidden="true">·</span>
                     <span>{new Date(r.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
                 </div>
-
-                <div className="text-right shrink-0">
-                  <span className="text-base font-black font-mono text-emerald-600 block">+{r.points} Pts</span>
-                </div>
-              </div>
+                <span className="shrink-0 font-display text-base font-bold tabular-nums text-emerald-600 sm:text-right">+{r.points} pts</span>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-      </div>
+      </section>
 
     </div>
   );

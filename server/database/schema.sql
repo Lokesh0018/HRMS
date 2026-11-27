@@ -693,11 +693,15 @@ CREATE TABLE IF NOT EXISTS job_applications (
   custom_responses JSON         DEFAULT NULL,
   status           VARCHAR(30)  NOT NULL DEFAULT 'New',     -- New / Shortlisted / Rejected / Hired
   hr_feedback      TEXT         DEFAULT NULL,
+  referred_by      VARCHAR(36)  DEFAULT NULL,                -- employee who referred the candidate
+  referral_relationship VARCHAR(60) DEFAULT NULL,
+  referral_note    TEXT         DEFAULT NULL,
   created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_job_applications_job (job_id, status),
   KEY idx_job_applications_email (email),
-  CONSTRAINT fk_job_applications_job FOREIGN KEY (job_id) REFERENCES job_postings (id) ON DELETE CASCADE
+  CONSTRAINT fk_job_applications_job FOREIGN KEY (job_id) REFERENCES job_postings (id) ON DELETE CASCADE,
+  CONSTRAINT fk_job_app_referrer FOREIGN KEY (referred_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;
