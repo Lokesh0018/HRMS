@@ -1,5 +1,4 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
 import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { 
@@ -145,14 +144,14 @@ router.post('/verify-face', authenticateToken, async (req, res) => {
           if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
             storedEmbedding = parsed;
           }
-        } catch (e) {}
+        } catch { /* best-effort; failure is non-fatal */ }
       } else if (Buffer.isBuffer(raw)) {
         try {
           const parsed = JSON.parse(raw.toString('utf8'));
           if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
             storedEmbedding = parsed;
           }
-        } catch (e) {}
+        } catch { /* best-effort; failure is non-fatal */ }
       }
     }
 

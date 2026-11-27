@@ -46,7 +46,7 @@ export function WebSocketProvider({ children }) {
       if (socketRef.current) {
         try {
           socketRef.current.close();
-        } catch (_) {}
+        } catch { /* best-effort; failure is non-fatal */ }
         socketRef.current = null;
       }
       setIsConnected(false);
@@ -101,7 +101,7 @@ export function WebSocketProvider({ children }) {
             if (eventName === 'SESSION_REPLACED') {
               window.dispatchEvent(new CustomEvent('shm:session_replaced', { detail: data }));
               if (socketRef.current) {
-                try { socketRef.current.close(4005, 'Session replaced'); } catch (_) {}
+                try { socketRef.current.close(4005, 'Session replaced'); } catch { /* best-effort; failure is non-fatal */ }
                 socketRef.current = null;
               }
               setIsConnected(false);
@@ -112,7 +112,7 @@ export function WebSocketProvider({ children }) {
             if (eventName === 'SESSION_EXPIRED') {
               window.dispatchEvent(new CustomEvent('shm:session_expired', { detail: data }));
               if (socketRef.current) {
-                try { socketRef.current.close(4002, 'Session time limit reached'); } catch (_) {}
+                try { socketRef.current.close(4002, 'Session time limit reached'); } catch { /* best-effort; failure is non-fatal */ }
                 socketRef.current = null;
               }
               setIsConnected(false);
@@ -165,7 +165,7 @@ export function WebSocketProvider({ children }) {
               });
             }
 
-          } catch (parseErr) {
+          } catch {
             // non-JSON message
           }
         };
@@ -192,7 +192,7 @@ export function WebSocketProvider({ children }) {
         };
 
         ws.onerror = () => {
-          try { ws.close(); } catch (_) {}
+          try { ws.close(); } catch { /* best-effort; failure is non-fatal */ }
         };
 
       } catch (err) {
@@ -210,7 +210,7 @@ export function WebSocketProvider({ children }) {
       if (socketRef.current) {
         try {
           socketRef.current.close();
-        } catch (_) {}
+        } catch { /* best-effort; failure is non-fatal */ }
         socketRef.current = null;
       }
     };

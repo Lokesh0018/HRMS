@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BellRing, BellOff, Loader2, Send, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { enablePush, disablePush, pushStatus, sendTestPush } from '../../utils/push';
 

@@ -42,7 +42,7 @@ export default function Settings() {
 
   // Current Password Live Verification State ('idle' | 'checking' | 'valid' | 'invalid')
   const [currentStatus, setCurrentStatus] = useState('idle');
-  const [currentFeedback, setCurrentFeedback] = useState('');
+  const [, setCurrentFeedback] = useState('');
 
   // Face ID Modal State
   const [showFaceModal, setShowFaceModal] = useState(false);
@@ -72,7 +72,7 @@ export default function Settings() {
           setCurrentStatus('invalid');
           setCurrentFeedback('Current password is incorrect');
         }
-      } catch (err) {
+      } catch {
         if (isCancelled) return;
         setCurrentStatus('invalid');
         setCurrentFeedback('Current password is incorrect');

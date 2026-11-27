@@ -7,7 +7,7 @@ import {
   UserCheck, Layers, Info, ArrowLeft, ListChecks
 } from 'lucide-react';
 import { api } from '../../api/client';
-import { ProtectedImage, viewProtectedFile, downloadProtectedFile } from '../../utils/fileClient';
+import { ProtectedImage, viewProtectedFile } from '../../utils/fileClient';
 
 /* ------------------------------------------------------------------ */
 /* Presentation helpers                                                */
@@ -213,7 +213,7 @@ export default function AdminCareers() {
   const [activeView, setActiveView] = useState('postings');
   
   const [jobs, setJobs] = useState([]);
-  const [nestedApplications, setNestedApplications] = useState([]);
+  const [, setNestedApplications] = useState([]);
   const [allApplications, setAllApplications] = useState([]);
   const [loading, setLoading] = useState(true);
   
@@ -242,7 +242,7 @@ export default function AdminCareers() {
   // Per-Job Form Builder State
   const [selectedJobForConfig, setSelectedJobForConfig] = useState(null);
   const [configuredFields, setConfiguredFields] = useState([]);
-  const [editingFieldIdx, setEditingFieldIdx] = useState(null);
+  const [, setEditingFieldIdx] = useState(null);
 
   // New Field Creator State
   const [newField, setNewField] = useState({
@@ -255,7 +255,7 @@ export default function AdminCareers() {
   });
 
   // Candidate Applications Filters & State
-  const [expandedJobId, setExpandedJobId] = useState(null);
+  useState(null);
   const [appSearch, setAppSearch] = useState('');
   const [selectedJobFilter, setSelectedJobFilter] = useState('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('all');

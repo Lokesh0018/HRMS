@@ -6,7 +6,6 @@ import pool from '../config/db.js';
 import { authenticateToken, getClientIp } from '../middleware/auth.js';
 import { authRateLimiter, forgotPasswordRateLimiter, passwordResetRateLimiter, unlockOverrideRateLimiter } from '../middleware/security.js';
 import {
-  sendSecurityAlertEmail,
   sendPasswordResetOtpEmail,
   sendDeviceRebindingRequestEmail,
   sendConcurrentLoginChallengeEmail,
@@ -16,9 +15,9 @@ import {
 import { verify1to1, EMBEDDING_DIMENSION, MODEL_NAME, DEFAULT_EUCLIDEAN_THRESHOLD } from '../services/nodeFaceRecognitionService.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import { JWT_SECRET } from '../config/index.js';
-import { invalidateOldUserSessions, closeUserSessionsOnLogout, emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
+import { invalidateOldUserSessions, closeUserSessionsOnLogout, emitToUser, emitToRoles } from '../services/websocketService.js';
 
-import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
+import { notifyRoles, firstName } from '../services/pushService.js';
 export const SESSION_EXPIRY = '24h';
 export const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 86400000ms = 24 hours
 
@@ -111,33 +110,15 @@ export const getClientDeviceFingerprint = (req) => {
 
     try {
       await pool.query(`ALTER TABLE security_alerts MODIFY COLUMN event_type VARCHAR(100) NOT NULL`);
-    } catch (e) { }
+    } catch { /* best-effort; failure is non-fatal */ }
 
     try {
       await pool.query(`ALTER TABLE users MODIFY COLUMN active_session_token TEXT NULL`);
-    } catch (e) { }
+    } catch { /* best-effort; failure is non-fatal */ }
   } catch (err) {
     console.error('Error initializing device_rebinding_requests table:', err.message);
   }
 })();
-
-function compareVectors(vecA, vecB) {
-  if (!vecA || !vecB || !Array.isArray(vecA) || !Array.isArray(vecB) || vecA.length !== 128 || vecB.length !== 128) return 0;
-  let dotProduct = 0;
-  let normA = 0;
-  let normB = 0;
-  for (let i = 0; i < 128; i++) {
-    const a = Number(vecA[i]) || 0;
-    const b = Number(vecB[i]) || 0;
-    dotProduct += a * b;
-    normA += a * a;
-    normB += b * b;
-  }
-  const denominator = Math.sqrt(normA) * Math.sqrt(normB) || 1;
-  const cosineSim = Math.max(-1.0, Math.min(1.0, dotProduct / denominator));
-  const matchPercent = Math.max(0, Math.min(100, ((cosineSim - 0.45) / (0.85 - 0.45)) * 100));
-  return parseFloat(matchPercent.toFixed(1));
-}
 
 async function getUserEnrolledEmbedding(userId) {
   try {
@@ -161,14 +142,14 @@ async function getUserEnrolledEmbedding(userId) {
           if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
             return parsed;
           }
-        } catch (e) { }
+        } catch { /* best-effort; failure is non-fatal */ }
       } else if (Buffer.isBuffer(raw)) {
         try {
           const parsed = JSON.parse(raw.toString('utf8'));
           if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
             return parsed;
           }
-        } catch (e) { }
+        } catch { /* best-effort; failure is non-fatal */ }
       }
     }
 
@@ -391,7 +372,6 @@ router.post('/login', authRateLimiter, async (req, res) => {
     const cleanStoredDevice = user.bound_device_fingerprint ? String(user.bound_device_fingerprint).trim() : null;
     const cleanClientDevice = clientDevice ? String(clientDevice).trim() : '';
 
-    const isRegisteredDevice = Boolean(cleanStoredDevice && cleanStoredDevice === cleanClientDevice);
     const isNewDevice = Boolean(cleanStoredDevice && cleanStoredDevice !== cleanClientDevice);
 
     // A. Check Unrecognized / New Device -> Invalidate Active Session and Trigger Device Binding Lockout
@@ -412,7 +392,7 @@ router.post('/login', authRateLimiter, async (req, res) => {
           'INSERT INTO security_alerts (user_id, event_type, reason, attempted_ip, attempted_device) VALUES (?, ?, ?, ?, ?)',
           [user.id, 'DEVICE_MISMATCH', mismatchReason, clientIp, clientDevice]
         );
-      } catch (e) { }
+      } catch { /* best-effort; failure is non-fatal */ }
 
       // Check if there is already a pending or approved rebinding request
       const [rebindRows] = await pool.query(
@@ -631,7 +611,7 @@ router.post('/verify-concurrent-face', async (req, res) => {
             clientDevice
           ]
         );
-      } catch (e) { }
+      } catch { /* best-effort; failure is non-fatal */ }
 
       return res.status(403).json({
         verified: false,
@@ -722,7 +702,7 @@ router.post('/verify-concurrent-face', async (req, res) => {
           clientDevice
         ]
       );
-    } catch (e) { }
+    } catch { /* best-effort; failure is non-fatal */ }
 
     // Format timestamps for notifications
     const now = new Date();
@@ -1005,7 +985,7 @@ router.post('/resend-security-code', async (req, res) => {
 
   } catch (err) {
     if (connection) {
-      try { await connection.rollback(); } catch (rbErr) {}
+      try { await connection.rollback(); } catch { /* best-effort; failure is non-fatal */ }
       connection.release();
     }
     console.error('Resend security code error:', err);
@@ -1067,7 +1047,7 @@ router.post('/verify-rebinding-face', async (req, res) => {
             clientDevice
           ]
         );
-      } catch (e) { }
+      } catch { /* best-effort; failure is non-fatal */ }
 
       return res.status(403).json({
         verified: false,
@@ -1116,7 +1096,7 @@ router.post('/verify-rebinding-face', async (req, res) => {
          VALUES (?, 'NEW_DEVICE_BINDING_REQUEST', ?, ?, ?)`,
         [user.id, `New Device Binding Requested (Face ID Verified): ${reqReason}`, clientIp, clientDevice]
       );
-    } catch (e) { }
+    } catch { /* best-effort; failure is non-fatal */ }
 
     // Format timestamps for notifications
     const now = new Date();
@@ -1467,7 +1447,7 @@ router.post('/confirm-rebinding', async (req, res) => {
          VALUES (?, 'DEVICE_REBIND_COMPLETED', ?, ?, ?, 1, NOW())`,
         [user.id, `Device Rebinding Completed: Bound to machine [${deviceToBind.slice(0, 12)}...]`, clientIp, deviceToBind]
       );
-    } catch (e) { }
+    } catch { /* best-effort; failure is non-fatal */ }
 
     try {
       emitToRoles(['Admin', 'HR'], 'security:lockout_resolved', { userId: user.id, status: 'Active' });
@@ -1691,11 +1671,11 @@ router.get('/session-heartbeat', authenticateToken, (req, res) => {
 router.post('/logout', authenticateToken, async (req, res) => {
   try {
     await pool.query('UPDATE users SET active_session_token = NULL WHERE id = ?', [req.user.id]);
-  } catch (e) { }
+  } catch { /* best-effort; failure is non-fatal */ }
   try {
     // Voluntary logout: close sockets silently (no "signed in on another device" notice)
     closeUserSessionsOnLogout(req.user.id);
-  } catch (wsErr) { }
+  } catch { /* best-effort; failure is non-fatal */ }
   clearSessionCookie(res);
   res.json({ message: 'Logged out successfully' });
 });

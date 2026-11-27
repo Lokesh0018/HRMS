@@ -289,7 +289,11 @@ export async function computeAttendance(emp, ym, holidaysMap = null) {
   return s;
 }
 
-const toMin = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
+const toMin = (t) => {
+  if (!t || !/^\d{1,2}:\d{2}/.test(String(t))) return null; // no shift -> no time (empty string must not become 00:00)
+  const [h, m] = String(t).split(':').map(Number);
+  return h * 60 + (m || 0);
+};
 /** Shift length in hours from start/end (overnight shifts wrap); 9h when no shift is assigned. */
 function shiftLengthHours(shift) {
   const a = toMin(shift?.start_time); const b = toMin(shift?.end_time);
@@ -473,8 +477,12 @@ async function syncPayrollLeave(conn, run, userId, used, actor) {
   const held = await runLeaveHeld(conn, run.id, userId);
   const delta = Math.round((Number(used) - held) * 2) / 2;
   if (!delta) return 0;
-  await conn.query('INSERT IGNORE INTO leave_balances (user_id) VALUES (?)', [userId]);
-  const [[bal]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+  // Lock existing row first; INSERT IGNORE on an existing key takes a shared lock (deadlock risk)
+  let [[bal]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+  if (!bal) {
+    await conn.query('INSERT IGNORE INTO leave_balances (user_id) VALUES (?)', [userId]);
+    [[bal]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+  }
   if (delta > 0 && Number(bal.available_days) < delta) throw Object.assign(new Error('Leave balance changed; regenerate this employee.'), { code: 'LEAVE_SHORT' });
   await conn.query(
     `INSERT INTO leave_transactions (user_id, txn_type, days, txn_date, ref_month, description, created_by, dedupe_key)
@@ -772,8 +780,12 @@ export async function updateItem({ ym, userId, changes, reason, remarks, actor }
       await audit(conn, { run, userId, actor, field: f, oldV: old ?? '(calculated)', newV: v === null ? '(calculated)' : overrides[f], reason });
     }
     // P4: current balance (locked) + what this payroll already holds — not the value from generation time
-    await conn.query('INSERT IGNORE INTO leave_balances (user_id) VALUES (?)', [userId]);
-    const [[balRow]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+    // Lock existing row first; INSERT IGNORE on an existing key takes a shared lock (deadlock risk)
+    let [[balRow]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+    if (!balRow) {
+      await conn.query('INSERT IGNORE INTO leave_balances (user_id) VALUES (?)', [userId]);
+      [[balRow]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+    }
     const freshAvailable = Number(balRow?.available_days || 0) + await runLeaveHeld(conn, run.id, userId);
     const result = calculatePayroll({ employee, structure, attendance, policy, leaveAvailable: freshAvailable, carryIn: calculated.lateCarryIn, overrides });
     if (structure.configured === false) result.paidLeaveUsed = 0; // P2: no structure, no leave taken

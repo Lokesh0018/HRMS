@@ -47,7 +47,7 @@ router.post('/status', authenticateToken, async (req, res) => {
       thisDevice: endpoint ? await isDeviceRegistered(req.user.id, endpoint) : false,
       devices: await countDevices(req.user.id)
     });
-  } catch (err) {
+  } catch {
     res.status(500).json({ error: 'Could not read notification status.' });
   }
 });

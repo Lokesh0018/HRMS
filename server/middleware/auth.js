@@ -174,7 +174,7 @@ export const authenticateToken = async (req, res, next) => {
             'INSERT INTO lockout_logs (user_id, generated_code, reason) VALUES (?, ?, ?)',
             [user.id, overrideCode, mismatchReason]
           );
-        } catch (e) {}
+        } catch { /* best-effort; failure is non-fatal */ }
 
         await pool.query(
           'INSERT INTO security_alerts (user_id, event_type, reason, attempted_ip, attempted_device) VALUES (?, ?, ?, ?, ?)',

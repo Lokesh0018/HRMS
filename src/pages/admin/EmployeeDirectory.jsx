@@ -10,7 +10,7 @@ import {
   FileText, KeyRound, AlertTriangle, X,
   CheckCircle, Loader2, Edit2, UserX, Copy, Check,
   ExternalLink, Cpu, Globe, Mail, Eye, Paperclip, Calendar, Clock,
-  CheckCircle2, Sparkles, UserCheck, ShieldAlert, UserPlus, Building2, Home, ArrowRight
+  CheckCircle2, Sparkles, UserCheck, ShieldAlert, UserPlus, Building2, Home, ArrowRight, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -48,6 +48,7 @@ const STATUS_STYLE = {
   Active: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' }
 };
 
+const DIR_PAGE_SIZE = 25;
 const isPendingEmp = (emp) => emp.status === 'Pending' || emp.status === 'Registered';
 
 function StatusPill({ emp }) {
@@ -89,7 +90,7 @@ function DirAvatar({ emp, size = 'h-9 w-9' }) {
 }
 
 export default function EmployeeDirectory() {
-  const { user } = useAuth();
+  useAuth();
 
   const [employees, setEmployees] = useState([]);
   const [activeCount, setActiveCount] = useState(0);
@@ -103,6 +104,10 @@ export default function EmployeeDirectory() {
   // Details drawer: keep the id and read the live record, so edits/refreshes show instantly
   const [detailsId, setDetailsId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  // Server-side search + pagination (the directory used to download everyone and filter in the browser)
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageInfo, setPageInfo] = useState(null); // { total, page, pageSize, boundCount, wfhCount, pendingCount }
   const [roleFilter, setRoleFilter] = useState('');
 
   // Modals
@@ -132,8 +137,13 @@ export default function EmployeeDirectory() {
   const [editEmpId, setEditEmpId] = useState(null);
 
   useEffect(() => {
+    const t = setTimeout(() => { setDebouncedSearch(searchTerm.trim()); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+
+  useEffect(() => {
     fetchEmployees();
-  }, [activeTab, roleFilter]);
+  }, [activeTab, roleFilter, page, debouncedSearch]);
 
   // Clear the one-shot navigation flag so a refresh/back doesn't reopen the modal
   useEffect(() => {
@@ -143,11 +153,13 @@ export default function EmployeeDirectory() {
   const fetchEmployees = async () => {
     setLoading(true);
     try {
-      let endpoint = `/employees?tab=${activeTab}`;
-      if (roleFilter) endpoint += `&role=${roleFilter}`;
+      let endpoint = `/employees?tab=${activeTab}&page=${page}&pageSize=${DIR_PAGE_SIZE}`;
+      if (roleFilter) endpoint += `&role=${encodeURIComponent(roleFilter)}`;
+      if (debouncedSearch) endpoint += `&search=${encodeURIComponent(debouncedSearch)}`;
       const data = await api.get(endpoint);
       const list = data.employees || [];
       setEmployees(list);
+      setPageInfo(data.pagination || null);
 
       const aCount = data.activeCount ?? data.active_count;
       const pCount = data.pastCount ?? data.past_count;
@@ -219,16 +231,7 @@ export default function EmployeeDirectory() {
   };
 
   // Filtered Roster
-  const filteredEmployees = employees.filter((emp) => {
-    const term = searchTerm.trim().toLowerCase();
-    if (!term) return true;
-    return (
-      emp.full_name?.toLowerCase().includes(term) ||
-      emp.email?.toLowerCase().includes(term) ||
-      emp.employee_id?.toLowerCase().includes(term) ||
-      emp.designation?.toLowerCase().includes(term)
-    );
-  });
+  const filteredEmployees = employees; // already searched/filtered/paged by the server
 
   // HR-held documents (JSON list + legacy single-file columns), de-duplicated
   const hrDocsFor = (emp) => {
@@ -257,9 +260,13 @@ export default function EmployeeDirectory() {
   const dateFor = (emp) => (activeTab === 'past' ? (emp.terminated_at || emp.updated_at) : (emp.joining_date || emp.created_at));
 
   const totalForTab = activeTab === 'active' ? activeCount : pastCount;
-  const boundCount = employees.filter((e) => e.bound_device_fingerprint).length;
-  const pendingCount = activeTab === 'active' ? employees.filter(isPendingEmp).length : 0;
-  const wfhCount = employees.filter((e) => e.work_mode === 'Work From Home').length;
+  const matchTotal = pageInfo?.total ?? employees.length;
+  const boundCount = pageInfo?.boundCount ?? employees.filter((e) => e.bound_device_fingerprint).length;
+  const pendingCount = activeTab === 'active' ? (pageInfo?.pendingCount ?? employees.filter(isPendingEmp).length) : 0;
+  const wfhCount = pageInfo?.wfhCount ?? employees.filter((e) => e.work_mode === 'Work From Home').length;
+  const pageCount = Math.max(1, Math.ceil(matchTotal / DIR_PAGE_SIZE));
+  const firstShown = matchTotal ? (page - 1) * DIR_PAGE_SIZE + 1 : 0;
+  const lastShown = Math.min(page * DIR_PAGE_SIZE, matchTotal);
   const initialLoad = loading && employees.length === 0;
 
   // Shared CSS grid for the desktop table header + rows
@@ -298,7 +305,7 @@ export default function EmployeeDirectory() {
                     type="button"
                     role="tab"
                     aria-selected={on}
-                    onClick={() => { setActiveTab(t.value); setDetailsId(null); }}
+                    onClick={() => { setActiveTab(t.value); setDetailsId(null); setPage(1); }}
                     className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-3.5 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${on ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'font-medium text-slate-200 hover:bg-white/10 hover:text-white'}`}
                   >
                     {t.label}
@@ -324,8 +331,8 @@ export default function EmployeeDirectory() {
         {[
           { label: 'Active employees', value: activeCount, note: pendingCount > 0 ? `${pendingCount} pending onboarding` : 'Currently on the roster', icon: UserCheck, tone: 'bg-emerald-50 text-emerald-600 border-emerald-100' },
           { label: 'Past / terminated', value: pastCount, note: 'Access revoked', icon: UserX, tone: 'bg-rose-50 text-rose-600 border-rose-100' },
-          { label: 'Device bound', value: boundCount, note: `of ${employees.length} in this view`, icon: Cpu, tone: 'bg-blue-50 text-[#246BDE] border-blue-100' },
-          { label: 'Work from home', value: wfhCount, note: `of ${employees.length} in this view`, icon: Home, tone: 'bg-amber-50 text-amber-600 border-amber-100' }
+          { label: 'Device bound', value: boundCount, note: `of ${matchTotal} in this view`, icon: Cpu, tone: 'bg-blue-50 text-[#246BDE] border-blue-100' },
+          { label: 'Work from home', value: wfhCount, note: `of ${matchTotal} in this view`, icon: Home, tone: 'bg-amber-50 text-amber-600 border-amber-100' }
         ].map((c) => (
           <div key={c.label} className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-5">
             <div className="flex items-start justify-between gap-3">
@@ -363,7 +370,7 @@ export default function EmployeeDirectory() {
             <Users size={18} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
             <div className="min-w-0">
               <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{activeTab === 'active' ? 'Active employees' : 'Past employees'}</h2>
-              <p className="mt-0.5 text-xs text-slate-500">{initialLoad ? 'Loading…' : `Showing ${filteredEmployees.length} of ${totalForTab}`}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{initialLoad ? 'Loading…' : `Showing ${firstShown}–${lastShown} of ${matchTotal}${matchTotal !== totalForTab ? ` (filtered from ${totalForTab})` : ''}`}</p>
             </div>
           </div>
 
@@ -377,7 +384,7 @@ export default function EmployeeDirectory() {
                     type="button"
                     role="radio"
                     aria-checked={on}
-                    onClick={() => setRoleFilter(r.value)}
+                    onClick={() => { setRoleFilter(r.value); setPage(1); }}
                     className={`h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-md px-3 transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${on ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-slate-900'}`}
                   >
                     {r.label}
@@ -622,9 +629,22 @@ export default function EmployeeDirectory() {
         {!initialLoad && filteredEmployees.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3 text-xs text-slate-500">
             <span>
-              Showing <strong className="font-semibold text-slate-800">{filteredEmployees.length}</strong> of{' '}
-              <strong className="font-semibold text-slate-800">{totalForTab}</strong> {activeTab === 'active' ? 'active' : 'past'} employees
+              Showing <strong className="font-semibold text-slate-800">{firstShown}–{lastShown}</strong> of{' '}
+              <strong className="font-semibold text-slate-800">{matchTotal}</strong> {activeTab === 'active' ? 'active' : 'past'} employees
             </span>
+            {pageCount > 1 && (
+              <div className="flex items-center gap-2">
+                <button type="button" aria-label="Previous page" disabled={page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+                  <ChevronLeft size={15} aria-hidden="true" />
+                </button>
+                <span className="tabular-nums">Page {page} of {pageCount}</span>
+                <button type="button" aria-label="Next page" disabled={page >= pageCount || loading} onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              </div>
+            )}
             <Link to="/admin/onboard-employee" className="font-semibold text-[#246BDE] hover:text-[#1A56B7] hover:underline">Onboard employees</Link>
           </div>
         )}
@@ -656,7 +676,7 @@ export default function EmployeeDirectory() {
           onClose={() => setIsAddOpen(false)}
           onCreated={(msg) => {
             showFeedback('success', msg);
-            if (activeTab !== 'active') setActiveTab('active');
+            if (activeTab !== 'active') { setActiveTab('active'); setPage(1); }
             else fetchEmployees();
           }}
         />

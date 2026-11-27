@@ -515,7 +515,6 @@ export default function Tasks() {
             filteredReports.map((rep) => {
               const isApproved = rep.status === 'Approved' || rep.task_status === 'Approved' || rep.task_status === 'Completed';
               const isRejected = rep.status === 'Rejected' || rep.task_status === 'Rejected';
-              const isUnderReview = !isApproved && !isRejected;
               const displayStatus = isApproved ? 'Approved' : (isRejected ? 'Rejected' : 'Under Review');
 
               return (

@@ -25,7 +25,7 @@ const adminSSEClients = new Set();
 export function getBusinessTodayStr(d = new Date()) {
   try {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
-  } catch (e) {
+  } catch {
     return d.toISOString().split('T')[0];
   }
 }
@@ -280,7 +280,7 @@ export function broadcastAdminPunchInEvent(data) {
   for (const client of adminSSEClients) {
     try {
       client.write(message);
-    } catch (e) {
+    } catch {
       adminSSEClients.delete(client);
     }
   }

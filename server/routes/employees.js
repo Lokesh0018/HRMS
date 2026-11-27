@@ -3,12 +3,10 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import path from 'path';
-import fs from 'fs';
 import { fileURLToPath } from 'url';
 import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
-import { safeFileFilter } from '../middleware/security.js';
 import {
   validatePhone,
   validateDesignation,
@@ -382,12 +380,28 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
       query += ` AND u.role IN ('Staff', 'Intern', 'Accountant', 'HR')`;
     }
 
+    // Optional server-side pagination (opt-in with ?page=; pickers that need everyone omit it)
+    const paged = req.query.page !== undefined;
+    const pageSize = Math.min(200, Math.max(1, parseInt(req.query.pageSize, 10) || 25));
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    let pageMeta = null;
+    if (paged) {
+      const [[agg]] = await pool.query(
+        `SELECT COUNT(*) AS total, COALESCE(SUM(x.bound_device_fingerprint IS NOT NULL AND x.bound_device_fingerprint <> ''), 0) AS bound,
+                COALESCE(SUM(x.work_mode = 'Work From Home'), 0) AS wfh, COALESCE(SUM(x.status IN ('Pending','Registered')), 0) AS pending
+         FROM (${query}) x`, params);
+      pageMeta = { total: Number(agg.total), page, pageSize, boundCount: Number(agg.bound), wfhCount: Number(agg.wfh), pendingCount: Number(agg.pending) };
+    }
+
     query += ` ORDER BY u.created_at DESC`;
+    if (paged) { query += ' LIMIT ? OFFSET ?'; params.push(pageSize, (page - 1) * pageSize); }
 
     const [rows] = await pool.query(query, params);
 
-    // Fetch employee self-uploaded documents
-    const [allSelfDocs] = await pool.query(`SELECT id, user_id, file_name, file_url, file_size, file_type, uploaded_at FROM user_documents`);
+    // Employee self-uploaded documents — only for the employees in this response (was: every document of every user)
+    const [allSelfDocs] = rows.length
+      ? await pool.query('SELECT id, user_id, file_name, file_url, file_size, file_type, uploaded_at FROM user_documents WHERE user_id IN (?)', [rows.map((r) => r.id)])
+      : [[]];
     const selfDocsMap = {};
     allSelfDocs.forEach(d => {
       if (!selfDocsMap[d.user_id]) selfDocsMap[d.user_id] = [];
@@ -416,7 +430,8 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
       pastCount: pstTotal,
       active_count: actTotal,
       past_count: pstTotal,
-      totalCount: actTotal + pstTotal
+      totalCount: actTotal + pstTotal,
+      ...(pageMeta ? { pagination: pageMeta } : {})
     });
 
   } catch (err) {
@@ -773,7 +788,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
 // ----------------------------------------------------------------
 import { checkAndDispatchPendingOnboardingReminders } from '../services/onboardingReminderService.js';
 
-import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
+import { notifyUsers, notifyRoles, firstName } from '../services/pushService.js';
 router.post('/check-onboarding-reminders', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   try {
     const result = await checkAndDispatchPendingOnboardingReminders();

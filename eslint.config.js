@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'server/dist', 'server/node_modules', 'server/uploads']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
@@ -25,5 +25,15 @@ export default defineConfig([
     rules: {
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
+  },
+  // Backend (Node.js) and build/config files run in Node, not the browser
+  {
+    files: ['server/**/*.js', '*.config.js'],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  // Service worker runs in the ServiceWorkerGlobalScope
+  {
+    files: ['public/sw.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
   },
 ])

@@ -7,6 +7,7 @@ import {
 } from '../services/leaveService.js';
 import { releasePayrollLeave, refreshPayrollFor, withPayrollMonthLocks, monthsBetween } from '../services/payrollService.js';
 import { checkGeofence, isUserWorkFromHome } from '../utils/geofence.js';
+import { getBusinessTodayStr } from '../services/dailyPunchPhotoService.js';
 import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
 import { getHolidayForDate } from '../utils/holidays.js';
 import jwt from 'jsonwebtoken';
@@ -33,13 +34,6 @@ const router = express.Router();
 /**
  * Returns YYYY-MM-DD for the configured Indian business timezone (Asia/Kolkata / IST)
  */
-export function getBusinessTodayStr(d = new Date()) {
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
-  } catch (e) {
-    return d.toISOString().split('T')[0];
-  }
-}
 
 // Auto-initialize unified leave_requests and field_visit_requests tables
 (async () => {
@@ -119,7 +113,7 @@ export function broadcastRequestEvent(eventData) {
       } else {
         client.res.write(message);
       }
-    } catch (e) {
+    } catch {
       requestSSEClients.delete(client);
     }
   }
@@ -579,6 +573,23 @@ router.get('/leave/admin/employee/:userId', authenticateToken, requireRoles(['Ad
 router.get('/leave/admin/all', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   try {
     await ensureLeaveSchema();
+    // Server-side filtering + pagination (the page used to download up to 2,000 rows and filter in the browser)
+    const q = req.query;
+    const pageSize = Math.min(200, Math.max(1, parseInt(q.pageSize, 10) || 25));
+    const page = Math.max(1, parseInt(q.page, 10) || 1);
+    const where = []; const params = [];
+    const search = String(q.search || '').trim();
+    if (search) { where.push('(u.full_name LIKE ? OR u.employee_id LIKE ?)'); params.push(`%${search}%`, `%${search}%`); }
+    if (['Staff', 'Intern', 'Accountant', 'HR'].includes(q.role)) { where.push('u.role = ?'); params.push(q.role); }
+    if (['Regular', 'Emergency', 'Unpaid'].includes(q.type)) { where.push('r.leave_type = ?'); params.push(q.type); }
+    if (['Pending', 'Approved', 'Rejected', 'Cancelled'].includes(q.status)) { where.push('r.status = ?'); params.push(q.status); }
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(q.month || ''))) {
+      const [yy, mm] = q.month.split('-').map(Number);
+      const monthEnd = `${q.month}-${String(new Date(Date.UTC(yy, mm, 0)).getUTCDate()).padStart(2, '0')}`;
+      where.push('r.final_from_date <= ? AND r.final_to_date >= ?'); params.push(monthEnd, `${q.month}-01`); // overlaps the month
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM leave_requests r JOIN users u ON u.id = r.user_id ${whereSql}`, params);
     const [leaves] = await pool.query(
       `SELECT r.id, r.user_id, r.leave_type, r.status, r.pay_status, r.leave_days, r.reason, r.hr_remark, r.document_url,
               r.balance_policy, r.reporting_time,
@@ -589,8 +600,19 @@ router.get('/leave/admin/all', authenticateToken, requireRoles(['Admin', 'HR']),
        FROM leave_requests r
        JOIN users u ON u.id = r.user_id
        LEFT JOIN users a ON a.id = r.action_by
-       ORDER BY r.final_from_date DESC, r.id DESC
-       LIMIT 2000`);
+       ${whereSql}
+       ORDER BY r.created_at DESC, r.id DESC
+       LIMIT ? OFFSET ?`, [...params, pageSize, (page - 1) * pageSize]);
+    // Summary cards over ALL leaves (independent of filters and the current page)
+    const todayStr = getBusinessTodayStr();
+    const monthStart = `${todayStr.slice(0, 7)}-01`;
+    const [[agg]] = await pool.query(
+      `SELECT COUNT(*) AS total, COALESCE(SUM(status = 'Pending'), 0) AS pending,
+              COALESCE(SUM(CASE WHEN status = 'Approved' AND final_from_date BETWEEN ? AND LAST_DAY(?) THEN leave_days END), 0) AS paid_month
+       FROM leave_requests`, [monthStart, monthStart]);
+    const [onLeaveRows] = await pool.query(
+      `SELECT u.full_name FROM leave_requests r JOIN users u ON u.id = r.user_id
+       WHERE r.status = 'Approved' AND r.final_from_date <= ? AND r.final_to_date >= ? ORDER BY u.full_name LIMIT 50`, [todayStr, todayStr]);
     const [employees] = await pool.query(
       `SELECT u.id, u.full_name, u.employee_id, u.role, u.designation, u.avatar_url, u.status,
               COALESCE(b.available_days,0) AS available, COALESCE(b.total_allocated,0) AS total_allocated, COALESCE(b.total_used,0) AS total_used,
@@ -602,7 +624,11 @@ router.get('/leave/admin/all', authenticateToken, requireRoles(['Admin', 'HR']),
        FROM users u LEFT JOIN leave_balances b ON b.user_id = u.id
        WHERE u.role IN (?) AND u.status IN ('Active','Locked')
        ORDER BY u.full_name`, [monthOf(istTodayStr()), monthOf(istTodayStr()), LEAVE_ROLES]);
-    res.json({ leaves, employees });
+    res.json({
+      leaves, total: Number(total), page, pageSize,
+      stats: { total: Number(agg.total), pending: Number(agg.pending), paidMonthDays: Number(agg.paid_month), onLeaveToday: onLeaveRows.map((x) => x.full_name) },
+      employees
+    });
   } catch (err) {
     console.error('Admin all leaves error:', err);
     res.status(500).json({ error: 'Failed to load leaves.' });
@@ -1193,7 +1219,7 @@ router.get('/realtime-stream', async (req, res) => {
     const keepAliveTimer = setInterval(() => {
       try {
         res.write(': keepalive\n\n');
-      } catch (e) {
+      } catch {
         clearInterval(keepAliveTimer);
       }
     }, 20000);
@@ -1207,7 +1233,7 @@ router.get('/realtime-stream', async (req, res) => {
       role: currentUser.role,
       fullName: currentUser.full_name
     });
-  } catch (e) {
+  } catch {
     return res.status(401).json({ error: 'Invalid or expired authorization token' });
   }
 });

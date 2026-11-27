@@ -50,7 +50,7 @@ export function initWebSocketServer(httpServer) {
       let decoded;
       try {
         decoded = jwt.verify(token, JWT_SECRET);
-      } catch (jwtErr) {
+      } catch {
         ws.close(4002, 'Invalid or expired session token.');
         return;
       }
@@ -108,7 +108,7 @@ export function initWebSocketServer(httpServer) {
           setTimeout(() => {
             try {
               ws.close(4002, 'Session time limit reached.');
-            } catch (_) {}
+            } catch { /* best-effort; failure is non-fatal */ }
           }, 200);
         }, timeUntilExpiryMs);
       }
@@ -134,7 +134,7 @@ export function initWebSocketServer(httpServer) {
           if (parsed.type === 'ping') {
             ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
           }
-        } catch (e) {
+        } catch {
           // ignore non-json messages
         }
       });
@@ -164,7 +164,7 @@ export function initWebSocketServer(httpServer) {
       console.error('[WEBSOCKET] Connection error:', err.message);
       try {
         ws.close(4000, 'Server connection error.');
-      } catch (_) {}
+      } catch { /* best-effort; failure is non-fatal */ }
     }
   });
 
@@ -179,7 +179,7 @@ export function initWebSocketServer(httpServer) {
       ws.isAlive = false;
       try {
         ws.ping();
-      } catch (err) {
+      } catch {
         connectedClients.delete(ws);
       }
     });
@@ -277,7 +277,7 @@ export function invalidateOldUserSessions(userId, newSessionToken) {
       setTimeout(() => {
         try {
           ws.close(4005, 'Session superseded by newer login.');
-        } catch (_) {}
+        } catch { /* best-effort; failure is non-fatal */ }
       }, 200);
     }
   }
@@ -295,7 +295,7 @@ export function closeUserSessionsOnLogout(userId) {
     if (meta.userId === userId) {
       try {
         ws.close(4004, 'Logged out.');
-      } catch (_) {}
+      } catch { /* best-effort; failure is non-fatal */ }
     }
   }
 }

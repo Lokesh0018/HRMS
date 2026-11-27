@@ -28,10 +28,6 @@ const CARD = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba
 const GHOST_BTN = 'inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#246BDE]';
 
 const d10 = (v) => (v ? String(v).slice(0, 10) : '');
-const localToday = () => {
-  const t = new Date();
-  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
-};
 const fmtDate = (v) => {
   const s = d10(v);
   if (!s) return '-';
@@ -50,11 +46,6 @@ const num = (v) => {
 const fmtNum = (v) => {
   const n = num(v);
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
-};
-const monthRange = (ym) => {
-  const [y, m] = ym.split('-').map(Number);
-  const last = new Date(y, m, 0).getDate();
-  return [`${ym}-01`, `${ym}-${String(last).padStart(2, '0')}`];
 };
 
 const STATUS_STYLE = {
@@ -481,7 +472,9 @@ function AdjustLeaveModal({ emp, onClose, onDone }) {
 export default function AdminLeaves() {
   const navigate = useNavigate();
   const [tab, setTab] = useState('leaves');
-  const [leaves, setLeaves] = useState([]);
+  const [leaves, setLeaves] = useState([]);          // current page only (server-side filtering + pagination)
+  const [total, setTotal] = useState(0);              // rows matching the filters
+  const [serverStats, setServerStats] = useState(null); // summary over all leaves
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -502,10 +495,25 @@ export default function AdminLeaves() {
   const { user } = useAuth();
   const canAdjust = (e) => e.id !== user?.id && (user?.role === 'Admin' || (user?.role === 'HR' && e.role !== 'HR'));
 
+  // Search is sent to the server 300 ms after typing stops
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
   const fetchData = useCallback(async () => {
     try {
-      const data = await api.get('/requests/leave/admin/all');
+      const qs = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+      if (debouncedSearch) qs.set('search', debouncedSearch);
+      if (role) qs.set('role', role);
+      if (type) qs.set('type', type);
+      if (status) qs.set('status', status);
+      if (month) qs.set('month', month);
+      const data = await api.get(`/requests/leave/admin/all?${qs.toString()}`);
       setLeaves(data?.leaves || []);
+      setTotal(Number(data?.total) || 0);
+      setServerStats(data?.stats || null);
       setEmployees(data?.employees || []);
       setError('');
     } catch (err) {
@@ -514,7 +522,7 @@ export default function AdminLeaves() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [page, debouncedSearch, role, type, status, month]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -526,44 +534,19 @@ export default function AdminLeaves() {
   const refresh = () => { setRefreshing(true); fetchData(); };
   const retry = () => { setLoading(true); fetchData(); };
 
-  const today = localToday();
 
-  const stats = useMemo(() => {
-    const ym = today.slice(0, 7);
-    const [ms, me] = monthRange(ym);
-    let pending = 0; let paidMonth = 0; let unpaid = 0;
-    const onLeave = [];
-    leaves.forEach((l) => {
-      const f = d10(l.from_date); const t = d10(l.to_date) || f;
-      if (l.status === 'Pending') pending += 1;
-      if (l.status === 'Approved' && f >= ms && f <= me) paidMonth += num(l.leave_days);
-      if (l.status === 'Approved' && f <= today && t >= today) onLeave.push(l.employee_name);
-    });
-    unpaid = employees.reduce((sum, e) => sum + num(e.unpaid_days), 0);
-    return { total: leaves.length, pending, paidMonth, unpaid, onLeave, ms, me };
-  }, [leaves, employees, today]);
+  // Summary cards come from the server (over all leaves, not just the loaded page)
+  const stats = useMemo(() => ({
+    total: serverStats?.total ?? 0,
+    pending: serverStats?.pending ?? 0,
+    paidMonth: serverStats?.paidMonthDays ?? 0,
+    unpaid: employees.reduce((sum, e) => sum + num(e.unpaid_days), 0),
+    onLeave: serverStats?.onLeaveToday || []
+  }), [serverStats, employees]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const range = month ? monthRange(month) : null;
-    return leaves
-      .filter((l) => {
-        if (q && !`${l.employee_name || ''} ${l.employee_id || ''}`.toLowerCase().includes(q)) return false;
-        if (role && l.employee_role !== role) return false;
-        if (type && (l.leave_type || 'Regular') !== type) return false;
-        if (status && l.status !== status) return false;
-        if (range) {
-          const f = d10(l.from_date); const t = d10(l.to_date) || f;
-          if (f > range[1] || t < range[0]) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0) || num(b.id) - num(a.id));
-  }, [leaves, search, role, type, status, month]);
-
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const curPage = Math.min(page, pages);
-  const pageRows = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  const pageRows = leaves;
   const hasFilters = search || role || type || status || month;
   const clearFilters = () => { setSearch(''); setRole(''); setType(''); setStatus(''); setMonth(''); setPage(1); };
   const withReset = (setter) => (e) => { setter(e.target.value); setPage(1); };
@@ -595,7 +578,7 @@ export default function AdminLeaves() {
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div role="tablist" aria-label="Leave views" className="inline-flex rounded-lg border border-white/15 bg-white/10 p-0.5 text-xs">
-              {[['leaves', 'All leaves', leaves.length], ['balances', 'Employee balances', employees.length]].map(([key, label, count]) => (
+              {[['leaves', 'All leaves', stats.total], ['balances', 'Employee balances', employees.length]].map(([key, label, count]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
                   className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-2 sm:flex-none ${tab === key ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'text-slate-200 hover:bg-white/10'}`}>
                   {label}<span className={`rounded-full px-1.5 text-[10px] tabular-nums ${tab === key ? 'bg-blue-50 text-[#246BDE]' : 'bg-white/10'}`}>{count}</span>
@@ -666,7 +649,7 @@ export default function AdminLeaves() {
             <button type="button" onClick={clearFilters} disabled={!hasFilters} className={`${GHOST_BTN} disabled:opacity-50`}><X size={14} /> Clear</button>
           </div>
 
-          {loading ? <SkeletonRows /> : filtered.length === 0 ? (
+          {loading ? <SkeletonRows /> : total === 0 ? (
             <EmptyState title={hasFilters ? 'No leaves match these filters' : 'No leave applications yet'} hint={hasFilters ? 'Try clearing a filter or picking another month.' : 'Applications will appear here as employees submit them.'} />
           ) : (
             <>
@@ -717,7 +700,7 @@ export default function AdminLeaves() {
                   </li>
                 ))}
               </ul>
-              <Pager page={curPage} pages={pages} total={filtered.length} onPage={setPage} />
+              <Pager page={curPage} pages={pages} total={total} onPage={setPage} />
             </>
           )}
         </section>

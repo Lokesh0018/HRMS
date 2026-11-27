@@ -94,7 +94,7 @@ export async function decodeImageToTensor(imageInput) {
       const values = new Int32Array(data);
       return faceapi.tf.tensor3d(values, [info.height, info.width, 3], 'int32');
     }
-  } catch (sharpErr) {
+  } catch {
     // Sharp failed, fallback to pure JS decoders
   }
 
@@ -112,7 +112,7 @@ export async function decodeImageToTensor(imageInput) {
       }
       return faceapi.tf.tensor3d(values, [height, width, 3], 'int32');
     }
-  } catch (jpegErr) {}
+  } catch { /* best-effort; failure is non-fatal */ }
 
   // 3. Fallback: pngjs
   try {
@@ -128,7 +128,7 @@ export async function decodeImageToTensor(imageInput) {
       }
       return faceapi.tf.tensor3d(values, [height, width, 3], 'int32');
     }
-  } catch (pngErr) {}
+  } catch { /* best-effort; failure is non-fatal */ }
 
   throw new Error('Unable to decode image format. Supported formats: JPEG, PNG, WebP.');
 }
@@ -318,14 +318,14 @@ export async function getOtherEnrolledTemplates(excludeUserId = null) {
             if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
               emb = parsed;
             }
-          } catch (e) {}
+          } catch { /* best-effort; failure is non-fatal */ }
         } else if (Buffer.isBuffer(row.embedding)) {
           try {
             const parsed = JSON.parse(row.embedding.toString('utf8'));
             if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
               emb = parsed;
             }
-          } catch (e) {}
+          } catch { /* best-effort; failure is non-fatal */ }
         }
         if (emb) {
           parsedList.push({

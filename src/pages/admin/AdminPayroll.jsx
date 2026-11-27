@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import {
   Wallet, Users, Calendar, Plus, Edit2,
   Download, FileText, AlertCircle, Loader2,
@@ -94,8 +92,7 @@ export default function AdminPayroll() {
   const { user } = useAuth();
 
   const isAccountant = user?.role === 'Accountant';
-  const isHR = user?.role === 'HR';
-  const isAdmin = user?.role === 'Admin';
+
 
   const [employees, setEmployees] = useState([]);
   const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
@@ -252,19 +249,6 @@ export default function AdminPayroll() {
   };
 
   // Helper to add subtle company logo watermark
-  const addLogoWatermark = (doc) => {
-    try {
-      if (typeof doc.GState === 'function') {
-        doc.saveGraphicsState();
-        doc.setGState(new doc.GState({ opacity: 0.08 }));
-        doc.addImage('/logo.png', 'PNG', 55, 90, 100, 100);
-        doc.restoreGraphicsState();
-      }
-    } catch (e) {
-      console.warn('Logo watermark notice:', e);
-    }
-  };
-
   // Generate Payslip API Call
   const handleGeneratePayslip = async (e) => {
     e.preventDefault();

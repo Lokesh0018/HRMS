@@ -1,12 +1,10 @@
 import express from 'express';
 import path from 'path';
-import fs from 'fs';
 import { fileURLToPath } from 'url';
 import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { validateTextLength } from '../middleware/validation.js';
-import { safeFileFilter } from '../middleware/security.js';
 import { sendTaskAssignedEmail, sendReportSubmittedEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
@@ -38,7 +36,7 @@ const router = express.Router();
       MODIFY COLUMN status ENUM('Assigned', 'In Progress', 'Under Review', 'Approved', 'Pending', 'Completed') 
       NOT NULL DEFAULT 'Assigned'
     `);
-  } catch (err) {
+  } catch {
     // Silently ignore if table not initialized yet
   }
 })();

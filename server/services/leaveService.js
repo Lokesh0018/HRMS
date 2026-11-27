@@ -166,9 +166,23 @@ export function ensureLeaveSchema() {
 
 // ---------------- balance primitives (run inside a transaction) ----------------
 async function lockBalance(conn, userId) {
-  await conn.query('INSERT IGNORE INTO leave_balances (user_id) VALUES (?)', [userId]);
-  const [[row]] = await conn.query('SELECT * FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+  // Lock the existing row first (exclusive). INSERT IGNORE on an existing key takes a shared lock,
+  // and two transactions upgrading shared -> exclusive on the same row deadlock each other.
+  let [[row]] = await conn.query('SELECT * FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+  if (!row) {
+    await conn.query('INSERT IGNORE INTO leave_balances (user_id) VALUES (?)', [userId]);
+    [[row]] = await conn.query('SELECT * FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
+  }
   return row;
+}
+
+/** Retry a whole transaction once if MySQL picked it as a deadlock victim (safe: it was rolled back). */
+async function withDeadlockRetry(fn) {
+  try { return await fn(); } catch (err) {
+    if (err?.code !== 'ER_LOCK_DEADLOCK' && err?.errno !== 1213) throw err;
+    await new Promise((r) => setTimeout(r, 50 + Math.random() * 100));
+    return fn();
+  }
 }
 
 /** Insert a ledger row; returns false if this dedupe key already exists (idempotent). */
@@ -276,6 +290,10 @@ export async function getBalanceSummary(userId) {
  * Cannot take the balance below 0.
  */
 export async function adjustBalance({ userId, delta, reason, actor }) {
+  return withDeadlockRetry(() => adjustBalanceOnce({ userId, delta, reason, actor }));
+}
+
+async function adjustBalanceOnce({ userId, delta, reason, actor }) {
   await ensureLeaveSchema();
   const d = Math.round(Number(delta) * 2) / 2; // half-day steps
   if (!Number.isFinite(d) || d === 0 || Math.abs(d) > 60) return { error: 'Adjustment must be between -60 and 60 days (not 0).', code: 400 };
@@ -374,6 +392,10 @@ export async function validateApplication({ userId, leaveType, fromDate, toDate 
  * can't spend the same balance twice.
  */
 export async function decideLeave({ requestId, status, actor, remark, finalFrom, finalTo, reportingTime }) {
+  return withDeadlockRetry(() => decideLeaveOnce({ requestId, status, actor, remark, finalFrom, finalTo, reportingTime }));
+}
+
+async function decideLeaveOnce({ requestId, status, actor, remark, finalFrom, finalTo, reportingTime }) {
   await ensureLeaveSchema();
   const conn = await pool.getConnection();
   try {
@@ -448,6 +470,10 @@ export async function decideLeave({ requestId, status, actor, remark, finalFrom,
 
 /** Cancel a request. Employee: own Pending only. Admin/HR: Pending or Approved (restores deducted days). */
 export async function cancelLeave({ requestId, actor, remark }) {
+  return withDeadlockRetry(() => cancelLeaveOnce({ requestId, actor, remark }));
+}
+
+async function cancelLeaveOnce({ requestId, actor, remark }) {
   await ensureLeaveSchema();
   const conn = await pool.getConnection();
   try {

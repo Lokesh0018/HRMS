@@ -140,11 +140,9 @@ export function evaluateShiftPunchStatus(shift, istHour, istMinute, istSecond = 
 
   // Adjust cutoffs if overnight
   let effectiveOnTimeCutoff = onTimeCutoffMin;
-  let effectiveLateCutoff = lateCutoffMin;
   let effectiveOutOfTime = outOfTimeMin;
 
   if (isOvernight && onTimeCutoffMin < startMin) effectiveOnTimeCutoff += 24 * 60;
-  if (isOvernight && lateCutoffMin < startMin) effectiveLateCutoff += 24 * 60;
   if (isOvernight && outOfTimeMin < startMin) effectiveOutOfTime += 24 * 60;
 
   let status = 'Present';
@@ -279,7 +277,6 @@ export function classifyAttendanceRecord(checkInTime, shift, targetDateStr = nul
 
   let effectivePunchTotal = currentTotal;
   let effectiveOnTimeCutoff = onTimeCutoffMin;
-  let effectiveLateCutoff = lateCutoffMin;
   let effectiveOutOfTime = outOfTimeMin;
 
   if (isOvernight) {
@@ -287,7 +284,6 @@ export function classifyAttendanceRecord(checkInTime, shift, targetDateStr = nul
       effectivePunchTotal += 24 * 60;
     }
     if (onTimeCutoffMin < startMin) effectiveOnTimeCutoff += 24 * 60;
-    if (lateCutoffMin < startMin) effectiveLateCutoff += 24 * 60;
     if (outOfTimeMin < startMin) effectiveOutOfTime += 24 * 60;
   }
 

@@ -35,7 +35,7 @@ export async function fetchProtectedBlob(fileUrl) {
     try {
       const errJson = await response.json();
       if (errJson && errJson.error) errMsg = errJson.error;
-    } catch {}
+    } catch { /* best-effort; failure is non-fatal */ }
     const err = new Error(errMsg);
     err.status = response.status;
     throw err;
@@ -182,7 +182,7 @@ export function ProtectedAvatar({
   fallback,
   className = 'w-full h-full object-cover rounded-2xl'
 }) {
-  const { blobUrl, loading, error } = useProtectedImage(src);
+  const { blobUrl, error } = useProtectedImage(src);
 
   if (blobUrl && !error) {
     return <img src={blobUrl} alt={alt} className={className} />;

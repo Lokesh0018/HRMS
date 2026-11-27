@@ -22,7 +22,6 @@ function formatToIST12h(timeVal) {
 export default function AttendanceLog() {
   const { user, token } = useAuth();
 
-  const isAdmin = user?.role === 'Admin';
   const isPrivileged = user?.role === 'Admin' || user?.role === 'HR';
 
   const [currentMonth, setCurrentMonth] = useState(new Date().toISOString().slice(0, 7)); // YYYY-MM

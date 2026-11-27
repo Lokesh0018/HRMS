@@ -37,7 +37,7 @@ export function getCurrentPosition(options = {}) {
       if (watchId !== null) {
         try {
           navigator.geolocation.clearWatch(watchId);
-        } catch (e) {
+        } catch {
           // ignore cleanup errors
         }
         watchId = null;
@@ -99,7 +99,7 @@ export function getCurrentPosition(options = {}) {
       if (typeof onProgress === 'function') {
         try {
           onProgress({ ...bestFix });
-        } catch (cbErr) {
+        } catch {
           // Ignore consumer callback error
         }
       }

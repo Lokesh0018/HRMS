@@ -5,7 +5,6 @@ import {
   ArrowRight, ShieldCheck, HelpCircle, Send, RotateCw, Clock, Laptop, MapPin
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { api } from '../../api/client';
 import { drawFaceScannerHUD } from '../../utils/faceBiometrics';
 import { getDeviceFingerprint } from '../../utils/deviceFingerprint';
 
@@ -51,7 +50,7 @@ export default function LockoutModal() {
 
   // Active View State: 'main' | 'face_scan'
   const [viewState, setViewState] = useState('main');
-  const [rebindReason, setRebindReason] = useState('');
+  const [rebindReason] = useState('');
 
   // Flow A / Geomismatch: 60-Second Security Code Countdown (Strict Server Enforced)
   const [codeSecondsLeft, setCodeSecondsLeft] = useState(0);

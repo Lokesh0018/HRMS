@@ -92,7 +92,7 @@ function CardHeader({ icon, title, subtitle, children }) {
 export default function PerformancePointsManager() {
 
   const [employees, setEmployees] = useState([]);
-  const [history, setHistory] = useState([]);
+  const [, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });

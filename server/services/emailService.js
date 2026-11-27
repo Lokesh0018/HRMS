@@ -63,7 +63,7 @@ export async function getAdminHrNotificationRecipients({ roles = ['Admin', 'HR']
       if (uRows.length > 0 && uRows[0].email) {
         recipients.delete(uRows[0].email.trim().toLowerCase());
       }
-    } catch (e) {}
+    } catch { /* best-effort; failure is non-fatal */ }
   }
 
   return Array.from(recipients);
@@ -352,7 +352,7 @@ export async function sendAdminOnboardingNotificationEmail({
 /**
  * 2. Task Assigned Notification Email
  */
-export async function sendTaskAssignedEmail({ toEmail, employeeName, taskTitle, description, dueDate, priority, assignedByName }) {
+export async function sendTaskAssignedEmail({ toEmail, employeeName, taskTitle }) {
   const portalUrl = getPortalUrl();
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
@@ -387,7 +387,7 @@ export async function sendTaskAssignedEmail({ toEmail, employeeName, taskTitle, 
 /**
  * 3. Task Report Submitted Email (To Admins / HR)
  */
-export async function sendReportSubmittedEmail({ recipientEmails, employeeName, employeeId, taskTitle, reportText }) {
+export async function sendReportSubmittedEmail({ recipientEmails, employeeName, employeeId, taskTitle }) {
   const portalUrl = getPortalUrl();
   const to = Array.isArray(recipientEmails) ? recipientEmails.join(', ') : recipientEmails;
   const html = `
@@ -982,7 +982,6 @@ export async function sendDeviceRebindingRequestEmail({
   reason,
   requestId,
   overrideCode,
-  codeExpiresAt,
   verificationStatus = '✅ Biometric Face ID Verified',
   oldDeviceStatus = 'Bound (Previously Registered)',
   newDeviceStatus = 'Pending Authorization',
@@ -1117,7 +1116,6 @@ export async function sendConcurrentLoginChallengeEmail({
   employeeId,
   employeeRole,
   securityCode,
-  codeExpiresIn = '30 Seconds',
   clientIp,
   clientDevice,
   requestDate,
@@ -1243,7 +1241,6 @@ export async function sendGeofenceMismatchAlertEmail({
   allowedRadius = '200m',
   distanceMeters,
   clientIp,
-  clientDevice,
   requestDate,
   requestTime
 }) {
@@ -1371,10 +1368,8 @@ export async function sendGeofenceMismatchChallengeEmail({
   securityCode,
   codeExpiresIn = '30 Seconds',
   officeLocation = 'Shm Technologies HQ',
-  allowedRadius = '200m',
   distanceMeters,
   clientIp,
-  clientDevice,
   requestDate,
   requestTime,
   biometricStatus = '✅ Live Face ID Verified (1:1 ArcFace)',
@@ -1634,7 +1629,6 @@ export async function sendFieldVisitDecisionEmail({
   toEmail,
   employeeName,
   clientName,
-  reason,
   status,
   approvedDate,
   latitude,

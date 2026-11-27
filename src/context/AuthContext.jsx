@@ -88,7 +88,7 @@ export function AuthProvider({ children }) {
       const message = e?.detail?.message || 'Your session was ended because this account was signed in on another device.';
       try {
         sessionStorage.setItem('shm_session_notice', message);
-      } catch (_) {}
+      } catch { /* best-effort; failure is non-fatal */ }
       // 4. Cleanly redirect to login page
       if (window.location.pathname !== '/auth') {
         window.location.href = '/auth?notice=session_replaced';
@@ -119,7 +119,7 @@ export function AuthProvider({ children }) {
       const message = e?.detail?.message || 'Your session was ended because this account reached its session time limit.';
       try {
         sessionStorage.setItem('shm_session_notice', message);
-      } catch (_) {}
+      } catch { /* best-effort; failure is non-fatal */ }
       // 4. Cleanly redirect to login page
       if (window.location.pathname !== '/auth') {
         window.location.href = '/auth?notice=session_expired';
@@ -370,7 +370,7 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     try {
       sessionStorage.removeItem('shm_session_notice');
-    } catch (_) {}
+    } catch { /* best-effort; failure is non-fatal */ }
     // Shared-device safety: detach this browser from the user's alerts (permission is kept, so the
     // next person who signs in here gets their own alerts without being asked again).
     try { await disablePush({ keepBrowserSubscription: true }); } catch { /* best-effort */ }
@@ -381,7 +381,7 @@ export function AuthProvider({ children }) {
     } finally {
       try {
         sessionStorage.removeItem('shm_session_notice');
-      } catch (_) {}
+      } catch { /* best-effort; failure is non-fatal */ }
       setUser(null);
       setLockout({ isLocked: false, reason: '', eventType: '', userId: null });
     }

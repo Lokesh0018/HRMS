@@ -2,7 +2,6 @@ import express from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
@@ -44,7 +43,7 @@ if (!fs.existsSync(uploadDir)) {
 
 import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
 
-import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
+import { notifyUsers, firstName } from '../services/pushService.js';
 // ----------------------------------------------------------------
 // Multer Memory Configuration for Resume (PDF, DOC, DOCX) & Photo (JPG, PNG)
 // ----------------------------------------------------------------

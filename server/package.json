@@ -22,7 +22,6 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "employee-portal": "file:..",
     "exceljs": "^4.4.0",
     "express": "^4.22.3",
     "jpeg-js": "^0.4.4",

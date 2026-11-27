@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
@@ -8,7 +8,7 @@ import {
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
-import { formatISTDate, formatISTTime, formatISTDateTime, getIndianTodayStr } from '../../utils/timezone';
+import { formatISTDate, formatISTDateTime, getIndianTodayStr } from '../../utils/timezone';
 import { ProtectedAvatar } from '../../utils/fileClient';
 
 /* ------------------------------------------------------------------ */
@@ -497,12 +497,10 @@ function LeaveTable({ rows, renderPerson, actionProps }) {
 }
 
 export default function AdminRequests() {
-  const { user, token } = useAuth();
+  const { user } = useAuth();
   const location = useLocation();
 
   const isAdmin = user?.role === 'Admin';
-  const isHR = user?.role === 'HR';
-  const isPrivileged = isAdmin || isHR;
 
   // Category: 'attendance' (Late Punch / Early Check-out - Admin & HR) | 'leave' (Leave Requests - Admin & HR) | 'field' (Field Visit Requests - Admin Only)
   const resolveInitialCategory = () => {
@@ -512,7 +510,7 @@ export default function AdminRequests() {
       if (cat === 'leave' || cat === 'leaves' || cat === 'leave-requests' || cat === 'leave_requests') return 'leave';
       if (cat === 'field' || cat === 'field-visit' || cat === 'field_visit' || cat === 'fieldvisit' || cat === 'field-requests') return 'field';
       if (cat === 'attendance' || cat === 'attendance-requests' || cat === 'attendance_requests') return 'attendance';
-    } catch (e) {}
+    } catch { /* best-effort; failure is non-fatal */ }
     return 'attendance';
   };
 
@@ -713,7 +711,7 @@ export default function AdminRequests() {
               text: `🔔 New Field Visit Request submitted: ${data.request?.employee_name || 'Employee'} for ${data.request?.client_name || 'Client'}.`
             });
           }
-        } catch (e) {}
+        } catch { /* best-effort; failure is non-fatal */ }
       };
     } catch (err) {
       console.warn('Admin requests SSE stream notice:', err.message);

@@ -108,7 +108,7 @@ export async function getDeviceFingerprint() {
     inMemoryCredential = idbCred;
     try {
       localStorage.setItem('shm_device_fp', idbCred);
-    } catch {}
+    } catch { /* best-effort; failure is non-fatal */ }
     return idbCred;
   }
 
@@ -119,7 +119,7 @@ export async function getDeviceFingerprint() {
     if (rawLocal && rawLocal.startsWith('DEV-') && rawLocal.length >= 16) {
       localCred = rawLocal;
     }
-  } catch {}
+  } catch { /* best-effort; failure is non-fatal */ }
 
   if (localCred) {
     inMemoryCredential = localCred;
@@ -135,7 +135,7 @@ export async function getDeviceFingerprint() {
   await persistIDBCredential(newCredential);
   try {
     localStorage.setItem('shm_device_fp', newCredential);
-  } catch {}
+  } catch { /* best-effort; failure is non-fatal */ }
 
   return newCredential;
 }

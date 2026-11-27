@@ -88,7 +88,7 @@ export default function SecurityAlerts() {
   const [rebindingRequests, setRebindingRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'open' | 'resolved'
+  const [statusFilter] = useState('all'); // 'all' | 'open' | 'resolved'
 
   // Override Modal State
   const [selectedUser, setSelectedUser] = useState(null);

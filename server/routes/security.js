@@ -2,12 +2,11 @@ import express from 'express';
 import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
-import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
 import { getTelegramConfig, verifyTelegramService, TELEGRAM_FEATURES, getTelegramLog, sendTelegramTestMessage } from '../services/telegramService.js';
 
-import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
+import { notifyUsers } from '../services/pushService.js';
 const router = express.Router();
 
 // ----------------------------------------------------------------

@@ -12,7 +12,7 @@ export function getIndianTodayStr(d = new Date()) {
   try {
     const dateObj = typeof d === 'string' ? new Date(d) : d;
     return new Intl.DateTimeFormat('en-CA', { timeZone: IST_TIMEZONE }).format(dateObj);
-  } catch (e) {
+  } catch {
     return new Date().toISOString().slice(0, 10);
   }
 }
@@ -33,7 +33,7 @@ export function formatISTDate(d, options = {}) {
       year: 'numeric',
       ...options
     }).format(dateObj);
-  } catch (e) {
+  } catch {
     return String(d);
   }
 }
@@ -47,7 +47,7 @@ export function formatISTTime(d, options = {}) {
     const formatted12h = formatISTTime12h(d);
     if (formatted12h === '--:--' || formatted12h === '—') return '—';
     return `${formatted12h} IST`;
-  } catch (e) {
+  } catch {
     return String(d);
   }
 }
@@ -104,7 +104,7 @@ export function formatISTTime12h(d) {
     }
 
     return String(d);
-  } catch (e) {
+  } catch {
     return String(d);
   }
 }
@@ -135,7 +135,7 @@ export function formatISTDateTime(d) {
     const datePart = formatISTDate(dateObj);
     const timePart = formatISTTime(dateObj);
     return `${datePart}, ${timePart}`;
-  } catch (e) {
+  } catch {
     return String(d);
   }
 }
@@ -154,7 +154,7 @@ export function calculateLeaveDays(fromDate, toDate) {
     const diffTime = Math.abs(end.getTime() - start.getTime());
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
     return diffDays;
-  } catch (e) {
+  } catch {
     return 0;
   }
 }

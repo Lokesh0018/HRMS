@@ -1,11 +1,9 @@
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
-import fs from 'fs';
 import { fileURLToPath } from 'url';
 import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
-import { safeFileFilter } from '../middleware/security.js';
 import {
   validatePhone,
   validateDesignation,

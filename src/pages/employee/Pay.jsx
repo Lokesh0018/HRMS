@@ -1,7 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import {
   Wallet, Download, Landmark, Receipt, ArrowUpRight, ArrowDownRight, FileText,
   CalendarDays, Banknote, CalendarCheck

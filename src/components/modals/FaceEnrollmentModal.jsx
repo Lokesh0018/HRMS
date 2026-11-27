@@ -5,15 +5,15 @@ import {
   RefreshCw, Sparkles, X, Loader2, ScanFace
 } from 'lucide-react';
 import { api } from '../../api/client';
-import { extractFaceVector, averageFaceVectors, drawFaceScannerHUD } from '../../utils/faceBiometrics';
+import { drawFaceScannerHUD } from '../../utils/faceBiometrics';
 
-export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess, user }) {
+export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
   const [stream, setStream] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const [scanProgress, setScanProgress] = useState(0);
+  const [, setScanProgress] = useState(0);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);

@@ -4,7 +4,7 @@ import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
 
-import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
+import { notifyUsers } from '../services/pushService.js';
 const router = express.Router();
 
 // ----------------------------------------------------------------
@@ -401,7 +401,6 @@ router.get('/admin/all', authenticateToken, requireRoles(['Admin', 'HR']), async
 
       if (periodConfig.type === 'hours') {
         // Compute cumulative points up to each hour slot
-        let runningTotal = 0;
         seriesData = periodConfig.hours.map((targetHour) => {
           const matching = empRewards.filter(r => r.reward_hour <= targetHour);
           return matching.reduce((sum, r) => sum + (Number(r.points) || 0), 0);

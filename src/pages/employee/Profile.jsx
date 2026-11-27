@@ -32,7 +32,7 @@ import {
   sanitizeIFSC,
   sanitizeBranchName
 } from '../../utils/validation';
-import { COUNTRY_CODES, parsePhoneWithCountry, formatPhoneWithCountry } from '../../utils/countryCodes';
+import { COUNTRY_CODES, parsePhoneWithCountry } from '../../utils/countryCodes';
 
 /* ------------------------------------------------------------------ */
 /* Presentation-only constants & helpers                               */
@@ -145,7 +145,7 @@ export default function Profile() {
 
   const [profileData, setProfileData] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
-  const [fetchError, setFetchError] = useState('');
+  const [, setFetchError] = useState('');
 
   const [formData, setFormData] = useState({
     fullName: '',

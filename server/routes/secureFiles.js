@@ -98,7 +98,7 @@ export async function handleSecureFileRequest(req, res) {
       role: decoded.role,
       email: decoded.email
     };
-  } catch (jwtErr) {
+  } catch {
     return res.status(401).json({ error: 'Invalid or expired authorization token.' });
   }
 

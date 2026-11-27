@@ -1,12 +1,11 @@
 import express from 'express';
 import crypto from 'crypto';
 import pool from '../config/db.js';
+import { calculateDistanceInMeters, isUserWorkFromHome } from '../utils/geofence.js';
 import { authenticateToken, getClientIp } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { 
-  sendSecurityAlertEmail, 
   sendGeofenceMismatchAlertEmail,
-  sendGeofenceMismatchChallengeEmail, 
   getAdminHrNotificationRecipients 
 } from '../services/emailService.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
@@ -35,10 +34,7 @@ import {
 } from '../utils/holidays.js';
 import { 
   getActiveShiftForUser, 
-  evaluateShiftPunchStatus, 
-  classifyAttendanceRecord, 
-  getBusinessDateIST, 
-  getISTParts 
+  classifyAttendanceRecord
 } from '../services/shiftService.js';
 
 export function getIstTimeParts(d = new Date()) {
@@ -67,7 +63,7 @@ export function getIstTimeParts(d = new Date()) {
       second: parseInt(partMap.second, 10),
       timeStr: `${partMap.hour.padStart(2, '0')}:${partMap.minute.padStart(2, '0')}:${partMap.second.padStart(2, '0')}`
     };
-  } catch (e) {
+  } catch {
     return {
       year: d.getFullYear(),
       month: d.getMonth() + 1,
@@ -85,32 +81,14 @@ const router = express.Router();
 // Admin check-in corrections need a few audit columns on `attendance`
 ensureAttendanceAdjustColumns().catch((err) => console.error('[attendance] could not add adjustment columns:', err.message));
 
-function calculateDistanceInMeters(lat1, lon1, lat2, lon2) {
-  const R = 6371e3;
-  const φ1 = (lat1 * Math.PI) / 180;
-  const φ2 = (lat2 * Math.PI) / 180;
-  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
-  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
-
-  const a =
-    Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
-    Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-  return Math.round(R * c);
-}
-
-export function isUserWorkFromHome(workMode) {
-  if (!workMode) return false;
-  const normalized = String(workMode).trim().toLowerCase().replace(/[\s_-]+/g, '');
-  return normalized === 'workfromhome' || normalized === 'wfh';
-}
+// Distance + work-from-home rules are shared with late punch-in requests (utils/geofence.js)
+export { isUserWorkFromHome };
 
 // ----------------------------------------------------------------
 // 1. POST /api/attendance/check-in
 // ----------------------------------------------------------------
 router.post('/check-in', authenticateToken, async (req, res) => {
-  const { latitude, longitude, deviceFingerprint, image, images, liveFaceVector } = req.body;
+  const { latitude, longitude, deviceFingerprint, image, images } = req.body;
   const userId = req.user.id;
   const clientIp = getClientIp(req);
   const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
@@ -176,14 +154,14 @@ router.post('/check-in', authenticateToken, async (req, res) => {
             if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
               storedEmbedding = parsed;
             }
-          } catch (e) {}
+          } catch { /* best-effort; failure is non-fatal */ }
         } else if (Buffer.isBuffer(raw)) {
           try {
             const parsed = JSON.parse(raw.toString('utf8'));
             if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
               storedEmbedding = parsed;
             }
-          } catch (e) {}
+          } catch { /* best-effort; failure is non-fatal */ }
         }
       }
 
@@ -277,7 +255,7 @@ router.post('/check-in', authenticateToken, async (req, res) => {
             `INSERT INTO lockout_logs (user_id, generated_code, reason) VALUES (?, ?, ?)`,
             [userId, overrideCode, mismatchReason]
           );
-        } catch (e) {}
+        } catch { /* best-effort; failure is non-fatal */ }
 
         await pool.query(
           `INSERT INTO security_alerts 
@@ -652,7 +630,7 @@ router.post('/check-in', authenticateToken, async (req, res) => {
 // Validates Geolocation, Device Binding, Biometrics & 8-Hour Rule
 // ----------------------------------------------------------------
 router.post('/check-out', authenticateToken, async (req, res) => {
-  const { latitude, longitude, deviceFingerprint, image, images, liveFaceVector } = req.body;
+  const { latitude, longitude, deviceFingerprint, image, images } = req.body;
   const userId = req.user.id;
   const clientIp = getClientIp(req);
   const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
@@ -717,7 +695,6 @@ router.post('/check-out', authenticateToken, async (req, res) => {
     let lat = hasValidCoords ? parseFloat(latitude) : 0;
     let lng = hasValidCoords ? parseFloat(longitude) : 0;
     let distanceMeters = 0;
-    let approvedFieldVisit = null;
 
     if (!isWorkFromHome && currentUser.role !== 'Admin') {
       const todayDateStr = new Date().toISOString().slice(0, 10);
@@ -788,7 +765,6 @@ router.post('/check-out', authenticateToken, async (req, res) => {
               const fieldAllowedRadius = Math.max(officeGeo.radius_meters || 500, parseFloat(f.location_accuracy) || 0, 500);
               if (fieldDist <= fieldAllowedRadius) {
                 isInsideGeo = true;
-                approvedFieldVisit = f;
                 targetGeoName = `Approved Field Visit: ${f.client_name}`;
                 distanceMeters = fieldDist;
                 break;
@@ -942,14 +918,14 @@ router.post('/check-out', authenticateToken, async (req, res) => {
             if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
               storedEmbedding = parsed;
             }
-          } catch (e) {}
+          } catch { /* best-effort; failure is non-fatal */ }
         } else if (Buffer.isBuffer(raw)) {
           try {
             const parsed = JSON.parse(raw.toString('utf8'));
             if (Array.isArray(parsed) && parsed.length === EMBEDDING_DIMENSION) {
               storedEmbedding = parsed;
             }
-          } catch (e) {}
+          } catch { /* best-effort; failure is non-fatal */ }
         }
       }
 
@@ -1177,7 +1153,6 @@ router.get('/calendar', authenticateToken, async (req, res) => {
 router.get('/daily-details', authenticateToken, async (req, res) => {
   const { date } = req.query; // YYYY-MM-DD
   const targetDate = date || getBusinessTodayStr();
-  const isAdminUser = req.user && req.user.role === 'Admin';
 
   try {
     // 1. Fetch all active workforce (All Staff, Interns, Accountant & HR - Admin excluded)
@@ -1228,7 +1203,6 @@ router.get('/daily-details', authenticateToken, async (req, res) => {
       const activeShift = await getActiveShiftForUser(att.user_id, targetDate);
       const classification = classifyAttendanceRecord(att.check_in_time, activeShift, targetDate);
       const isLate = resolveIsLate(att, classification);
-      const effectiveStatus = (att.status === 'Late' || isLate) ? (classification.status === 'OutOfTime' ? 'OutOfTime' : 'Late') : (att.status || 'Present');
 
       return {
         ...att,
@@ -1326,7 +1300,7 @@ router.get('/punch-in-photo/:id', async (req, res) => {
     if (userRows[0].role !== 'Admin' && decoded.sessionToken && userRows[0].active_session_token && decoded.sessionToken !== userRows[0].active_session_token) {
       return res.status(401).json({ error: 'Session superseded' });
     }
-  } catch (e) {
+  } catch {
     return res.status(401).json({ error: 'Invalid or expired authorization token' });
   }
 
@@ -1376,7 +1350,7 @@ router.get('/daily-photo/:userId/:date', async (req, res) => {
     if (!isPrivileged && !isOwner) {
       return res.status(403).json({ error: 'Access denied: You cannot view another employee\'s punch photo' });
     }
-  } catch (e) {
+  } catch {
     return res.status(401).json({ error: 'Invalid or expired authorization token' });
   }
 
@@ -1432,7 +1406,7 @@ router.get('/realtime-stream', async (req, res) => {
         return res.status(401).json({ error: 'Session invalidated by concurrent login', code: 'CONCURRENT_LOGIN' });
       }
     }
-  } catch (e) {
+  } catch {
     return res.status(401).json({ error: 'Invalid authorization token' });
   }
 

@@ -13,7 +13,7 @@ import { getCurrentPosition, calculateDistance } from '../../utils/geo';
 import { getDeviceFingerprint } from '../../utils/deviceFingerprint';
 import FaceAttendanceModal from '../../components/modals/FaceAttendanceModal';
 import { useTodayHoliday } from '../../hooks/useTodayHoliday';
-import { getIndianTodayStr, formatISTDate, formatISTTime, formatISTDateTime, formatISTTime12h } from '../../utils/timezone';
+import { getIndianTodayStr, formatISTTime, formatISTTime12h } from '../../utils/timezone';
 
 // Helper to normalize any date representation (ISO string, Date object, YYYY-MM-DD) to local calendar 'YYYY-MM-DD'
 function normalizeToLocalDateStr(dateVal) {
@@ -58,7 +58,7 @@ function getIstDateParts(date = new Date()) {
       minute: parseInt(map.minute, 10),
       second: parseInt(map.second, 10)
     };
-  } catch (e) {
+  } catch {
     return {
       year: date.getFullYear(),
       month: date.getMonth() + 1,
@@ -95,13 +95,13 @@ const CLOSE_BTN = 'flex h-9 w-9 shrink-0 cursor-pointer items-center justify-cen
 const FOOTER = 'flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6';
 
 export default function Attendance() {
-  const { user, token } = useAuth();
+  const { user } = useAuth();
 
   const isFieldVisitRole = user?.role === 'Staff' || user?.role === 'Intern' || user?.role === 'Accountant' || user?.role === 'HR';
 
   const [todayAttendance, setTodayAttendance] = useState(null);
   const [geoConfig, setGeoConfig] = useState(null);
-  const [currentCoords, setCurrentCoords] = useState(null);
+  const [, setCurrentCoords] = useState(null);
   const [distanceToOffice, setDistanceToOffice] = useState(null);
   const [currentTime, setCurrentTime] = useState(new Date());
 
@@ -730,11 +730,9 @@ export default function Attendance() {
     }
 
     let effectiveOnTime = onTimeCutoffMin;
-    let effectiveLate = lateCutoffMin;
     let effectiveOutOfTime = outOfTimeMin;
 
     if (myShift?.is_overnight && onTimeCutoffMin < startTotalMinutes) effectiveOnTime += 24 * 60;
-    if (myShift?.is_overnight && lateCutoffMin < startTotalMinutes) effectiveLate += 24 * 60;
     if (myShift?.is_overnight && outOfTimeMin < startTotalMinutes) effectiveOutOfTime += 24 * 60;
 
     const currentTotalWithSec = currentTotalMinutes + (seconds / 60);

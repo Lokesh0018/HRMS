@@ -94,7 +94,7 @@ export function decryptFileBuffer(fileBuffer) {
       buffer: decrypted,
       isLegacyPlaintext: false
     };
-  } catch (err) {
+  } catch {
     throw new Error('File integrity check failed: Ciphertext tampered or invalid encryption key.');
   }
 }

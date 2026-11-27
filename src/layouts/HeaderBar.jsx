@@ -42,8 +42,14 @@ const iconFor = (path) => (PAGE_ICONS.find(([re]) => re.test(path)) || [null, La
 function DateTimeCapsule({ className = '' }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
+    // The capsule shows hours:minutes, so update once per minute, aligned to the minute boundary
+    // (was every second: 60 renders/min for a value that changes once).
+    let intervalId;
+    const timeoutId = setTimeout(() => {
+      setNow(new Date());
+      intervalId = setInterval(() => setNow(new Date()), 60 * 1000);
+    }, 60 * 1000 - (Date.now() % (60 * 1000)) + 50);
+    return () => { clearTimeout(timeoutId); clearInterval(intervalId); };
   }, []);
 
   const date = now.toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short', month: 'short', day: 'numeric' });
