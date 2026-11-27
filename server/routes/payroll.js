@@ -4,6 +4,7 @@ import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { sendPayslipGeneratedEmail } from '../services/emailService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
+import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
 import {
   isValidMonth, getPolicy, updatePolicy, getRun, generatePayroll, updateItem,
   transitionRun, getAudit, buildWorkbook, ensurePayrollSchema, monthProgress, previousMonthGap, laterGeneratedMonths
@@ -321,6 +322,10 @@ router.get('/runs/:month/audit', authenticateToken, requireRoles(VIEW), monthGua
 // Generated payslips -> email + live notification to each employee (best-effort, never blocks).
 // Only employees whose payslip is new or changed are emailed, so regenerating doesn't spam.
 async function notifyPayslipsPublished(month, emailUserIds = [], refreshUserIds = []) {
+  if (emailUserIds.length) {
+    const label = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    notifyUsers(emailUserIds, { title: 'Payslip Ready', body: `Your payslip for ${label} is available.`, url: '/pay', tag: `payslip-${month}`, type: 'success' }); // no amounts in the push
+  }
   for (const id of refreshUserIds) { try { emitToUser(id, 'payslip:updated', { userId: id, monthYear: month }); } catch { /* best-effort */ } }
   if (!emailUserIds.length) return 0;
   const [rows] = await pool.query(

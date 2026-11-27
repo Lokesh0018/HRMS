@@ -8,6 +8,7 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../api/client';
 import FaceEnrollmentModal from '../../components/modals/FaceEnrollmentModal';
+import NotificationSettingsCard from '../../components/notifications/NotificationSettingsCard';
 
 // Presentation-only helpers
 const pwInputBase = 'h-10 w-full rounded-lg border bg-[#F8FAFC] pl-3 pr-10 text-[13px] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:bg-white focus:ring-2';
@@ -436,6 +437,9 @@ export default function Settings() {
       </div>
 
       {/* Biometric Face Modal (Staff, Intern, Accountant & HR) */}
+      {/* Push alerts for this browser (everyone, incl. Admin) */}
+      <NotificationSettingsCard />
+
       {(user?.role === 'Staff' || user?.role === 'Intern' || user?.role === 'Accountant' || user?.role === 'HR') && (
         <FaceEnrollmentModal
           isOpen={showFaceModal}

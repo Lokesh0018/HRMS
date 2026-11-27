@@ -44,6 +44,7 @@ if (!fs.existsSync(uploadDir)) {
 
 import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
 
+import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
 // ----------------------------------------------------------------
 // Multer Memory Configuration for Resume (PDF, DOC, DOCX) & Photo (JPG, PNG)
 // ----------------------------------------------------------------
@@ -556,6 +557,14 @@ router.put('/applications/:id/status', authenticateToken, requireRoles(['Admin',
       [status, hrFeedback, appId]
     );
 
+    // Referrer gets a heads-up when their referral moves on (no HR feedback or candidate details beyond first name)
+    if (status) {
+      const [[app]] = await pool.query('SELECT a.referred_by, a.candidate_name, j.title FROM job_applications a JOIN job_postings j ON j.id = a.job_id WHERE a.id = ?', [appId]);
+      if (app?.referred_by) {
+        const label = { New: 'is under review', Shortlisted: 'was shortlisted', Hired: 'was hired', Rejected: 'was not selected' }[status] || `is now ${String(status).toLowerCase()}`;
+        notifyUsers([app.referred_by], { title: 'Referral Update', body: `${firstName(app.candidate_name)} ${label} for ${String(app.title).slice(0, 50)}.`, url: '/careers', tag: `referral-${appId}-${status}`, type: status === 'Hired' ? 'success' : 'info' }, { excludeUserId: req.user.id });
+      }
+    }
     res.json({ message: 'Candidate application status updated!' });
   } catch (err) {
     res.status(500).json({ error: 'Error updating application status: ' + err.message });

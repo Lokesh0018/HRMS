@@ -7,6 +7,7 @@ import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
 import { getTelegramConfig, verifyTelegramService, TELEGRAM_FEATURES, getTelegramLog, sendTelegramTestMessage } from '../services/telegramService.js';
 
+import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
 const router = express.Router();
 
 // ----------------------------------------------------------------
@@ -150,6 +151,7 @@ router.post('/rebinding/:id/approve', authenticateToken, requireRoles(['Admin', 
     try {
       emitToRoles(['Admin', 'HR'], 'security:alerts_updated', { requestId: reqId, status: 'Approved' });
       emitToUser(rebindReq.user_id, 'security:rebinding_decision', { status: 'Approved', requestId: reqId });
+      notifyUsers([rebindReq.user_id], { title: 'New Device Approved', body: 'Your new device has been approved. You can sign in on it now.', url: '/', tag: `rebind-ok-${reqId}`, type: 'success' });
     } catch (wsErr) {
       console.error('[WEBSOCKET] Rebinding approve emission error:', wsErr.message);
     }
@@ -203,6 +205,7 @@ router.post('/rebinding/:id/reject', authenticateToken, requireRoles(['Admin', '
       emitToRoles(['Admin', 'HR'], 'security:alerts_updated', { requestId: reqId, status: 'Rejected' });
       if (reqRows.length > 0) {
         emitToUser(reqRows[0].user_id, 'security:rebinding_decision', { status: 'Rejected', requestId: reqId });
+        notifyUsers([reqRows[0].user_id], { title: 'Device Change Rejected', body: 'Your request to use a new device was rejected. Contact HR if this is unexpected.', url: '/', tag: `rebind-no-${reqId}`, type: 'error' });
       }
     } catch (wsErr) {
       console.error('[WEBSOCKET] Rebinding reject emission error:', wsErr.message);

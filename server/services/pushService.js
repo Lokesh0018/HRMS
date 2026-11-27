@@ -1,0 +1,188 @@
+// =========================================================================
+// Event-driven push notifications (Web Push + live toast)
+// -------------------------------------------------------------------------
+// - NO notification storage: nothing about a notification (title, body, event)
+//   is written to the database. Only device subscriptions are stored.
+// - Call notify* AFTER the business change is committed. Delivery runs on the
+//   next tick, so a push failure can never break or slow the HRMS operation.
+// - Each notification goes (a) as Web Push to every registered device of the
+//   recipient (works with the site closed) and (b) as a live toast over the
+//   existing WebSocket if the recipient has the app open.
+// - Payloads carry only a short title/body + an in-app link; never reasons,
+//   salaries, codes or other confidential details.
+// - Temporary failures (429/5xx/network) retry in memory with backoff; 404/410
+//   subscriptions are deleted. Duplicate events per user+tag within 30 s are dropped.
+// =========================================================================
+import webpush from 'web-push';
+import pool from '../config/db.js';
+import { emitToUser } from './websocketService.js';
+
+const PUBLIC_KEY = (process.env.VAPID_PUBLIC_KEY || '').trim();
+const PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY || '').trim();
+const SUBJECT = (process.env.VAPID_SUBJECT || 'mailto:admin@example.com').trim();
+export const pushConfigured = Boolean(PUBLIC_KEY && PRIVATE_KEY);
+if (pushConfigured) webpush.setVapidDetails(SUBJECT, PUBLIC_KEY, PRIVATE_KEY);
+else console.warn('[PUSH] VAPID keys missing (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY): browser push disabled, live toasts still work.');
+
+export const getVapidPublicKey = () => PUBLIC_KEY;
+
+// ---------------- device subscriptions (the only stored data) ----------------
+let tableReady = null;
+export function ensurePushTable() {
+  if (!tableReady) {
+    tableReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        user_id     VARCHAR(36)  NOT NULL,
+        endpoint    VARCHAR(700) NOT NULL,
+        endpoint_hash CHAR(64)   NOT NULL,
+        p256dh      VARCHAR(255) NOT NULL,
+        auth        VARCHAR(100) NOT NULL,
+        device_name VARCHAR(120) DEFAULT NULL,
+        browser     VARCHAR(60)  DEFAULT NULL,
+        is_active   TINYINT(1)   NOT NULL DEFAULT 1,
+        created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_push_endpoint (endpoint_hash),
+        KEY idx_push_user (user_id, is_active),
+        CONSTRAINT fk_push_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`).catch((e) => { tableReady = null; throw e; });
+  }
+  return tableReady;
+}
+
+const sha256 = async (s) => (await import('crypto')).createHash('sha256').update(s).digest('hex');
+
+/**
+ * Register (or move) a device subscription to `userId`. One row per browser endpoint:
+ * if another account used this browser before, the device now belongs to the new user,
+ * so the previous user's alerts never show on a shared device.
+ */
+export async function saveSubscription(userId, sub, meta = {}) {
+  await ensurePushTable();
+  const endpoint = String(sub?.endpoint || '');
+  const p256dh = String(sub?.keys?.p256dh || '');
+  const auth = String(sub?.keys?.auth || '');
+  if (!/^https:\/\/\S{10,690}$/.test(endpoint) || !/^[A-Za-z0-9_-]{40,200}$/.test(p256dh) || !/^[A-Za-z0-9_-]{8,80}$/.test(auth)) {
+    return { error: 'Invalid push subscription.' };
+  }
+  const hash = await sha256(endpoint);
+  await pool.query(
+    `INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth, device_name, browser, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+     ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), p256dh = VALUES(p256dh), auth = VALUES(auth),
+       device_name = VALUES(device_name), browser = VALUES(browser), is_active = 1`,
+    [userId, endpoint, hash, p256dh, auth, String(meta.deviceName || '').slice(0, 120) || null, String(meta.browser || '').slice(0, 60) || null]);
+  return { ok: true };
+}
+
+/** Remove a device subscription — only if it belongs to `userId` (ownership check). */
+export async function removeSubscription(userId, endpoint) {
+  await ensurePushTable();
+  const [r] = await pool.query('DELETE FROM push_subscriptions WHERE endpoint_hash = ? AND user_id = ?', [await sha256(String(endpoint || '')), userId]);
+  return { ok: true, removed: r.affectedRows };
+}
+
+export async function countDevices(userId) {
+  await ensurePushTable();
+  const [[r]] = await pool.query('SELECT COUNT(*) n FROM push_subscriptions WHERE user_id = ? AND is_active = 1', [userId]);
+  return Number(r.n);
+}
+
+export async function isDeviceRegistered(userId, endpoint) {
+  await ensurePushTable();
+  const [[r]] = await pool.query('SELECT 1 x FROM push_subscriptions WHERE endpoint_hash = ? AND user_id = ? AND is_active = 1', [await sha256(String(endpoint || '')), userId]);
+  return Boolean(r);
+}
+
+// ---------------- delivery ----------------
+const recent = new Map(); // `${userId}|${tag}` -> timestamp (in-memory de-duplication only)
+const DEDUPE_MS = 30 * 1000;
+function isDuplicate(userId, tag) {
+  if (!tag) return false;
+  const key = `${userId}|${tag}`;
+  const now = Date.now();
+  for (const [k, t] of recent) if (now - t > DEDUPE_MS) recent.delete(k);
+  if (recent.has(key)) return true;
+  recent.set(key, now);
+  return false;
+}
+
+async function sendToDevice(row, payload, attempt = 1) {
+  try {
+    await webpush.sendNotification(
+      { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+      payload,
+      { TTL: 24 * 60 * 60, urgency: 'high' });
+  } catch (err) {
+    const code = err?.statusCode;
+    if (code === 404 || code === 410) {
+      await pool.query('DELETE FROM push_subscriptions WHERE id = ?', [row.id]).catch(() => {}); // permanently gone
+    } else if ((code === 429 || (code >= 500 && code < 600) || !code) && attempt < 3) {
+      setTimeout(() => sendToDevice(row, payload, attempt + 1), attempt * 3000); // transient: retry in memory
+    } else {
+      console.warn(`[PUSH] delivery failed (${code || err?.code || 'network'}) after ${attempt} attempt(s)`);
+    }
+  }
+}
+
+/**
+ * Notify specific users. message: { title, body, url, tag, type }.
+ * Fire-and-forget: returns immediately; never throws into the caller.
+ */
+export function notifyUsers(userIds, message, { excludeUserId = null } = {}) {
+  const ids = [...new Set((userIds || []).filter(Boolean).map(String))].filter((id) => id !== excludeUserId);
+  if (!ids.length || !message?.title) return;
+  setImmediate(async () => {
+    try {
+      const msg = {
+        title: String(message.title).slice(0, 80),
+        body: String(message.body || '').slice(0, 180),
+        url: typeof message.url === 'string' && message.url.startsWith('/') ? message.url : '/',
+        tag: message.tag ? String(message.tag).slice(0, 80) : undefined,
+        type: message.type || 'info'
+      };
+      const targets = ids.filter((id) => !isDuplicate(id, msg.tag));
+      if (!targets.length) return;
+      // (b) live toast for anyone with the app open
+      for (const id of targets) { try { emitToUser(id, 'notify:toast', msg); } catch { /* best-effort */ } }
+      // (a) web push to every registered device
+      if (!pushConfigured) return;
+      await ensurePushTable();
+      const [rows] = await pool.query('SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE is_active = 1 AND user_id IN (?)', [targets]);
+      const payload = JSON.stringify({ ...msg, ts: Date.now() });
+      await Promise.all(rows.map((row) => sendToDevice(row, payload)));
+    } catch (err) {
+      console.warn('[PUSH] notify failed:', err.message);
+    }
+  });
+}
+
+/** Notify everyone active in the given roles (e.g. ['Admin','HR']), optionally excluding the actor. */
+export function notifyRoles(roles, message, { excludeUserId = null } = {}) {
+  if (!roles?.length) return;
+  setImmediate(async () => {
+    try {
+      const [rows] = await pool.query("SELECT id FROM users WHERE role IN (?) AND status IN ('Active','Locked')", [roles]);
+      notifyUsers(rows.map((r) => r.id), message, { excludeUserId });
+    } catch (err) {
+      console.warn('[PUSH] role lookup failed:', err.message);
+    }
+  });
+}
+
+/** Reviewers for an employee's request: HR requests go to Admin only (existing rule), others to Admin + HR. */
+export function reviewerRolesFor(requesterRole) {
+  return requesterRole === 'HR' ? ['Admin'] : ['Admin', 'HR'];
+}
+
+/** Display first name only (no other personal data in push payloads). */
+export const firstName = (fullName) => String(fullName || 'An employee').trim().split(/\s+/)[0];
+
+/** '2026-11-28' -> '28 Nov' (IST calendar date, no time). */
+export const shortDate = (d) => {
+  const str = String(d instanceof Date ? new Date(d.getTime() + 5.5 * 3600 * 1000).toISOString() : d || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return '';
+  return new Date(`${str}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+};

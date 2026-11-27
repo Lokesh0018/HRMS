@@ -10,6 +10,7 @@ import { safeFileFilter } from '../middleware/security.js';
 import { sendTaskAssignedEmail, sendReportSubmittedEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
+import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -218,6 +219,8 @@ router.post('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, r
       }).catch(err => console.error('Task assigned email error:', err));
     }
 
+    notifyUsers([userId], { title: 'New Task Assigned', body: `${firstName(req.user.full_name)} assigned you “${title.trim().slice(0, 60)}”${dueDate ? ` · due ${shortDate(dueDate)}` : ''}.`, url: '/tasks', tag: `task-new-${result.insertId}`, type: 'info' }, { excludeUserId: req.user.id });
+
     try {
       emitToUser(userId, 'task:assigned', {
         taskId: result.insertId,
@@ -284,6 +287,16 @@ router.put('/:id/status', authenticateToken, async (req, res) => {
       await pool.query('UPDATE task_reports SET status = ? WHERE task_id = ?', [reportStatus, taskId]);
     }
 
+    {
+      const targetUserId = existing[0].user_id;
+      if (req.user.id === targetUserId) {
+        // Employee moved their own task (e.g. completed) -> task creator, else Admin/HR
+        if (existing[0].assigned_by) notifyUsers([existing[0].assigned_by], { title: 'Task Updated', body: `${firstName(req.user.full_name)} marked a task as ${String(status).toLowerCase()}.`, url: '/admin/tasks', tag: `task-status-${taskId}-${status}`, type: 'info' }, { excludeUserId: req.user.id });
+        else notifyRoles(['Admin', 'HR'], { title: 'Task Updated', body: `${firstName(req.user.full_name)} marked a task as ${String(status).toLowerCase()}.`, url: '/admin/tasks', tag: `task-status-${taskId}-${status}`, type: 'info' }, { excludeUserId: req.user.id });
+      } else {
+        notifyUsers([targetUserId], { title: 'Task Status Changed', body: `One of your tasks is now ${String(status).toLowerCase()}.`, url: '/tasks', tag: `task-status-${taskId}-${status}`, type: 'info' });
+      }
+    }
     try {
       const targetUserId = existing[0].user_id;
       emitToUser(targetUserId, 'task:status_updated', { taskId: Number(taskId), status, userId: targetUserId });
@@ -355,6 +368,8 @@ router.post('/:id/report', authenticateToken, async (req, res) => {
       }).catch(err => console.error('Report submitted email error:', err));
     }
 
+    notifyRoles(req.user.role === 'HR' ? ['Admin'] : ['Admin', 'HR'], { title: 'Work Report Submitted', body: `${firstName(req.user.full_name)} submitted a report${taskTitle ? ` for “${String(taskTitle).slice(0, 50)}”` : ''}.`, url: '/admin/tasks', tag: `task-report-${insertResult.insertId}`, type: 'info' }, { excludeUserId: req.user.id });
+
     try {
       emitToRoles(['Admin', 'HR'], 'task:submission_created', {
         taskId: taskId === 'general' ? null : Number(taskId),
@@ -422,6 +437,8 @@ router.put('/reports/:reportId/approve', authenticateToken, requireRoles(['Admin
     if (report.task_id) {
       await pool.query("UPDATE tasks SET status = 'Approved' WHERE id = ?", [report.task_id]);
     }
+
+    notifyUsers([report.user_id], { title: 'Report Approved', body: 'Your work report has been approved.', url: '/tasks', tag: `task-report-ok-${reportId}`, type: 'success' }, { excludeUserId: req.user.id });
 
     try {
       emitToUser(report.user_id, 'task:submission_reviewed', {
@@ -503,6 +520,8 @@ router.post('/reports/:reportId/remark', authenticateToken, requireRoles(['Admin
     if (taskStatus && rRows[0].task_id) {
       await pool.query('UPDATE tasks SET status = ? WHERE id = ?', [taskStatus, rRows[0].task_id]);
     }
+
+    notifyUsers([rRows[0].user_id], { title: 'New Remark on Your Report', body: 'Admin/HR added a remark to your work report.', url: '/tasks', tag: `task-remark-${reportId}-${Date.now()}`, type: 'info' }, { excludeUserId: req.user.id });
 
     try {
       emitToUser(rRows[0].user_id, 'task:submission_reviewed', {
@@ -589,6 +608,8 @@ router.put('/:id/review', authenticateToken, requireRoles(['Admin', 'HR']), asyn
         [reportStatus, req.user.id, taskId]
       );
     }
+
+    notifyUsers([targetUserId], { title: `Task ${status}`, body: `Your task submission was ${String(status).toLowerCase()}.`, url: '/tasks', tag: `task-review-${taskId}-${status}`, type: status === 'Approved' ? 'success' : status === 'Rejected' ? 'error' : 'info' }, { excludeUserId: req.user.id });
 
     try {
       emitToUser(targetUserId, 'task:status_updated', { taskId: Number(taskId), status, userId: targetUserId });

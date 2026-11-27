@@ -7,6 +7,7 @@ import {
 } from '../services/leaveService.js';
 import { releasePayrollLeave, refreshPayrollFor, withPayrollMonthLocks, monthsBetween } from '../services/payrollService.js';
 import { checkGeofence, isUserWorkFromHome } from '../utils/geofence.js';
+import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
 import { getHolidayForDate } from '../utils/holidays.js';
 import jwt from 'jsonwebtoken';
 import pool from '../config/db.js';
@@ -236,6 +237,13 @@ router.post('/leave', authenticateToken, maybeLeaveDoc, async (req, res) => {
         employeeId: emp.employee_id || emp.role
       }).catch(emailErr => console.error('Leave submit email warning:', emailErr.message));
     }
+
+    // Push: reviewers (Admin only for HR requests, else Admin + HR), never the requester
+    notifyRoles(targetNotifyRoles, {
+      title: leaveType === 'Emergency' ? 'Emergency Leave Request' : 'New Leave Request',
+      body: `${firstName(emp.full_name)} has submitted a ${leaveType === 'Regular' ? '' : leaveType.toLowerCase() + ' '}leave request from ${shortDate(fromDate)}${fromDate !== toDate ? ` to ${shortDate(toDate)}` : ''}.`,
+      url: '/admin/requests?category=leave', tag: `leave-new-${newRequestId}`, type: 'info'
+    }, { excludeUserId: req.user.id });
 
     // Broadcast real-time event to Admin & HR consoles
     broadcastRequestEvent({
@@ -472,6 +480,12 @@ router.put('/leave/:id/decision', authenticateToken, requireRoles(['Admin', 'HR'
       }
     }
 
+    notifyUsers([current.user_id], {
+      title: `Leave ${status === 'Approved' ? 'Approved' : 'Rejected'}`,
+      body: `Your leave request for ${shortDate(approvedFrom)}${String(approvedFrom).slice(0, 10) !== String(approvedTo).slice(0, 10) ? ` – ${shortDate(approvedTo)}` : ''} has been ${status.toLowerCase()}.`,
+      url: '/leave-requests', tag: `leave-decision-${requestId}`, type: status === 'Approved' ? 'success' : 'error'
+    });
+
     // Broadcast real-time decision to requesting employee
     broadcastRequestEvent({
       type: status === 'Approved' ? 'LEAVE_REQUEST_APPROVED' : 'LEAVE_REQUEST_REJECTED',
@@ -608,6 +622,7 @@ router.post('/leave/admin/employee/:userId/adjust', authenticateToken, requireRo
     const out = await adjustBalance({ userId: emp.id, delta: req.body?.delta, reason, actor: req.user });
     if (out.error) return res.status(out.code || 400).json({ error: out.error, balance: out.balance });
     emitToUser(emp.id, 'leave:balance-updated', { balance: out.balanceAfter });
+    notifyUsers([emp.id], { title: 'Leave Balance Updated', body: `${out.delta > 0 ? 'Added' : 'Removed'} ${Math.abs(out.delta)} paid leave day${Math.abs(out.delta) === 1 ? '' : 's'} on your balance.`, url: '/leave-requests', tag: `leave-adjust-${emp.id}-${Date.now()}`, type: 'info' });
     broadcastRequestEvent({ type: 'LEAVE_STATUS_UPDATED', event: 'leave-request:updated', targetRoles: ['Admin', 'HR'] });
     res.json({ message: `${out.delta > 0 ? 'Added' : 'Removed'} ${Math.abs(out.delta)} day${Math.abs(out.delta) === 1 ? '' : 's'}. New balance: ${out.balanceAfter}.`, ...out });
   } catch (err) {
@@ -645,6 +660,9 @@ router.post('/leave/:id/cancel', authenticateToken, async (req, res) => {
     const out = await cancelLeave({ requestId: req.params.id, actor, remark });
     if (out.error) return res.status(out.code || 400).json({ error: out.error });
     emitToUser(out.userId, 'leave:balance-updated', { balance: out.balanceAfter });
+    if (out.userId !== req.user.id) {
+      notifyUsers([out.userId], { title: 'Leave Cancelled', body: `Your leave for ${shortDate(target.f)} was cancelled by ${req.user.role}.${out.restored > 0 ? ' The days were returned to your balance.' : ''}`, url: '/leave-requests', tag: `leave-cancel-${req.params.id}`, type: 'info' });
+    }
     broadcastRequestEvent({ type: 'LEAVE_STATUS_UPDATED', event: 'leave-request:updated', requestId: Number(req.params.id), status: 'Cancelled', targetRoles: ['Admin', 'HR'] });
     // A cancelled leave turns those days back into absences: recalculate already-generated payroll
     refreshPayrollFor(target.user_id, target.f, target.t, req.user)
@@ -814,6 +832,12 @@ router.post('/attendance', authenticateToken, async (req, res) => {
         }).catch(err => console.error('Early checkout email warning:', err.message));
       }
     }
+
+    notifyRoles(reviewerRoles, {
+      title: type === 'Late Punch-In' ? 'Late Punch-In Request' : 'Early Check-Out Request',
+      body: `${firstName(emp.full_name)} has submitted a ${type === 'Late Punch-In' ? 'late punch-in' : 'early check-out'} request.`,
+      url: '/admin/requests?category=attendance', tag: `att-new-${newRequestId}`, type: 'info'
+    }, { excludeUserId: req.user.id });
 
     // Broadcast real-time event to Admin and HR consoles (Admin only if requester is HR)
     broadcastRequestEvent({
@@ -1086,6 +1110,15 @@ router.put('/attendance/:id/decision', authenticateToken, requireRoles(['Admin',
       }).catch(err => console.error('Attendance decision email error:', err.message));
     }
 
+    {
+      const kind = current.type === 'Late Punch-In' ? 'Late Punch-In' : 'Early Check-Out';
+      notifyUsers([current.user_id], {
+        title: `${kind} ${status === 'Approved' ? 'Approved' : 'Rejected'}`,
+        body: `Your ${kind.toLowerCase()} request has been ${status.toLowerCase()}.${status === 'Approved' && kind === 'Late Punch-In' ? ' You can punch in now.' : ''}`,
+        url: '/attendance', tag: `att-decision-${requestId}`, type: status === 'Approved' ? 'success' : 'error'
+      });
+    }
+
     // Broadcast real-time decision to requesting employee
     broadcastRequestEvent({
       type: status === 'Approved' ? 'ATTENDANCE_REQUEST_APPROVED' : 'ATTENDANCE_REQUEST_REJECTED',
@@ -1288,6 +1321,11 @@ router.post('/field-visit', authenticateToken, requireRoles(['Staff', 'Intern', 
         requestId: newRequestId
       }).catch(err => console.error('Field visit notification email warning:', err.message));
     }
+
+    notifyRoles(['Admin'], {
+      title: 'Field Visit Request', body: `${firstName(emp.full_name)} has requested a field visit for today.`,
+      url: '/admin/requests?category=field', tag: `field-new-${newRequestId}`, type: 'info'
+    }, { excludeUserId: req.user.id });
 
     // 5. Broadcast real-time event to connected Admin / HR consoles
     broadcastRequestEvent({
@@ -1517,6 +1555,12 @@ router.put('/field-visit/:id/decision', authenticateToken, requireRoles(['Admin'
         requestId: Number(requestId)
       }).catch(err => console.error('Field visit decision email warning:', err.message));
     }
+
+    notifyUsers([current.user_id], {
+      title: `Field Visit ${status === 'Approved' ? 'Approved' : 'Rejected'}`,
+      body: `Your field visit request has been ${status.toLowerCase()}.${status === 'Approved' ? ' You can punch in from the client location.' : ''}`,
+      url: '/attendance', tag: `field-decision-${requestId}`, type: status === 'Approved' ? 'success' : 'error'
+    });
 
     // Real-time broadcast to requesting employee
     broadcastRequestEvent({

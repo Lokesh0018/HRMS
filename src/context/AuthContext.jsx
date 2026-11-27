@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { api } from '../api/client';
 import { getDeviceFingerprint } from '../utils/deviceFingerprint';
+import { disablePush } from '../utils/push';
 
 const AuthContext = createContext(null);
 
@@ -370,6 +371,9 @@ export function AuthProvider({ children }) {
     try {
       sessionStorage.removeItem('shm_session_notice');
     } catch (_) {}
+    // Shared-device safety: detach this browser from the user's alerts (permission is kept, so the
+    // next person who signs in here gets their own alerts without being asked again).
+    try { await disablePush({ keepBrowserSubscription: true }); } catch { /* best-effort */ }
     try {
       await api.post('/auth/logout', {});
     } catch {

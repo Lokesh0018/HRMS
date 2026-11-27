@@ -176,6 +176,8 @@ router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async
       [userId, basic, h, p, o, gross]
     );
 
+    notifyRoles(['Admin', 'HR'], { title: 'New Employee Registered', body: `${firstName(fullName)} was added and is pending onboarding.`, url: '/admin/onboard-employee', tag: `emp-new-${userId}`, type: 'info' }, { excludeUserId: req.user.id });
+
     res.status(201).json({
       message: `Employee ${fullName.trim()} added successfully with status Pending!`,
       userId,
@@ -316,6 +318,9 @@ router.post(
       } catch (adminMailErr) {
         console.error('Error dispatching admin onboarding notification:', adminMailErr.message);
       }
+
+      notifyUsers([userId], { title: 'Account Verified', body: 'Your onboarding is complete and your HRMS account is active. Check your email for login details.', url: '/', tag: `emp-verified-${userId}`, type: 'success' });
+      notifyRoles(['Admin', 'HR'], { title: 'Onboarding Completed', body: `${firstName(user.full_name)} has been onboarded and activated.`, url: '/admin/employees', tag: `emp-onboarded-${userId}`, type: 'success' }, { excludeUserId: req.user.id });
 
       res.json({
         message: `Employee ${user.full_name} successfully onboarded with ${updatedDocs.length} custom documents! Login credentials dispatched to ${user.email}.`,
@@ -768,6 +773,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
 // ----------------------------------------------------------------
 import { checkAndDispatchPendingOnboardingReminders } from '../services/onboardingReminderService.js';
 
+import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
 router.post('/check-onboarding-reminders', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   try {
     const result = await checkAndDispatchPendingOnboardingReminders();

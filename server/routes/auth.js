@@ -18,6 +18,7 @@ import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import { JWT_SECRET } from '../config/index.js';
 import { invalidateOldUserSessions, closeUserSessionsOnLogout, emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
 
+import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
 export const SESSION_EXPIRY = '24h';
 export const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 86400000ms = 24 hours
 
@@ -535,6 +536,8 @@ router.post('/activate', authRateLimiter, async (req, res) => {
     );
 
     setSessionCookie(res, newToken);
+
+    notifyRoles(['Admin', 'HR'], { title: 'Employee Activated Account', body: `${firstName(user.full_name)} has set a password and activated their account.`, url: '/admin/employees', tag: `emp-activated-${user.id}`, type: 'info' }, { excludeUserId: user.id });
 
     return res.json({
       message: 'Account activated successfully! Permanent password is set and device bound.',
@@ -1139,6 +1142,7 @@ router.post('/verify-rebinding-face', async (req, res) => {
       });
 
       if (recipientEmails.length > 0) {
+        notifyRoles(['Admin', 'HR'], { title: 'Device Change Request', body: `${firstName(user.full_name)} asked to use a new device. Review it in Security.`, url: '/admin/security', tag: `rebind-${user.id}`, type: 'warning' }, { excludeUserId: user.id });
         await sendDeviceRebindingRequestEmail({
           recipientEmails,
           employeeName: user.full_name || 'Staff Member',
@@ -1304,6 +1308,7 @@ router.post('/resend-rebinding-code', async (req, res) => {
       });
 
       if (recipientEmails.length > 0) {
+        notifyRoles(['Admin', 'HR'], { title: 'Device Change Request', body: `${firstName(user.full_name)} asked to use a new device. Review it in Security.`, url: '/admin/security', tag: `rebind-${user.id}`, type: 'warning' }, { excludeUserId: user.id });
         await sendDeviceRebindingRequestEmail({
           recipientEmails,
           employeeName: user.full_name || 'Staff Member',

@@ -16,6 +16,8 @@ import FaceEnrollmentModal from '../components/modals/FaceEnrollmentModal';
 import { ProtectedAvatar } from '../utils/fileClient';
 import { DesktopHeader, MobileHeader } from './HeaderBar';
 import { TodayHolidayBanner } from '../components/common/HolidayBanner';
+import PushNotifications from '../components/notifications/PushNotifications';
+import { rememberReturnPath } from '../utils/push';
 import './layout.css';
 
 // Memoized nav item (keeps DOM stable so the sidebar scroll position is preserved)
@@ -129,9 +131,10 @@ export default function Layout() {
 
   useEffect(() => {
     if (!loading && !user) {
+      rememberReturnPath(`${location.pathname}${location.search}`); // e.g. a notification link opened after the session expired
       navigate('/auth');
     }
-  }, [user, loading, navigate]);
+  }, [user, loading, navigate, location.pathname, location.search]);
 
   // Breadcrumb Title Formatter
   const currentTitle = useMemo(() => {
@@ -221,6 +224,9 @@ export default function Layout() {
 
       {/* Global Security Barrier Overlay */}
       <LockoutModal />
+
+      {/* Live toasts, push permission prompt, notification-click routing (no stored notifications) */}
+      {user && <PushNotifications />}
 
       {/* Mandatory Face ID Biometric Enrollment Modal (Staff, Intern, Accountant & HR) */}
       {(user?.role === 'Staff' || user?.role === 'Intern' || user?.role === 'Accountant' || user?.role === 'HR') && (

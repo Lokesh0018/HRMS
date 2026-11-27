@@ -4,6 +4,7 @@ import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
 
+import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
 const router = express.Router();
 
 // ----------------------------------------------------------------
@@ -87,6 +88,8 @@ router.post('/award', authenticateToken, requireRoles(['Admin', 'HR']), async (r
       [userId]
     );
     const currentMonthPts = Number(monthRows[0]?.current_month_points || 0);
+
+    notifyUsers([userId], { title: 'You Earned Points', body: `+${pts} performance points${badgeName ? ` · ${String(badgeName).slice(0, 40)}` : ''}.`, url: '/rewards', tag: `reward-${userId}-${Date.now()}`, type: 'success' }, { excludeUserId: req.user.id });
 
     try {
       emitToUser(userId, 'rewards:updated', {

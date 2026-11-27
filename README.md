@@ -84,6 +84,14 @@ recalculates that employee's payroll automatically.
 geofence); after approval they punch in with face verification and their time counts from when the
 request was raised.
 
+**Push notifications** — event-driven, nothing stored except each user's registered devices
+(`push_subscriptions`). After important actions (leave/attendance/field-visit requests and decisions,
+task assignments and reviews, new employee registration/onboarding/activation, device-change requests,
+payslips, referral updates, reward points) the right recipients get a browser notification on every
+registered device — even with HRMS closed — and a live toast if the app is open. Employees are asked
+once after login ("Stay updated with HRMS"); they can enable/disable it any time in **Settings**.
+Requires HTTPS in production (localhost works for development) and the VAPID keys in `server/.env`.
+
 ## 5. Deploying
 
 1. Back up the database **and** `server/uploads/` (uploaded documents are stored there, encrypted).
