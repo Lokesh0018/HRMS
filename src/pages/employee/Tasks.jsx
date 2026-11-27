@@ -1,18 +1,71 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  CheckSquare, Clock, CheckCircle, AlertCircle,
-  Upload, FileText, Paperclip, MessageSquare, Loader2, Send, ChevronRight, Filter, Calendar,
-  CheckCircle2, Sparkles, AlertTriangle, RefreshCw, Save, HelpCircle, ShieldCheck, Download
+  CheckSquare, Clock, CheckCircle2, AlertCircle, MessageSquare, Loader2, Send, Filter,
+  Sparkles, AlertTriangle, RefreshCw, Save, X, ListChecks, History, Inbox, CalendarDays
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
+
+// ---------- module-level presentation helpers ----------
+
+const CARD_CLS = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
+const FOCUS_CLS = 'cursor-pointer focus-visible:outline-2 focus-visible:outline-[#246BDE]';
+const SELECT_CLS = 'h-9 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+const PRIMARY_BTN = `inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#246BDE] px-3.5 text-xs font-semibold text-white hover:bg-[#1A56B7] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_CLS}`;
+
+const STATUS_STYLES = {
+  Approved: { label: 'Approved', pill: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
+  Completed: { label: 'Approved', pill: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
+  Rejected: { label: 'Rejected', pill: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
+  'Under Review': { label: 'Under Review', pill: 'border-violet-200 bg-violet-50 text-violet-700', dot: 'bg-violet-500' },
+  'In Progress': { label: 'In Progress', pill: 'border-blue-200 bg-blue-50 text-[#1A56B7]', dot: 'bg-[#246BDE]' },
+  Pending: { label: 'Pending', pill: 'border-amber-200 bg-amber-50 text-amber-700', dot: 'bg-amber-500' },
+  Assigned: { label: 'Assigned', pill: 'border-slate-200 bg-slate-50 text-slate-700', dot: 'bg-slate-400' },
+};
+
+function StatusPill({ status }) {
+  const s = STATUS_STYLES[status] || STATUS_STYLES.Assigned;
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${s.pill}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
+      {s.label}
+    </span>
+  );
+}
+
+const PRIORITY_STYLES = {
+  Urgent: 'border-rose-200 bg-rose-50 text-rose-700',
+  High: 'border-amber-200 bg-amber-50 text-amber-700',
+  Medium: 'border-blue-200 bg-blue-50 text-[#1A56B7]',
+};
+
+function EmptyState({ title, hint }) {
+  return (
+    <div className={`${CARD_CLS} flex flex-col items-center justify-center px-6 py-14 text-center`}>
+      <div className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
+        <Inbox size={18} />
+      </div>
+      <p className="mt-3 text-sm font-semibold text-[#0F172A]">{title}</p>
+      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+    </div>
+  );
+}
+
+function CardSkeleton() {
+  return (
+    <div className={`${CARD_CLS} space-y-3 p-5`}>
+      <div className="h-4 w-24 animate-pulse rounded-lg bg-slate-100" />
+      <div className="h-5 w-2/3 animate-pulse rounded-lg bg-slate-100" />
+      <div className="h-12 w-full animate-pulse rounded-lg bg-slate-100" />
+      <div className="h-8 w-1/3 animate-pulse rounded-lg bg-slate-100" />
+    </div>
+  );
+}
 
 export default function Tasks() {
   const { user } = useAuth();
-  const { themeConfig } = useTheme();
   const [tasks, setTasks] = useState([]);
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -265,180 +318,123 @@ export default function Tasks() {
     });
   }, [reports, dateFilter, specificDate]);
 
-  // Helper for rendering status badges
-  const renderStatusBadge = (status) => {
-    switch (status) {
-      case 'Approved':
-      case 'Completed':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
-            <CheckCircle2 size={11} className="text-emerald-600" />
-            <span>Approved</span>
-          </span>
-        );
-      case 'Rejected':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1 shadow-2xs">
-            <AlertCircle size={11} className="text-rose-600" />
-            <span>Rejected</span>
-          </span>
-        );
-      case 'Under Review':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-300 flex items-center gap-1 shadow-2xs">
-            <Clock size={11} className="text-purple-600 animate-pulse" />
-            <span>Under Review</span>
-          </span>
-        );
-      case 'In Progress':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-cyan-100 text-cyan-800 border border-cyan-300 flex items-center gap-1 shadow-2xs">
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-ping"></span>
-            <span>In Progress</span>
-          </span>
-        );
-      case 'Pending':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1 shadow-2xs">
-            <AlertTriangle size={11} className="text-amber-600" />
-            <span>Pending</span>
-          </span>
-        );
-      case 'Assigned':
-      default:
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-300 flex items-center gap-1 shadow-2xs">
-            <Sparkles size={11} className="text-blue-600" />
-            <span>Assigned</span>
-          </span>
-        );
-    }
-  };
+  // Escape closes the submission dialog (not while submitting; draft is preserved)
+  useEffect(() => {
+    if (!selectedTaskForReport) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !submitting) setSelectedTaskForReport(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedTaskForReport, submitting]);
+
+  const tabBtn = (active) =>
+    `inline-flex h-9 items-center gap-2 rounded-md px-3 text-xs transition-colors ${FOCUS_CLS} ${active ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'text-slate-200 hover:bg-white/10'}`;
+  const tabChip = (active) =>
+    `rounded-full px-1.5 py-px text-[10px] font-semibold tabular-nums ${active ? 'bg-blue-50 text-[#1A56B7]' : 'bg-white/15 text-white'}`;
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-6xl mx-auto pb-12">
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
 
-      {/* Header */}
-      <div className="vibrant-glass-card p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-blue-400/15 via-indigo-500/10 to-transparent rounded-full blur-3xl pointer-events-none"></div>
-
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="p-2 rounded-2xl shadow-xs" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <CheckSquare size={20} />
-            </div>
-            <span className="text-xs font-black uppercase tracking-widest" style={{ color: themeConfig.primary }}>
-              {user?.role === 'Intern' ? 'Intern Deliverables & Milestones' : 'Employee Workflow & Deliverables'}
+      {/* Banner */}
+      <div className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
+        <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#246BDE]/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-[#246BDE]/20 blur-3xl" />
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+              <CheckSquare size={12} />
+              {user?.role === 'Intern' ? 'Intern deliverables & milestones' : 'Employee workflow & deliverables'}
             </span>
+            <h1 className="mt-2 font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">My tasks</h1>
+            <p className="mt-1 max-w-2xl text-xs text-slate-300 lg:text-sm">
+              Manage assigned deliverables, submit work summaries, and see Admin &amp; HR reviews.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
-            My Assigned Tasks
-          </h1>
-          <p className="text-slate-500 text-xs sm:text-sm mt-1 font-medium">
-            Manage assigned deliverables, submit completion work summaries, and inspect verified Admin & HR reviews.
-          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="inline-flex rounded-lg border border-white/15 bg-white/10 p-0.5" role="tablist" aria-label="Task views">
+              <button type="button" role="tab" aria-selected={activeTab === 'tasks'} onClick={() => setActiveTab('tasks')} className={tabBtn(activeTab === 'tasks')}>
+                <ListChecks size={14} />
+                Assigned tasks
+                <span className={tabChip(activeTab === 'tasks')}>{filteredTasks.length}</span>
+              </button>
+              <button type="button" role="tab" aria-selected={activeTab === 'reports'} onClick={() => setActiveTab('reports')} className={tabBtn(activeTab === 'reports')}>
+                <History size={14} />
+                Submissions &amp; remarks
+                <span className={tabChip(activeTab === 'reports')}>{filteredReports.length}</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleOpenSubmission(null)}
+              className={`inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white hover:bg-[#1A56B7] sm:w-auto ${FOCUS_CLS}`}
+            >
+              <Send size={15} />
+              Submit work report
+            </button>
+          </div>
         </div>
-
-        <button
-          type="button"
-          onClick={() => handleOpenSubmission(null)}
-          className="px-5 py-3 rounded-2xl text-white font-black text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer hover:scale-102 active:scale-98 relative z-10"
-          style={{ background: themeConfig.gradient }}
-        >
-          <Send size={15} />
-          <span>Submit Work Report</span>
-        </button>
       </div>
 
       {/* Messages */}
       {message.text && (
-        <div className={`p-4 rounded-3xl text-xs sm:text-sm font-bold flex items-center gap-2.5 shadow-sm animate-in fade-in ${message.type === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-          }`}>
-          {message.type === 'error' ? <AlertTriangle size={18} className="shrink-0 text-red-600" /> : <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />}
+        <div
+          role={message.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${message.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}
+        >
+          {message.type === 'error' ? <AlertTriangle size={16} className="shrink-0" /> : <CheckCircle2 size={16} className="shrink-0" />}
           <span>{message.text}</span>
         </div>
       )}
 
-      {/* Navigation Tabs & Filter Bar */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-        <div className="flex bg-white/90 p-1.5 rounded-2xl border border-slate-200 shadow-xs">
-          <button
-            type="button"
-            onClick={() => setActiveTab('tasks')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer ${activeTab === 'tasks' ? 'bg-slate-950 text-cyan-300 shadow-sm' : 'text-slate-600 hover:text-slate-950'
-              }`}
-          >
-            Assigned Tasks ({filteredTasks.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('reports')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer ${activeTab === 'reports' ? 'bg-slate-950 text-cyan-300 shadow-sm' : 'text-slate-600 hover:text-slate-950'
-              }`}
-          >
-            Submissions & Remarks ({filteredReports.length})
-          </button>
+      {/* Filter toolbar */}
+      <div className={`${CARD_CLS} flex flex-col gap-3 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center`}>
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+          <Filter size={14} className="text-[#246BDE]" />
+          <span>Filters</span>
         </div>
+        <label htmlFor="tasks-date-filter" className="sr-only">Timeline</label>
+        <select id="tasks-date-filter" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} className={`${SELECT_CLS} cursor-pointer`}>
+          <option value="all">All time</option>
+          <option value="today">Today</option>
+          <option value="7days">Last 7 days</option>
+          <option value="1month">Last 1 month</option>
+          <option value="specific">Specific date</option>
+        </select>
 
-        {/* Dynamic Filters Bar */}
-        <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700 bg-white/90 p-2.5 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="flex items-center gap-1.5 text-slate-500">
-            <Filter size={14} />
-            <span>Timeline:</span>
-          </div>
+        {dateFilter === 'specific' && (
+          <>
+            <label htmlFor="tasks-specific-date" className="sr-only">Specific date</label>
+            <input id="tasks-specific-date" type="date" value={specificDate} onChange={(e) => setSpecificDate(e.target.value)} className={SELECT_CLS} />
+          </>
+        )}
 
-          <select
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 outline-none cursor-pointer font-bold text-slate-900"
-          >
-            <option value="all">All Time (Default)</option>
-            <option value="today">Today</option>
-            <option value="7days">Last 7 Days</option>
-            <option value="1month">Last 1 Month</option>
-            <option value="specific">Specific Date</option>
-          </select>
-
-          {dateFilter === 'specific' && (
-            <input
-              type="date"
-              value={specificDate}
-              onChange={(e) => setSpecificDate(e.target.value)}
-              className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 outline-none font-bold text-slate-900"
-            />
-          )}
-
-          {activeTab === 'tasks' && (
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 outline-none cursor-pointer font-bold text-slate-900"
-            >
-              <option value="all">All Statuses</option>
+        {activeTab === 'tasks' && (
+          <>
+            <label htmlFor="tasks-status-filter" className="sr-only">Status</label>
+            <select id="tasks-status-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={`${SELECT_CLS} cursor-pointer`}>
+              <option value="all">All statuses</option>
               <option value="assigned">Assigned</option>
               <option value="in progress">In Progress</option>
               <option value="under review">Under Review</option>
               <option value="approved">Approved</option>
               <option value="pending">Pending</option>
             </select>
-          )}
-        </div>
+          </>
+        )}
       </div>
 
       {/* Main Tab Content */}
       {activeTab === 'tasks' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {loading ? (
-            <div className="col-span-2 py-16 text-center text-slate-400 font-bold">
-              <Loader2 size={24} className="animate-spin mx-auto mb-2 text-cyan-600" />
-              <span>Loading tasks...</span>
-            </div>
-          ) : filteredTasks.length === 0 ? (
-            <div className="col-span-2 py-16 text-center text-slate-400 font-bold vibrant-glass-card">
-              No tasks match the selected date / status filter.
-            </div>
-          ) : (
-            filteredTasks.map((task) => {
+        loading ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">
+            <CardSkeleton /><CardSkeleton />
+          </div>
+        ) : filteredTasks.length === 0 ? (
+          <EmptyState title="No tasks found" hint="No tasks match the selected date / status filter." />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">
+            {filteredTasks.map((task) => {
               const draftExists = hasLocalDraft(task.id);
               const isUnderReview = task.status === 'Under Review';
               const isApproved = task.status === 'Approved' || task.status === 'Completed';
@@ -447,100 +443,74 @@ export default function Tasks() {
               const isAssigned = task.status === 'Assigned' || (!task.status);
 
               return (
-                <div key={task.id} className="vibrant-glass-card p-6 space-y-4 flex flex-col justify-between hover:scale-101 transition-all">
+                <div key={task.id} className={`${CARD_CLS} flex flex-col justify-between gap-4 p-5`}>
                   <div>
-                    <div className="flex items-start justify-between gap-3 mb-2.5">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${task.priority === 'Urgent' ? 'bg-rose-100 text-rose-800 border border-rose-200' :
-                          task.priority === 'High' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
-                            task.priority === 'Medium' ? 'bg-blue-100 text-blue-800 border border-blue-200' :
-                              'bg-slate-100 text-slate-800 border border-slate-200'
-                        }`}>
-                        {task.priority} Priority
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${PRIORITY_STYLES[task.priority] || 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+                        {task.priority} priority
                       </span>
-
-                      <div className="flex items-center gap-1.5">
-                        {renderStatusBadge(task.status)}
-                      </div>
+                      <StatusPill status={task.status} />
                     </div>
 
-                    <h3 className="text-base font-black text-slate-950">{task.title}</h3>
-                    <p className="text-xs text-slate-600 mt-2 leading-relaxed font-medium">
+                    <h3 className="font-display text-[16px] font-bold text-[#0B1B3A]">{task.title}</h3>
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
                       {task.description || 'No description provided.'}
                     </p>
 
-                    {/* Unsubmitted Draft Notice if present */}
                     {draftExists && !isUnderReview && !isApproved && (
-                      <div className="mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200/80 flex items-center gap-2 text-[11px] text-amber-900 font-bold">
-                        <Save size={13} className="text-amber-600 shrink-0" />
-                        <span>Unsubmitted draft saved locally. Click Submit Task to resume.</span>
+                      <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+                        <Save size={13} className="shrink-0" />
+                        <span>Unsubmitted draft saved locally. Click Submit task to resume.</span>
                       </div>
                     )}
                   </div>
 
-                  <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-slate-400 font-mono text-[11px] font-semibold">
-                      Due: {task.due_date ? new Date(task.due_date).toLocaleDateString() : 'Flexible'}
+                  <div className="flex flex-col gap-3 border-t border-slate-100 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <CalendarDays size={13} className="text-slate-400" />
+                      Due: <span className="font-medium tabular-nums text-slate-700">{task.due_date ? new Date(task.due_date).toLocaleDateString() : 'Flexible'}</span>
                     </span>
 
-                    {/* State-Based Action Buttons */}
                     <div className="flex items-center gap-2">
-                      {/* State 1: Assigned -> Button is 'Mark as Completed' (enters flow) */}
                       {isAssigned && !draftExists && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenSubmission(task)}
-                          className="px-4 py-2 rounded-xl text-white font-black text-[11px] shadow-sm transition-all cursor-pointer flex items-center gap-1.5 hover:scale-102 active:scale-98"
-                          style={{ background: themeConfig.gradient }}
-                          title="Open completion report console"
-                        >
-                          <CheckCircle2 size={13} />
-                          <span>Mark as Completed</span>
+                        <button type="button" onClick={() => handleOpenSubmission(task)} className={`${PRIMARY_BTN} w-full sm:w-auto`} title="Open completion report console">
+                          <CheckCircle2 size={14} />
+                          Mark as completed
                         </button>
                       )}
 
-                      {/* State 2: In Progress / Pending / Draft Saved -> Button is 'Submit Task' */}
                       {(isInProgress || isPending || (isAssigned && draftExists)) && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenSubmission(task)}
-                          className="px-4 py-2 rounded-xl text-white font-black text-[11px] shadow-sm transition-all cursor-pointer flex items-center gap-1.5 hover:scale-102 active:scale-98"
-                          style={{ background: themeConfig.gradient }}
-                          title="Open submission console and submit your work"
-                        >
-                          <Send size={13} />
-                          <span>Submit Task</span>
+                        <button type="button" onClick={() => handleOpenSubmission(task)} className={`${PRIMARY_BTN} w-full sm:w-auto`} title="Open submission console and submit your work">
+                          <Send size={14} />
+                          Submit task
                         </button>
                       )}
 
-                      {/* State 3: Under Review -> 'Mark as Completed' is HIDDEN, shows Under Review status */}
                       {isUnderReview && (
-                        <div className="px-3.5 py-1.5 rounded-xl bg-purple-50 text-purple-900 font-bold text-[11px] flex items-center gap-1.5 border border-purple-200 shadow-2xs">
-                          <Clock size={12} className="text-purple-600 animate-spin" />
-                          <span>Under Review • Awaiting Admin/HR</span>
-                        </div>
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-[11px] font-medium text-violet-700">
+                          <Clock size={13} />
+                          Under review · awaiting Admin/HR
+                        </span>
                       )}
 
-                      {/* State 4: Approved -> Shows Verified/Approved badge */}
                       {isApproved && (
-                        <span className="px-3.5 py-1.5 rounded-xl bg-emerald-100 text-emerald-900 font-black text-[11px] flex items-center gap-1.5 border border-emerald-300 shadow-2xs">
-                          <CheckCircle2 size={13} className="text-emerald-700" />
-                          <span>Approved & Verified</span>
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-medium text-emerald-700">
+                          <CheckCircle2 size={13} />
+                          Approved &amp; verified
                         </span>
                       )}
                     </div>
                   </div>
                 </div>
               );
-            })
-          )}
-        </div>
+            })}
+          </div>
+        )
       ) : (
         /* Submission History Tab */
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           {filteredReports.length === 0 ? (
-            <div className="py-16 text-center text-slate-400 font-bold vibrant-glass-card">
-              No reports found for the selected filter.
-            </div>
+            <EmptyState title="No reports found" hint="No reports found for the selected filter." />
           ) : (
             filteredReports.map((rep) => {
               const isApproved = rep.status === 'Approved' || rep.task_status === 'Approved' || rep.task_status === 'Completed';
@@ -549,56 +519,48 @@ export default function Tasks() {
               const displayStatus = isApproved ? 'Approved' : (isRejected ? 'Rejected' : 'Under Review');
 
               return (
-                <div key={rep.id} className="vibrant-glass-card p-6 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 text-xs">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-black text-slate-950 text-sm block">{rep.task_title || 'General Standup / Report'}</span>
-                        {renderStatusBadge(displayStatus)}
+                <div key={rep.id} className={CARD_CLS}>
+                  <div className="flex flex-col gap-2 border-b border-slate-100 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-[15px] font-bold text-[#0B1B3A]">{rep.task_title || 'General Standup / Report'}</span>
+                        <StatusPill status={displayStatus} />
                       </div>
-                      <span className="text-[10px] font-bold text-slate-400">Submission ID: #{rep.id}</span>
+                      <span className="text-[11px] text-slate-500">Submission ID: #{rep.id}</span>
                     </div>
-                    <span className="font-mono text-slate-400 text-[11px] font-bold">
+                    <span className="text-[11px] tabular-nums text-slate-500">
                       {new Date(rep.created_at).toLocaleString()}
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap font-medium">{rep.report_text}</p>
+                  <div className="space-y-3 px-5 py-4">
+                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700">{rep.report_text}</p>
 
-
-                  {/* Supervisory Remarks & Approval Status Banner */}
-                  {rep.admin_remarks ? (
-                    <div className={`p-4 rounded-2xl border text-xs space-y-1 ${
-                      isApproved 
-                        ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
-                        : isRejected
-                          ? 'bg-rose-50/80 border-rose-200 text-rose-950'
-                          : 'bg-sky-50/80 border-sky-200 text-sky-950'
-                    }`}>
-                      <div className="flex items-center gap-1.5 font-black text-[11px]">
-                        <MessageSquare size={14} className={isApproved ? 'text-emerald-700' : isRejected ? 'text-rose-700' : 'text-sky-800'} />
-                        <span className={isApproved ? 'text-emerald-800' : isRejected ? 'text-rose-800' : 'text-sky-800'}>
-                          Admin & HR Remarks (from {rep.remarked_by_name || 'Management'}):
-                        </span>
+                    {rep.admin_remarks ? (
+                      <div className={`space-y-1 rounded-lg border px-4 py-3 text-xs ${isApproved ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : isRejected ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-sky-200 bg-sky-50 text-sky-900'}`}>
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+                          <MessageSquare size={14} />
+                          <span>Admin &amp; HR remarks (from {rep.remarked_by_name || 'Management'}):</span>
+                        </div>
+                        <p className="leading-relaxed">{rep.admin_remarks}</p>
                       </div>
-                      <p className="italic font-medium leading-relaxed">{rep.admin_remarks}</p>
-                    </div>
-                  ) : isApproved ? (
-                    <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-bold flex items-center gap-2 shadow-2xs">
-                      <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                      <span>Deliverable Approved & Verified by Admin / HR {rep.remarked_by_name ? `(${rep.remarked_by_name})` : ''}.</span>
-                    </div>
-                  ) : isRejected ? (
-                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 font-bold flex items-center gap-2 shadow-2xs">
-                      <AlertTriangle size={16} className="text-rose-600 shrink-0" />
-                      <span>Submission Rejected by Admin / HR. Please review instructions and submit an updated report.</span>
-                    </div>
-                  ) : (
-                    <div className="p-3 rounded-2xl bg-purple-50/80 border border-purple-200/80 text-[11px] text-purple-900 font-bold flex items-center gap-2 shadow-2xs">
-                      <Clock size={13} className="text-purple-600 animate-spin shrink-0" />
-                      <span>Under Review • Awaiting supervisory feedback and formal approval from Admin / HR.</span>
-                    </div>
-                  )}
+                    ) : isApproved ? (
+                      <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+                        <CheckCircle2 size={16} className="shrink-0" />
+                        <span>Deliverable approved &amp; verified by Admin / HR {rep.remarked_by_name ? `(${rep.remarked_by_name})` : ''}.</span>
+                      </div>
+                    ) : isRejected ? (
+                      <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                        <AlertTriangle size={16} className="shrink-0" />
+                        <span>Submission rejected by Admin / HR. Please review instructions and submit an updated report.</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-4 py-3 text-xs font-medium text-violet-700">
+                        <Clock size={14} className="shrink-0" />
+                        <span>Under review · awaiting feedback and approval from Admin / HR.</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })
@@ -606,94 +568,101 @@ export default function Tasks() {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* State-Based Deliverable Submission Modal / Console */}
-      {/* ========================================================================= */}
+      {/* Submission dialog */}
       {selectedTaskForReport && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
-          <div className="w-full max-w-xl bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 relative my-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full shadow-2xs" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-                  Task Submission Console
-                </span>
-                <h3 className="text-lg font-black text-slate-950 mt-1">{selectedTaskForReport.title}</h3>
+        <div
+          className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget && !submitting) setSelectedTaskForReport(null); }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="task-submit-title" className="shm-menu flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl">
+            <div className="flex items-center justify-between gap-3 px-5 py-4 text-white sm:px-6" style={{ background: 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)' }}>
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15">
+                  <Send size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h3 id="task-submit-title" className="truncate font-display text-lg font-bold">{selectedTaskForReport.title}</h3>
+                  <p className="text-xs text-slate-300">Task submission · your draft is saved as you type</p>
+                </div>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedTaskForReport(null)}
-                className="p-2 text-slate-400 hover:text-slate-700 text-base font-bold cursor-pointer"
+                aria-label="Close (draft is preserved)"
                 title="Close console (Draft is preserved)"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white ${FOCUS_CLS}`}
               >
-                &times;
+                <X size={18} />
               </button>
             </div>
 
-            {/* Error or Retry Banner */}
-            {modalError && (
-              <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-start gap-2 animate-in fade-in">
-                <AlertCircle size={16} className="text-rose-600 shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <span>{modalError}</span>
+            <form onSubmit={handleSubmitReport} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+                {modalError && (
+                  <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                    <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                    <span>{modalError}</span>
+                  </div>
+                )}
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label htmlFor="task-report-text" className="text-xs font-semibold text-slate-700">
+                      Work done summary <span className="text-rose-600">*</span>
+                    </label>
+                    {draftSavedTime && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                        <Save size={11} className="text-emerald-600" />
+                        Draft saved ({draftSavedTime})
+                      </span>
+                    )}
+                  </div>
+                  <textarea
+                    id="task-report-text"
+                    rows={7}
+                    required
+                    maxLength={5000}
+                    value={reportText}
+                    onChange={handleTextChange}
+                    placeholder="Detail all features completed, test results, pull requests, repository branches, and artifacts..."
+                    className="w-full resize-none rounded-lg border border-slate-200 bg-[#F8FAFC] p-3 text-[13px] leading-relaxed text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
+                  />
+                  <div className="mt-1 text-right text-[11px] tabular-nums text-slate-400">{reportText.length}/5000</div>
                 </div>
               </div>
-            )}
 
-            <form onSubmit={handleSubmitReport} className="space-y-4 text-xs">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block font-bold text-slate-700">
-                    Task Description / Work Done Summary *
-                  </label>
-                  {draftSavedTime && (
-                    <span className="text-[10px] font-mono font-bold text-slate-400 flex items-center gap-1">
-                      <Save size={10} className="text-emerald-500" />
-                      <span>Draft saved ({draftSavedTime})</span>
-                    </span>
-                  )}
+              <div className="flex flex-col-reverse gap-3 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                  <Sparkles size={12} className="text-violet-500" />
+                  Status after submit: <strong className="font-semibold text-violet-700">Under Review</strong>
                 </div>
-                <textarea
-                  rows={5}
-                  required
-                  maxLength={5000}
-                  value={reportText}
-                  onChange={handleTextChange}
-                  placeholder="Detail all features completed, test results, pull requests, repository branches, and artifacts..."
-                  className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none resize-none font-medium focus:border-blue-600 focus:bg-white transition-all text-slate-900 leading-relaxed"
-                />
-              </div>
-              <div className="pt-3 flex items-center justify-between border-t border-slate-100">
-                <div className="text-[11px] text-slate-400 font-medium">
-                  Status after submit &rarr; <strong className="text-purple-700">Under Review</strong>
-                </div>
-
-                <div className="flex items-center gap-3">
+                <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => setSelectedTaskForReport(null)}
-                    className="px-5 py-2.5 rounded-2xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    className={`inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:flex-none ${FOCUS_CLS}`}
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={submitting || !reportText.trim()}
-                    className="px-6 py-2.5 rounded-2xl text-white font-black shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all hover:scale-102 active:scale-98"
-                    style={{ background: themeConfig.gradient }}
+                    className={`inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white hover:bg-[#1A56B7] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none ${FOCUS_CLS}`}
                   >
                     {submitting ? (
                       <>
-                        <Loader2 size={16} className="animate-spin" />
-                        <span>Submitting...</span>
+                        <Loader2 size={15} className="animate-spin" />
+                        Submitting...
                       </>
                     ) : modalError ? (
                       <>
                         <RefreshCw size={15} />
-                        <span>Retry Submission</span>
+                        Retry submission
                       </>
                     ) : (
                       <>
                         <Send size={15} />
-                        <span>Submit Task</span>
+                        Submit task
                       </>
                     )}
                   </button>

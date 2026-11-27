@@ -141,6 +141,7 @@ export default function Layout() {
     if (p === '/attendance') return 'Punch In / Attendance';
     if (p === '/tasks' || p === '/my-tasks') return 'My Tasks & Reports';
     if (p === '/pay' || p === '/my-earnings' || p === '/payslips') return 'Earnings & Payslips';
+    if (p === '/careers') return 'Careers & Referrals';
     if (p === '/rewards' || p === '/performance-points') return 'Performance Points';
     if (p === '/requests' || p === '/leave-requests') return 'Leave Requests';
     if (p === '/leaderboard') return 'Leaderboard';
@@ -311,6 +312,7 @@ export default function Layout() {
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/attendance', icon: Clock, label: 'Attendance' })}
           {(isStaff || isIntern || isAccountant) && nav({ to: '/tasks', aliases: ['/my-tasks'], icon: CheckSquare, label: 'My Tasks' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/pay', aliases: ['/my-earnings', '/payslips'], icon: DollarSign, label: 'Earnings & Payslips' })}
+          {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/careers', icon: Briefcase, label: 'Careers & Referrals' })}
           {(isStaff || isIntern || isAccountant) && nav({ to: '/rewards', aliases: ['/performance-points'], icon: Award, label: isIntern ? 'Evaluation Points' : 'Performance Points' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/requests', aliases: ['/leave-requests'], icon: Calendar, label: 'Leave Requests' })}
           {nav({ to: '/leaderboard', icon: Trophy, label: isIntern ? 'Intern Leaderboard' : 'Leaderboard' })}
