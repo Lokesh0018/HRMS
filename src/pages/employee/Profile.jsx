@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import FaceEnrollmentModal from '../../components/modals/FaceEnrollmentModal';
 import PhotoAdjusterModal from '../../components/modals/PhotoAdjusterModal';
 import {
@@ -35,9 +34,114 @@ import {
 } from '../../utils/validation';
 import { COUNTRY_CODES, parsePhoneWithCountry, formatPhoneWithCountry } from '../../utils/countryCodes';
 
+/* ------------------------------------------------------------------ */
+/* Presentation-only constants & helpers                               */
+/* ------------------------------------------------------------------ */
+const BANNER_BG = 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)';
+const MODAL_HEADER_BG = 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)';
+
+const cardCls = 'overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
+const inputSkin = 'rounded-lg border border-slate-200 bg-[#F8FAFC] text-[13px] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+const inputCls = `h-10 w-full px-3 ${inputSkin}`;
+const phoneCls = `h-10 min-w-0 flex-1 px-3 font-mono ${inputSkin}`;
+const selectCls = `h-10 w-[112px] shrink-0 cursor-pointer px-2 ${inputSkin}`;
+const textareaCls = `w-full resize-none px-3 py-2.5 ${inputSkin}`;
+const readOnlyCls = 'h-10 w-full cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-3 text-[13px] text-slate-500 outline-none';
+const labelCls = 'mb-1.5 flex items-center gap-1 text-xs font-medium text-slate-700';
+
+const btnPrimary = 'inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-[#246BDE]';
+const btnGhost = 'inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE]';
+const iconBtn = 'inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE]';
+const revealBtn = 'inline-flex cursor-pointer items-center gap-1 rounded text-[11px] font-semibold text-[#246BDE] transition-colors hover:text-[#1A56B7] focus-visible:outline-2 focus-visible:outline-[#246BDE]';
+const inlineEyeBtn = 'absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700';
+const navyChip = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-white';
+
+function FeedbackAlert({ message }) {
+  if (!message.text) return null;
+  const isError = message.type === 'error';
+  return (
+    <div
+      role={isError ? 'alert' : 'status'}
+      className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${isError ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}
+    >
+      {isError
+        ? <AlertCircle size={16} className="shrink-0 text-rose-600" aria-hidden="true" />
+        : <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden="true" />}
+      <span>{message.text}</span>
+    </div>
+  );
+}
+
+function CardHeader({ icon, title, subtitle, aside }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 sm:p-5">
+      <div className="flex min-w-0 items-center gap-2.5">
+        {React.createElement(icon, { size: 18, className: 'shrink-0 text-[#246BDE]', 'aria-hidden': true })}
+        <div className="min-w-0">
+          <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{title}</h2>
+          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+        </div>
+      </div>
+      {aside}
+    </div>
+  );
+}
+
+function InfoRow({ icon, label, mono, breakAll, children }) {
+  return (
+    <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:gap-4">
+      <dt className="flex shrink-0 items-center gap-2 text-xs font-medium text-slate-500 sm:w-40">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-[#F8FAFC] text-slate-500">
+          {React.createElement(icon, { size: 14, 'aria-hidden': true })}
+        </span>
+        {label}
+      </dt>
+      <dd className={`min-w-0 flex-1 text-[13px] font-semibold text-[#0F172A] ${mono ? 'font-mono' : ''} ${breakAll ? 'break-all' : 'break-words'}`}>
+        {children}
+      </dd>
+    </div>
+  );
+}
+
+function SecurityTile({ label, mono, children }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3.5">
+      <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+      <span className={`mt-0.5 block break-all text-[12px] font-semibold text-[#0F172A] ${mono ? 'font-mono' : ''}`}>{children}</span>
+    </div>
+  );
+}
+
+function StatusOk({ children }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-emerald-700">
+      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+function BannerAvatar({ src, name, fallback, onChange, inputId }) {
+  return (
+    <div className="relative shrink-0">
+      <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-blue-50 text-3xl font-bold text-[#1A56B7] ring-4 ring-white/15 sm:h-28 sm:w-28">
+        <ProtectedAvatar src={src} alt={name} fallback={fallback} className="h-full w-full object-cover" />
+      </div>
+      <label
+        htmlFor={inputId}
+        className="absolute bottom-0.5 right-0.5 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#246BDE] text-white shadow-md ring-2 ring-[#0B1B3A] transition-colors hover:bg-[#1A56B7] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-white"
+        title="Upload Profile Photo"
+      >
+        <Camera size={15} aria-hidden="true" />
+        <span className="sr-only">Upload profile photo</span>
+        <input id={inputId} type="file" accept=".jpg,.jpeg,.png" onChange={onChange} className="sr-only" />
+      </label>
+    </div>
+  );
+}
+
 export default function Profile() {
   const { user, refreshUser, updateUser } = useAuth();
-  const { themeConfig } = useTheme();
 
   const [profileData, setProfileData] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -372,9 +476,13 @@ export default function Profile() {
 
   if (profileLoading && !displayUser) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 space-y-4">
-        <Loader2 size={32} className="animate-spin text-blue-600" />
-        <span className="text-xs font-bold text-slate-500 font-mono">Loading Verified Profile Telemetry...</span>
+      <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8" aria-busy="true">
+        <span className="sr-only" role="status">Loading profile...</span>
+        <div className="h-40 animate-pulse rounded-2xl bg-slate-200/70" />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <div className="h-96 animate-pulse rounded-xl bg-slate-100 lg:col-span-2" />
+          <div className="h-96 animate-pulse rounded-xl bg-slate-100" />
+        </div>
       </div>
     );
   }
@@ -391,7 +499,6 @@ export default function Profile() {
   const parsedPhone = parsePhoneWithCountry(displayUser.phone);
   const activeCountryCode = parsedPhone.countryCode || '+91';
   const matchedCountry = COUNTRY_CODES.find(c => c.code === activeCountryCode) || COUNTRY_CODES[0];
-  const dynamicFlag = matchedCountry.flag;
   const activeLocalPhone = parsedPhone.phone || '8367248639';
   const displayPhoneFormatted = `${activeCountryCode} ${activeLocalPhone}`;
 
@@ -407,544 +514,370 @@ export default function Profile() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isEditModalOpen]);
 
+
   // =========================================================================
-  // 1. ADMIN PROFILE VIEW (EXACT REFERENCE UI — ADMIN ONLY)
+  // 1. ADMIN PROFILE VIEW (ADMIN ONLY)
   // =========================================================================
   if (isAdmin) {
     return (
-      <div className="space-y-5 animate-in fade-in duration-300 w-full pb-6 select-none">
+      <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
 
-        {/* Global Feedback Banner */}
-        {message.text && (
-          <div className={`p-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-2.5 shadow-sm animate-in fade-in ${message.type === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-            }`}>
-            {message.type === 'error' ? <AlertCircle size={18} className="shrink-0 text-red-600" /> : <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />}
-            <span>{message.text}</span>
-          </div>
-        )}
+        {/* Global feedback */}
+        <FeedbackAlert message={message} />
 
-        {/* ================================================================= */}
-        {/* A. ADMIN PROFILE HERO CARD */}
-        {/* ================================================================= */}
-        <div className="bg-white rounded-3xl border border-sky-100/90 shadow-sm p-5 sm:p-6 lg:p-7 relative overflow-hidden flex flex-col lg:flex-row items-center justify-between gap-6">
+        {/* ================= Banner ================= */}
+        <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: BANNER_BG }}>
+          <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
+          <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
 
-          {/* Right Background Glass Architectural Silhouette Vector */}
-          <div className="absolute top-0 right-0 bottom-0 w-full lg:w-[45%] pointer-events-none overflow-hidden select-none z-0">
-            <div className="absolute inset-0 bg-gradient-to-r from-white via-white/80 to-transparent z-10 hidden lg:block" />
-            <div className="absolute inset-0 bg-gradient-to-b from-sky-400/10 via-blue-500/5 to-transparent" />
-            <svg className="absolute right-0 bottom-0 h-full w-full object-cover opacity-25" viewBox="0 0 500 300" preserveAspectRatio="none" fill="none">
-              <defs>
-                <linearGradient id="skyBuildingGrad" x1="100%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#0284c7" stopOpacity="0.45" />
-                  <stop offset="60%" stopColor="#38bdf8" stopOpacity="0.2" />
-                  <stop offset="100%" stopColor="#ffffff" stopOpacity="0.05" />
-                </linearGradient>
-                <linearGradient id="gridBuildingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#0369a1" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#0284c7" stopOpacity="0.1" />
-                </linearGradient>
-              </defs>
-              {/* High-rise Skyscraper geometric facade */}
-              <path d="M330,300 L330,70 L450,10 L450,300 Z" fill="url(#skyBuildingGrad)" />
-              <path d="M450,10 L500,40 L500,300 L450,300 Z" fill="url(#gridBuildingGrad)" />
-              <path d="M230,300 L230,120 L330,70 L330,300 Z" fill="url(#skyBuildingGrad)" opacity="0.7" />
-              <path d="M150,300 L150,170 L230,120 L230,300 Z" fill="url(#gridBuildingGrad)" opacity="0.5" />
-              {/* Architectural lattice beams */}
-              <line x1="330" y1="110" x2="450" y2="50" stroke="#0284c7" strokeWidth="1.2" opacity="0.35" />
-              <line x1="330" y1="150" x2="450" y2="90" stroke="#0284c7" strokeWidth="1.2" opacity="0.35" />
-              <line x1="330" y1="190" x2="450" y2="130" stroke="#0284c7" strokeWidth="1.2" opacity="0.35" />
-              <line x1="330" y1="230" x2="450" y2="170" stroke="#0284c7" strokeWidth="1.2" opacity="0.35" />
-              <line x1="370" y1="300" x2="370" y2="50" stroke="#0284c7" strokeWidth="1.2" opacity="0.3" />
-              <line x1="410" y1="300" x2="410" y2="30" stroke="#0284c7" strokeWidth="1.2" opacity="0.3" />
-            </svg>
-          </div>
+          <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+            <div className="flex min-w-0 flex-col items-center gap-5 text-center sm:flex-row sm:items-center sm:text-left">
+              <BannerAvatar
+                src={avatarPreview || displayUser.avatar_url}
+                name={displayUser.full_name}
+                fallback={displayUser.full_name?.charAt(0) || 'A'}
+                onChange={handleAvatarChange}
+                inputId="pf-admin-avatar"
+              />
 
-          {/* Left: Avatar & Identity Metadata */}
-          <div className="flex flex-col sm:flex-row items-center sm:items-start lg:items-center gap-5 sm:gap-6 relative z-10 w-full lg:w-auto text-center sm:text-left">
-
-            {/* Avatar with Camera Action Button */}
-            <div className="relative group shrink-0">
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-sky-100/70 border-2 border-sky-200/90 overflow-hidden flex items-center justify-center font-black text-3xl sm:text-4xl text-sky-600 shadow-md shadow-sky-500/10 transition-transform group-hover:scale-102">
-                <ProtectedAvatar
-                  src={avatarPreview || displayUser.avatar_url}
-                  alt={displayUser.full_name}
-                  fallback={displayUser.full_name?.charAt(0) || 'A'}
-                  className="w-full h-full object-cover"
-                />
+              <div className="min-w-0 space-y-1.5">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+                  <User size={12} className="text-blue-300" aria-hidden="true" />
+                  My account
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                  <h1 className="font-display text-[26px] font-extrabold leading-tight break-words sm:text-[30px]">
+                    {displayUser.full_name}
+                  </h1>
+                  <span className={navyChip}>
+                    <Crown size={11} className="text-amber-300" aria-hidden="true" />
+                    ADMIN
+                  </span>
+                  <span className={navyChip}>
+                    <Globe size={11} className="text-blue-300" aria-hidden="true" />
+                    <span>{displayUser.work_mode || 'ONSITE'}</span>
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 lg:text-sm">{displayUser.designation || 'Ceo Founder'}</p>
+                {/* Contact pills: same height, centred icons, no emoji flag (Windows renders it as letters) */}
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1.5 text-xs text-slate-100 sm:justify-start">
+                  <span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 leading-none">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200">ID</span>
+                    <span className="font-semibold tabular-nums text-white">{displayUser.employee_id || 'SHM-ADM-001'}</span>
+                  </span>
+                  <span className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 leading-none">
+                    <Mail size={13} className="shrink-0 text-blue-300" aria-hidden="true" />
+                    <span className="truncate" title={displayUser.email}>{displayUser.email}</span>
+                  </span>
+                  <span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 pl-2.5 pr-1 leading-none" aria-label={`Phone ${displayPhoneFormatted}`}>
+                    <Phone size={13} className="shrink-0 text-blue-300" aria-hidden="true" />
+                    <span className="tabular-nums text-white">{activeLocalPhone}</span>
+                    <span className="inline-flex h-5 items-center rounded-md bg-white/15 px-1.5 text-[10.5px] font-semibold tabular-nums text-blue-100" title={matchedCountry.name}>{activeCountryCode}</span>
+                  </span>
+                </div>
               </div>
-              <label
-                className="absolute -bottom-1 -right-1 p-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-md transition-transform hover:scale-110 active:scale-95 flex items-center justify-center"
-                title="Upload Profile Photo"
-              >
-                <Camera size={14} />
-                <input type="file" accept=".jpg,.jpeg,.png" onChange={handleAvatarChange} className="hidden" />
-              </label>
             </div>
 
-            {/* Profile Text Metadata */}
-            <div className="flex flex-col items-center sm:items-start min-w-0">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                  {displayUser.full_name}
-                </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-black uppercase tracking-wider bg-sky-100 text-sky-700 border border-sky-200/80 shadow-2xs">
-                  ADMIN
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-black uppercase tracking-wider bg-purple-100 text-purple-700 border border-purple-200/80 shadow-2xs inline-flex items-center gap-1">
-                  <Globe size={11} />
-                  <span>{displayUser.work_mode || 'ONSITE'}</span>
-                </span>
-              </div>
-
-              <p className="text-xs sm:text-sm font-semibold text-slate-600 mt-0.5">
-                {displayUser.designation || 'Ceo Founder'}
+            <div className="flex shrink-0 flex-col items-stretch gap-4 sm:items-center lg:items-end">
+              <p className="hidden max-w-[220px] text-right font-display text-sm font-semibold italic leading-snug text-blue-100/90 lg:block">
+                &ldquo;Building Innovation<br />Through People&rdquo;
               </p>
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(true)}
+                aria-haspopup="dialog"
+                className={`${btnPrimary} w-full sm:w-auto`}
+              >
+                <Edit3 size={15} aria-hidden="true" />
+                <span>Edit profile</span>
+              </button>
+            </div>
+          </div>
+        </section>
 
-              <div className="mt-1.5">
-                <span className="inline-flex items-center text-xs font-mono font-bold px-2.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/80 shadow-2xs">
-                  ID: {displayUser.employee_id || 'SHM-ADM-001'}
+        {/* ================= Content grid ================= */}
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+
+          {/* Personal information */}
+          <section className={cardCls}>
+            <CardHeader
+              icon={User}
+              title="Personal information"
+              subtitle="Your basic information and contact details"
+              aside={(
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  <Check size={12} className="stroke-[3]" aria-hidden="true" />
+                  Verified
                 </span>
-              </div>
+              )}
+            />
+            <dl className="divide-y divide-slate-100 px-4 sm:px-5">
+              <InfoRow icon={User} label="Full name">{displayUser.full_name}</InfoRow>
+              <InfoRow icon={FileText} label="Employee ID" mono>{displayUser.employee_id || 'SHM-ADM-001'}</InfoRow>
+              <InfoRow icon={Briefcase} label="Designation">{displayUser.designation || 'Ceo Founder'}</InfoRow>
+              <InfoRow icon={Phone} label="Phone number" mono>
+                <span className="inline-flex items-center gap-2 leading-none">
+                  <span className="inline-flex h-5 items-center rounded-md border border-slate-200 bg-slate-50 px-1.5 font-sans text-[11px] font-semibold tabular-nums text-slate-600" title={matchedCountry.name}>{activeCountryCode}</span>
+                  <span className="tabular-nums">{activeLocalPhone}</span>
+                </span>
+              </InfoRow>
+              <InfoRow icon={Mail} label="Corporate email" breakAll>{displayUser.email}</InfoRow>
+            </dl>
+          </section>
 
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 sm:gap-6 mt-2.5 text-xs sm:text-sm text-slate-600 font-medium">
-                <div className="flex items-center gap-1.5">
-                  <Mail size={14} className="text-sky-600 shrink-0" />
-                  <span className="truncate max-w-[220px] sm:max-w-none">{displayUser.email}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Phone size={14} className="text-sky-600 shrink-0" />
-                  <span className="text-sm leading-none" title={matchedCountry.name}>{dynamicFlag}</span>
-                  <span className="font-mono font-semibold">{displayPhoneFormatted}</span>
-                </div>
-              </div>
-            </div>
-
-          </div>
-
-          {/* Right: Decorative Corporate Quote (Matching Reference Screenshot) */}
-          <div className="hidden lg:flex flex-col items-start justify-center text-left relative z-10 pr-4 lg:pr-8 max-w-xs">
-            <div className="text-4xl lg:text-5xl font-serif text-sky-400 font-bold leading-none select-none mb-1 opacity-90">
-              “
-            </div>
-            <p className="text-base lg:text-lg font-bold text-slate-700 italic leading-snug tracking-tight">
-              Building Innovation<br />Through People
-            </p>
-            <div className="w-8 h-0.5 bg-sky-500/60 rounded-full mt-2" />
-          </div>
-
-        </div>
-
-        {/* ================================================================= */}
-        {/* B. SECTION HEADER (Personal Details Tab + Edit Profile Button) */}
-        {/* ================================================================= */}
-        <div className="flex items-center justify-between border-b border-slate-200/80 pb-2 pt-1">
-
-          {/* Active Tab */}
-          <div className="flex items-center gap-2 text-sm font-extrabold text-blue-600 border-b-2 border-blue-600 pb-2 -mb-2.5 cursor-default">
-            <User size={16} />
-            <span>Personal Details</span>
-          </div>
-
-          {/* Edit Profile Button */}
-          <button
-            type="button"
-            onClick={() => setIsEditModalOpen(true)}
-            className="bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-bold text-xs sm:text-sm px-4 sm:px-5 py-2 rounded-xl shadow-sm flex items-center gap-2 transition-all cursor-pointer"
-          >
-            <Edit3 size={14} />
-            <span>Edit Profile</span>
-          </button>
-
-        </div>
-
-        {/* ================================================================= */}
-        {/* C. 2-COLUMN MAIN CONTENT GRID */}
-        {/* ================================================================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6 items-start">
-
-          {/* ------------------------------------------------------------- */}
-          {/* LEFT COLUMN: Personal Information Card */}
-          {/* ------------------------------------------------------------- */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-3.5">
-
-            {/* Card Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-sky-50 text-blue-600 shrink-0">
-                  <User size={18} />
-                </div>
-                <div>
-                  <h2 className="text-base font-black text-slate-900 leading-tight">Personal Information</h2>
-                  <p className="text-xs text-slate-400 font-medium">Your basic information and contact details</p>
-                </div>
-              </div>
-              <span className="bg-emerald-50 text-emerald-700 border border-emerald-200/70 font-bold text-xs px-3 py-1 rounded-full inline-flex items-center gap-1.5 shadow-2xs">
-                <Check size={13} className="stroke-[3]" />
-                <span>Verified</span>
-              </span>
-            </div>
-
-            {/* Field Rows */}
-            <div className="space-y-3 pt-1 text-xs">
-
-              {/* Full Name */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-0.5">
-                <div className="flex items-center gap-3 text-slate-600 font-bold sm:w-36 shrink-0">
-                  <div className="p-2 rounded-xl bg-slate-100 text-slate-600 shrink-0">
-                    <User size={15} />
+          <div className="flex flex-col gap-6">
+            {/* Work mode & address */}
+            <section className={cardCls}>
+              <CardHeader icon={Briefcase} title="Work mode & address" subtitle="Your current work arrangement and location" />
+              <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:p-5">
+                <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-4">
+                  <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <MapPin size={13} aria-hidden="true" />
+                    <span>Current address</span>
                   </div>
-                  <span>Full Name</span>
-                </div>
-                <div className="flex-1 bg-slate-50/70 border border-slate-200/70 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-900 shadow-2xs">
-                  {displayUser.full_name}
-                </div>
-              </div>
-
-              {/* Employee ID */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-0.5">
-                <div className="flex items-center gap-3 text-slate-600 font-bold sm:w-36 shrink-0">
-                  <div className="p-2 rounded-xl bg-slate-100 text-slate-600 shrink-0">
-                    <FileText size={15} />
-                  </div>
-                  <span>Employee ID</span>
-                </div>
-                <div className="flex-1 bg-slate-50/70 border border-slate-200/70 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-mono font-bold text-slate-900 shadow-2xs">
-                  {displayUser.employee_id || 'SHM-ADM-001'}
-                </div>
-              </div>
-
-              {/* Designation */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-0.5">
-                <div className="flex items-center gap-3 text-slate-600 font-bold sm:w-36 shrink-0">
-                  <div className="p-2 rounded-xl bg-slate-100 text-slate-600 shrink-0">
-                    <Camera size={15} />
-                  </div>
-                  <span>Designation</span>
-                </div>
-                <div className="flex-1 bg-slate-50/70 border border-slate-200/70 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 shadow-2xs">
-                  {displayUser.designation || 'Ceo Founder'}
-                </div>
-              </div>
-
-              {/* Phone Number with Dynamic Flag */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-0.5">
-                <div className="flex items-center gap-3 text-slate-600 font-bold sm:w-36 shrink-0">
-                  <div className="p-2 rounded-xl bg-slate-100 text-slate-600 shrink-0">
-                    <Phone size={15} />
-                  </div>
-                  <span>Phone Number</span>
-                </div>
-                <div className="flex-1 bg-slate-50/70 border border-slate-200/70 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-mono font-semibold text-slate-900 shadow-2xs flex items-center gap-2">
-                  <span className="text-base leading-none">{dynamicFlag}</span>
-                  <span className="text-[10px] text-slate-400 font-sans">▾</span>
-                  <span>{displayPhoneFormatted}</span>
-                </div>
-              </div>
-
-              {/* Corporate Email */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-0.5">
-                <div className="flex items-center gap-3 text-slate-600 font-bold sm:w-36 shrink-0">
-                  <div className="p-2 rounded-xl bg-slate-100 text-slate-600 shrink-0">
-                    <Mail size={15} />
-                  </div>
-                  <span>Corporate Email</span>
-                </div>
-                <div className="flex-1 bg-slate-50/70 border border-slate-200/70 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 break-all shadow-2xs">
-                  {displayUser.email}
-                </div>
-              </div>
-
-            </div>
-
-          </div>
-
-          {/* ------------------------------------------------------------- */}
-          {/* RIGHT COLUMN: Work Mode & Address + Account Status */}
-          {/* ------------------------------------------------------------- */}
-          <div className="space-y-5">
-
-            {/* 1. Work Mode & Address Card */}
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-3.5">
-
-              {/* Card Header */}
-              <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                <div className="p-2.5 rounded-2xl bg-sky-50 text-blue-600 shrink-0">
-                  <Briefcase size={18} />
-                </div>
-                <div>
-                  <h2 className="text-base font-black text-slate-900 leading-tight">Work Mode & Address</h2>
-                  <p className="text-xs text-slate-400 font-medium">Your current work arrangement and location</p>
-                </div>
-              </div>
-
-              {/* Addresses Sub-Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
-
-                {/* Current Address */}
-                <div className="bg-slate-50/70 border border-slate-200/70 rounded-2xl p-4 space-y-1 shadow-2xs">
-                  <div className="flex items-center gap-2 text-slate-500">
-                    <MapPin size={15} />
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Current Address</span>
-                  </div>
-                  <p className="text-sm font-bold text-slate-900 capitalize">
+                  <p className="text-[13px] font-semibold capitalize text-[#0F172A] break-words">
                     {displayUser.current_address || 'Corporate Hub'}
                   </p>
                 </div>
-
-                {/* Permanent Address */}
-                <div className="bg-slate-50/70 border border-slate-200/70 rounded-2xl p-4 space-y-1 shadow-2xs">
-                  <div className="flex items-center gap-2 text-blue-500">
-                    <Home size={15} />
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Permanent Address</span>
+                <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-4">
+                  <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <Home size={13} aria-hidden="true" />
+                    <span>Permanent address</span>
                   </div>
-                  <p className="text-sm font-bold text-slate-900 capitalize break-words">
+                  <p className="text-[13px] font-semibold capitalize text-[#0F172A] break-words">
                     {displayUser.permanent_address || 'pendurthi , visakhapatnam'}
                   </p>
                 </div>
-
               </div>
+            </section>
 
-            </div>
-
-            {/* 2. Account Status Card (Strict Reference Match) */}
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-sm space-y-3">
-
-              {/* Card Header with Green Shield */}
-              <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                <div className="p-2.5 rounded-2xl bg-emerald-50 text-emerald-600 shrink-0">
-                  <ShieldCheck size={18} />
-                </div>
-                <div>
-                  <h2 className="text-base font-black text-slate-900 leading-tight">Account Status</h2>
-                  <p className="text-xs text-slate-400 font-medium">Your account and access information</p>
-                </div>
-              </div>
-
-              {/* Middle Row: ACCOUNT ROLE & ACCOUNT STATUS */}
-              <div className="grid grid-cols-2 gap-4 py-1">
-
-                {/* Account Role */}
-                <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    ACCOUNT ROLE
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <div className="p-1 rounded-lg bg-amber-50 text-amber-600 shrink-0">
-                      <Crown size={15} />
+            {/* Account status */}
+            <section className={cardCls}>
+              <CardHeader icon={ShieldCheck} title="Account status" subtitle="Your account and access information" />
+              <div className="space-y-4 p-4 sm:p-5">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Account role</span>
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-amber-100 bg-amber-50 text-amber-600">
+                        <Crown size={14} aria-hidden="true" />
+                      </span>
+                      <span className="text-[13px] font-semibold text-[#0F172A]">Admin</span>
                     </div>
-                    <span className="text-sm font-black text-slate-900">Admin</span>
-                  </div>
-                </div>
-
-                {/* Account Status */}
-                <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    ACCOUNT STATUS
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
-                    <span className="text-sm font-black text-emerald-600">{displayUser.status || 'Active'}</span>
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Green Success Panel */}
-              <div className="bg-emerald-50/90 border border-emerald-200/70 rounded-2xl p-3.5 flex items-center gap-3 mt-2 shadow-2xs">
-                <div className="p-1.5 rounded-full bg-emerald-600 text-white shrink-0 shadow-xs flex items-center justify-center">
-                  <Check size={14} className="stroke-[3]" />
-                </div>
-                <div>
-                  <span className="text-xs sm:text-sm font-bold text-emerald-950 block leading-tight">
-                    Your account is in good standing
-                  </span>
-                  <span className="text-[11px] text-emerald-700/80 font-medium block mt-0.5">
-                    All systems operational
-                  </span>
-                </div>
-              </div>
-
-            </div>
-
-          </div>
-
-        </div>
-
-        {/* ================================================================= */}
-        {/* D. ADMIN EDIT PROFILE MODAL (PORTAL CENTERED) */}
-        {/* ================================================================= */}
-        {isEditModalOpen && typeof document !== 'undefined' && createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-200 select-none overflow-y-auto">
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-xl my-auto overflow-hidden animate-in zoom-in-95 duration-200 max-h-[92vh] flex flex-col">
-
-              {/* Modal Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50 shrink-0">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
-                    <Edit3 size={18} />
                   </div>
                   <div>
-                    <h3 className="text-base font-extrabold text-slate-900">Edit Profile</h3>
-                    <p className="text-xs text-slate-500">Update your basic information and contact details</p>
+                    <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Account status</span>
+                    <span className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                      {displayUser.status || 'Active'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                    <Check size={14} className="stroke-[3]" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <span className="block text-xs font-semibold text-emerald-900">Your account is in good standing</span>
+                    <span className="mt-0.5 block text-[11px] text-emerald-700">All systems operational</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        {/* ================= Admin edit profile modal ================= */}
+        {isEditModalOpen && typeof document !== 'undefined' && createPortal(
+          <div
+            className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !loading) setIsEditModalOpen(false);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="pf-edit-title"
+              className="shm-menu flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl"
+            >
+              {/* Header */}
+              <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-4 text-white sm:px-6" style={{ background: MODAL_HEADER_BG }}>
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15">
+                    <Edit3 size={18} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 id="pf-edit-title" className="font-display text-lg font-bold leading-tight">Edit profile</h3>
+                    <p className="text-xs text-slate-300">Update your basic information and contact details</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(false)}
-                  className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
-                  title="Close"
+                  aria-label="Close"
+                  className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                 >
-                  <X size={18} />
+                  <X size={18} aria-hidden="true" />
                 </button>
               </div>
 
-              {/* Modal Form */}
+              {/* Form */}
               <form onSubmit={async (e) => {
                 const ok = await handleProfileSubmit(e);
                 if (ok) {
                   setIsEditModalOpen(false);
                 }
-              }} className="p-6 space-y-4 text-xs overflow-y-auto flex-1">
+              }} className="flex min-h-0 flex-1 flex-col">
+                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
 
-                {/* Profile Photo in Modal */}
-                <div className="flex items-center gap-4 p-3 bg-slate-50/80 rounded-2xl border border-slate-100 shrink-0">
-                  <div className="relative group shrink-0">
-                    <div className="w-14 h-14 rounded-2xl bg-sky-100 border border-sky-200 overflow-hidden flex items-center justify-center font-black text-xl text-sky-600 shadow-2xs">
-                      <ProtectedAvatar
-                        src={avatarPreview || displayUser.avatar_url}
-                        alt={displayUser.full_name}
-                        fallback={displayUser.full_name?.charAt(0) || 'A'}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <label
-                      className="absolute -bottom-1 -right-1 p-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-xs transition-transform hover:scale-110 flex items-center justify-center"
-                      title="Change Photo"
-                    >
-                      <Camera size={11} />
-                      <input type="file" accept=".jpg,.jpeg,.png" onChange={handleAvatarChange} className="hidden" />
-                    </label>
-                  </div>
-                  <div className="text-left">
-                    <span className="text-xs font-bold text-slate-900 block">Profile Picture</span>
-                    <span className="text-[10px] text-slate-400 block font-medium">Click the camera icon to upload and adjust avatar</span>
-                  </div>
-                </div>
-
-                {/* Full Name & Designation */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      Full Name <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={60}
-                      value={formData.fullName}
-                      onChange={(e) => setFormData({ ...formData, fullName: sanitizeFullName(e.target.value) })}
-                      className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 focus:ring-4 focus:ring-blue-100/50 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs transition-all"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Designation</label>
-                    <input
-                      type="text"
-                      maxLength={50}
-                      value={formData.designation}
-                      onChange={(e) => setFormData({ ...formData, designation: sanitizeDesignation(e.target.value) })}
-                      placeholder="e.g. CEO / Founder"
-                      className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 focus:ring-4 focus:ring-blue-100/50 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs transition-all"
-                    />
-                  </div>
-                </div>
-
-                {/* Phone & Email */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Phone Number</label>
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={formData.countryCode}
-                        onChange={(e) => setFormData({ ...formData, countryCode: e.target.value })}
-                        className="p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-bold text-slate-800 shadow-2xs cursor-pointer min-w-[105px] max-w-[125px] shrink-0 text-xs"
+                  {/* Profile photo */}
+                  <div className="flex items-center gap-4 rounded-lg border border-slate-200 bg-[#F8FAFC] p-3">
+                    <div className="relative shrink-0">
+                      <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full bg-blue-50 text-xl font-bold text-[#1A56B7] ring-1 ring-slate-200">
+                        <ProtectedAvatar
+                          src={avatarPreview || displayUser.avatar_url}
+                          alt={displayUser.full_name}
+                          fallback={displayUser.full_name?.charAt(0) || 'A'}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                      <label
+                        htmlFor="pf-modal-avatar"
+                        className="absolute -bottom-1 -right-1 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[#246BDE] text-white shadow-sm ring-2 ring-white transition-colors hover:bg-[#1A56B7] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#246BDE]"
+                        title="Change Photo"
                       >
-                        {COUNTRY_CODES.map((c) => (
-                          <option key={c.code} value={c.code}>
-                            {c.flag} {c.code}
-                          </option>
-                        ))}
-                      </select>
+                        <Camera size={12} aria-hidden="true" />
+                        <span className="sr-only">Change profile photo</span>
+                        <input id="pf-modal-avatar" type="file" accept=".jpg,.jpeg,.png" onChange={handleAvatarChange} className="sr-only" />
+                      </label>
+                    </div>
+                    <div className="min-w-0 text-left">
+                      <span className="block text-[13px] font-semibold text-[#0F172A]">Profile picture</span>
+                      <span className="block text-[11px] text-slate-500">Click the camera icon to upload and adjust your photo</span>
+                    </div>
+                  </div>
+
+                  {/* Full name & designation */}
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="min-w-0">
+                      <label htmlFor="pf-adm-name" className={labelCls}>
+                        Full name <span className="text-rose-500" aria-hidden="true">*</span>
+                      </label>
                       <input
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={10}
-                        value={formData.phone}
-                        onChange={(e) => setFormData({ ...formData, phone: sanitizePhone(e.target.value) })}
-                        placeholder="8367248639"
-                        className="flex-1 min-w-0 p-3 bg-white border border-slate-200 focus:border-blue-600 focus:ring-4 focus:ring-blue-100/50 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs transition-all font-mono"
+                        id="pf-adm-name"
+                        type="text"
+                        required
+                        maxLength={60}
+                        value={formData.fullName}
+                        onChange={(e) => setFormData({ ...formData, fullName: sanitizeFullName(e.target.value) })}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label htmlFor="pf-adm-desig" className={labelCls}>Designation</label>
+                      <input
+                        id="pf-adm-desig"
+                        type="text"
+                        maxLength={50}
+                        value={formData.designation}
+                        onChange={(e) => setFormData({ ...formData, designation: sanitizeDesignation(e.target.value) })}
+                        placeholder="e.g. CEO / Founder"
+                        className={inputCls}
                       />
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Corporate Email (Read Only)</label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={displayUser.email}
-                      className="w-full p-3 bg-slate-100/80 border border-slate-200 rounded-2xl text-slate-500 font-semibold cursor-not-allowed"
-                    />
+                  {/* Phone & email */}
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="min-w-0">
+                      <label htmlFor="pf-adm-phone" className={labelCls}>Phone number</label>
+                      <div className="flex items-center gap-2">
+                        <label htmlFor="pf-adm-cc" className="sr-only">Country code</label>
+                        <select
+                          id="pf-adm-cc"
+                          value={formData.countryCode}
+                          onChange={(e) => setFormData({ ...formData, countryCode: e.target.value })}
+                          className={selectCls}
+                        >
+                          {COUNTRY_CODES.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.flag} {c.code}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          id="pf-adm-phone"
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          value={formData.phone}
+                          onChange={(e) => setFormData({ ...formData, phone: sanitizePhone(e.target.value) })}
+                          placeholder="8367248639"
+                          className={phoneCls}
+                        />
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <label htmlFor="pf-adm-email" className={labelCls}>Corporate email (read only)</label>
+                      <input
+                        id="pf-adm-email"
+                        type="text"
+                        readOnly
+                        value={displayUser.email}
+                        className={readOnlyCls}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Addresses */}
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="min-w-0">
+                      <label htmlFor="pf-adm-cur-addr" className={labelCls}>Current address</label>
+                      <textarea
+                        id="pf-adm-cur-addr"
+                        rows={2}
+                        maxLength={500}
+                        value={formData.currentAddress}
+                        onChange={(e) => setFormData({ ...formData, currentAddress: e.target.value })}
+                        placeholder="Current residential / corporate address..."
+                        className={textareaCls}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label htmlFor="pf-adm-perm-addr" className={labelCls}>Permanent address</label>
+                      <textarea
+                        id="pf-adm-perm-addr"
+                        rows={2}
+                        maxLength={500}
+                        value={formData.permanentAddress}
+                        onChange={(e) => setFormData({ ...formData, permanentAddress: e.target.value })}
+                        placeholder="Permanent residential address..."
+                        className={textareaCls}
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Addresses */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Current Address</label>
-                    <textarea
-                      rows={2}
-                      maxLength={500}
-                      value={formData.currentAddress}
-                      onChange={(e) => setFormData({ ...formData, currentAddress: e.target.value })}
-                      placeholder="Current residential / corporate address..."
-                      className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 focus:ring-4 focus:ring-blue-100/50 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs transition-all resize-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Permanent Address</label>
-                    <textarea
-                      rows={2}
-                      maxLength={500}
-                      value={formData.permanentAddress}
-                      onChange={(e) => setFormData({ ...formData, permanentAddress: e.target.value })}
-                      placeholder="Permanent residential address..."
-                      className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 focus:ring-4 focus:ring-blue-100/50 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs transition-all resize-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Modal Actions */}
-                <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 shrink-0">
+                {/* Footer */}
+                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
                   <button
                     type="button"
                     onClick={() => setIsEditModalOpen(false)}
-                    className="px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold transition-all cursor-pointer active:scale-98"
+                    className={btnGhost}
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={loading}
-                    className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold flex items-center gap-2 shadow-md shadow-blue-500/20 transition-all cursor-pointer active:scale-98"
+                    className={btnPrimary}
                   >
-                    {loading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                    <span>Save Profile Updates</span>
+                    {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
+                    <span>Save changes</span>
                   </button>
                 </div>
-
               </form>
             </div>
           </div>,
@@ -964,161 +897,126 @@ export default function Profile() {
   }
 
   // =========================================================================
-  // 2. EXISTING PROFILE VIEW (FOR HR, STAFF, INTERN, ACCOUNTANT — UNCHANGED)
+  // 2. PROFILE VIEW FOR HR, STAFF, INTERN, ACCOUNTANT
   // =========================================================================
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-6xl mx-auto pb-12">
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
 
-      {/* Header Profile Hero Card */}
-      <div className="vibrant-glass-card p-4 sm:p-6 md:p-8 flex flex-col sm:flex-row items-center sm:items-start md:items-center justify-between gap-5 sm:gap-6 relative overflow-hidden text-center sm:text-left">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-sky-400/15 via-blue-500/10 to-transparent rounded-full blur-3xl pointer-events-none"></div>
+      {/* ================= Banner ================= */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: BANNER_BG }}>
+        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
+        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
 
-        <div className="flex flex-col sm:flex-row items-center sm:items-start md:items-center gap-4 sm:gap-5 relative z-10 w-full sm:w-auto">
-          {/* Avatar Container */}
-          <div className="relative group shrink-0 mx-auto sm:mx-0">
-            <div
-              className="w-20 h-20 sm:w-22 sm:h-22 rounded-3xl border-2 overflow-hidden flex items-center justify-center font-black text-2xl sm:text-3xl shadow-xl shadow-sky-500/15 transition-transform group-hover:scale-105"
-              style={{ backgroundColor: themeConfig.light, borderColor: themeConfig.border, color: themeConfig.primary }}
-            >
-              <ProtectedAvatar
-                src={avatarPreview || displayUser.avatar_url}
-                alt={displayUser.full_name}
-                fallback={displayUser.full_name?.charAt(0)}
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <label
-              className="absolute -bottom-1.5 -right-1.5 p-2 sm:p-2.5 rounded-2xl text-white cursor-pointer shadow-lg transition-transform hover:scale-110 active:scale-95"
-              style={{ background: themeConfig.gradient }}
-              title="Upload Avatar Photo"
-            >
-              <Camera size={14} className="sm:w-[15px] sm:h-[15px]" />
-              <input type="file" accept=".jpg,.jpeg,.png" onChange={handleAvatarChange} className="hidden" />
-            </label>
-          </div>
+        <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+          <div className="flex min-w-0 flex-col items-center gap-5 text-center sm:flex-row sm:items-center sm:text-left">
+            <BannerAvatar
+              src={avatarPreview || displayUser.avatar_url}
+              name={displayUser.full_name}
+              fallback={displayUser.full_name?.charAt(0)}
+              onChange={handleAvatarChange}
+              inputId="pf-avatar"
+            />
 
-          {/* Name & Metadata Details */}
-          <div className="flex flex-col items-center sm:items-start min-w-0 w-full sm:w-auto">
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-              <h1 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-950 tracking-tight break-words">
-                {displayUser.full_name}
-              </h1>
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
-                <span className={`px-2.5 sm:px-3 py-0.5 rounded-full text-[11px] sm:text-xs font-black uppercase tracking-wider shadow-xs whitespace-nowrap ${themeConfig.badge}`}>
-                  {displayUser.role}
-                </span>
-                <span className={`px-2.5 sm:px-3 py-0.5 rounded-full text-[11px] sm:text-xs font-black uppercase tracking-wider inline-flex items-center gap-1 shadow-xs whitespace-nowrap ${displayUser.work_mode === 'Work From Home'
-                  ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                  : 'bg-indigo-100 text-indigo-900 border border-indigo-200'
-                  }`}>
-                  <Globe size={11} />
+            <div className="min-w-0 space-y-1.5">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+                <User size={12} className="text-blue-300" aria-hidden="true" />
+                My account
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                <h1 className="font-display text-[26px] font-extrabold leading-tight break-words sm:text-[30px]">
+                  {displayUser.full_name}
+                </h1>
+                <span className={navyChip}>{displayUser.role}</span>
+                <span className={navyChip}>
+                  <Globe size={11} className={displayUser.work_mode === 'Work From Home' ? 'text-amber-300' : 'text-blue-300'} aria-hidden="true" />
                   <span>{displayUser.work_mode || 'Onsite'}</span>
                 </span>
               </div>
-            </div>
-
-            <p className="text-xs sm:text-sm font-bold text-slate-600 mt-1">
-              {displayUser.designation || 'Specialist'}
-            </p>
-
-            {/* ID & Email row on desktop, stacked & non-broken on mobile */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 mt-2 pt-0.5 sm:pt-0 w-full">
-              <div className="inline-flex items-center justify-center sm:justify-start">
-                <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200/90 whitespace-nowrap shadow-2xs" style={{ color: themeConfig.primary }}>
+              <p className="text-xs text-slate-300 lg:text-sm">{displayUser.designation || 'Specialist'}</p>
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-1 text-xs text-slate-200 sm:justify-start">
+                <span className="inline-flex items-center rounded-md border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
                   ID: {displayUser.employee_id || 'SHM-EMP'}
                 </span>
-              </div>
-              <span className="hidden sm:inline text-slate-400">•</span>
-              <div className="flex items-center justify-center sm:justify-start gap-1.5 text-xs sm:text-sm text-slate-500 font-medium min-w-0">
-                <Mail size={13} className="text-slate-400 shrink-0 sm:hidden" />
-                <span className="break-all sm:break-normal">{displayUser.email}</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <Mail size={13} className="shrink-0 text-blue-300" aria-hidden="true" />
+                  <span className="break-all">{displayUser.email}</span>
+                </span>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Merit Points Badge (Only for Staff & Interns) */}
-        {isStaffOrIntern && (
-          <div
-            className="w-full sm:w-auto flex items-center justify-center sm:justify-start gap-3.5 px-4 sm:px-5 py-3 sm:py-3.5 rounded-3xl border shadow-sm relative z-10 backdrop-blur-md"
-            style={{ backgroundColor: themeConfig.light, borderColor: themeConfig.border }}
-          >
-            <div className="p-2 sm:p-2.5 text-white rounded-2xl shadow-md shrink-0" style={{ background: themeConfig.gradient }}>
-              <Award size={20} className="sm:w-[22px] sm:h-[22px]" />
+          {/* Merit points (Staff, Intern & Accountant only) */}
+          {isStaffOrIntern && (
+            <div className="flex w-full shrink-0 items-center justify-center gap-3 rounded-xl border border-white/15 bg-white/10 px-4 py-3 sm:w-auto sm:justify-start">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-400/15 text-amber-300 ring-1 ring-amber-300/25">
+                <Award size={20} aria-hidden="true" />
+              </span>
+              <div className="text-left">
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-blue-200">Merit points</span>
+                <span className="font-display text-xl font-bold tabular-nums text-white">{displayUser.reward_points || 0} Points</span>
+              </div>
             </div>
-            <div className="text-left">
-              <span className="text-[10px] font-black uppercase tracking-widest block" style={{ color: themeConfig.primary }}>Merit Evaluation</span>
-              <span className="text-lg sm:text-xl font-black text-slate-950">{displayUser.reward_points || 0} Points</span>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {message.text && (
-        <div className={`p-4 rounded-3xl text-xs sm:text-sm font-bold flex items-center gap-2.5 shadow-sm animate-in fade-in ${message.type === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-          }`}>
-          {message.type === 'error' ? <AlertCircle size={18} className="shrink-0 text-red-600" /> : <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />}
-          <span>{message.text}</span>
+          )}
         </div>
-      )}
+      </section>
 
-      {/* Main Profile Grid — 3 cols for Attendance-enabled users (with sidebar), full width for Admin */}
-      <div className={`grid grid-cols-1 ${isAttendanceEnabled ? 'lg:grid-cols-3' : ''} gap-6 sm:gap-8`}>
+      <FeedbackAlert message={message} />
 
-        {/* Form Column — spans 2 cols when sidebar is present, full width otherwise */}
-        <div className={`${isAttendanceEnabled ? 'lg:col-span-2' : ''} space-y-6 sm:space-y-8`}>
+      {/* Main grid — 3 cols for attendance-enabled users (with sidebar) */}
+      <div className={`grid grid-cols-1 items-start ${isAttendanceEnabled ? 'lg:grid-cols-3' : ''} gap-6`}>
 
-          {/* Personal & Corporate Details */}
-          <div className="vibrant-glass-card p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
-            <h2 className="text-sm sm:text-base font-bold text-slate-950 pb-3 border-b border-slate-100 flex items-center gap-2">
-              <User size={18} style={{ color: themeConfig.primary }} />
-              <span>Personal & Work Details</span>
-            </h2>
+        {/* Form column */}
+        <div className={`${isAttendanceEnabled ? 'lg:col-span-2' : ''} flex min-w-0 flex-col gap-6`}>
 
-            <form onSubmit={handleProfileSubmit} className="space-y-4 sm:space-y-5 text-xs">
+          {/* Personal & work details */}
+          <section className={cardCls}>
+            <CardHeader icon={User} title="Personal & work details" subtitle="Keep your contact, address and bank details up to date" />
 
-              {/* Full Name & Designation */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="w-full">
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Full Name {canEditName ? '(Editable by Execs)' : '(Read Only)'}
+            <form onSubmit={handleProfileSubmit} className="space-y-5 p-4 sm:p-5">
+
+              {/* Full name & designation */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="min-w-0">
+                  <label htmlFor="pf-name" className={labelCls}>
+                    Full name
+                    <span className="ml-auto text-[11px] font-normal text-slate-400">{canEditName ? '(Editable by Execs)' : '(Read Only)'}</span>
                   </label>
                   <input
+                    id="pf-name"
                     type="text"
                     required
                     maxLength={60}
                     readOnly={!canEditName}
                     value={formData.fullName}
                     onChange={(e) => setFormData({ ...formData, fullName: sanitizeFullName(e.target.value) })}
-                    className={`w-full p-3 border rounded-2xl outline-none font-semibold transition-all ${canEditName
-                      ? 'bg-white border-slate-200 focus:border-blue-600 text-slate-900 shadow-2xs'
-                      : 'bg-slate-100/70 border-slate-200 text-slate-500 cursor-not-allowed'
-                      }`}
+                    className={canEditName ? inputCls : readOnlyCls}
                   />
                 </div>
-
-                <div className="w-full">
-                  <label className="block font-bold text-slate-700 mb-1">Designation</label>
+                <div className="min-w-0">
+                  <label htmlFor="pf-desig" className={labelCls}>Designation</label>
                   <input
+                    id="pf-desig"
                     type="text"
                     maxLength={50}
                     value={formData.designation}
                     onChange={(e) => setFormData({ ...formData, designation: sanitizeDesignation(e.target.value) })}
                     placeholder="e.g. Developer"
-                    className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs transition-all"
+                    className={inputCls}
                   />
                 </div>
               </div>
 
-              {/* Phone & Email */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="w-full">
-                  <label className="block font-bold text-slate-700 mb-1">Phone Number</label>
+              {/* Phone & email */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="min-w-0">
+                  <label htmlFor="pf-phone" className={labelCls}>Phone number</label>
                   <div className="flex items-center gap-2">
+                    <label htmlFor="pf-cc" className="sr-only">Country code</label>
                     <select
+                      id="pf-cc"
                       value={formData.countryCode}
                       onChange={(e) => setFormData({ ...formData, countryCode: e.target.value })}
-                      className="p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-bold text-slate-800 shadow-2xs cursor-pointer min-w-[110px] max-w-[130px] shrink-0 text-sm"
+                      className={selectCls}
                     >
                       {COUNTRY_CODES.map((c) => (
                         <option key={c.code} value={c.code}>
@@ -1127,99 +1025,103 @@ export default function Profile() {
                       ))}
                     </select>
                     <input
+                      id="pf-phone"
                       type="tel"
                       inputMode="numeric"
                       maxLength={10}
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: sanitizePhone(e.target.value) })}
                       placeholder="9876543210"
-                      className="flex-1 min-w-0 p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs transition-all font-mono"
+                      className={phoneCls}
                     />
                   </div>
                 </div>
-
-                <div className="w-full">
-                  <label className="block font-bold text-slate-700 mb-1">Corporate Email (Read Only)</label>
+                <div className="min-w-0">
+                  <label htmlFor="pf-email" className={labelCls}>Corporate email (read only)</label>
                   <input
+                    id="pf-email"
                     type="text"
                     readOnly
                     value={displayUser.email}
-                    className="w-full p-3 bg-slate-100/70 border border-slate-200 rounded-2xl text-slate-500 font-semibold cursor-not-allowed"
+                    className={readOnlyCls}
                   />
                 </div>
               </div>
 
-              {/* Work Mode */}
+              {/* Work mode */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Assigned Work Mode (Read Only)</label>
-                <div className="p-3 bg-slate-100/70 border border-slate-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-slate-800 font-bold">
-                    <Globe size={16} className={displayUser.work_mode === 'Work From Home' ? 'text-amber-600' : 'text-indigo-600'} />
+                <span className={labelCls}>Assigned work mode (read only)</span>
+                <div className="flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-slate-100 px-3 py-2.5 sm:flex-row sm:items-center">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+                    <Globe size={15} className={displayUser.work_mode === 'Work From Home' ? 'text-amber-600' : 'text-indigo-600'} aria-hidden="true" />
                     <span>{displayUser.work_mode || 'Onsite'}</span>
                   </div>
-                  <span className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">Managed by Admin/HR</span>
+                  <span className="text-[11px] font-medium text-slate-500">Managed by Admin/HR</span>
                 </div>
               </div>
 
               {/* Addresses */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="w-full">
-                  <label className="block font-bold text-slate-700 mb-1">Current Address</label>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="min-w-0">
+                  <label htmlFor="pf-cur-addr" className={labelCls}>Current address</label>
                   <textarea
+                    id="pf-cur-addr"
                     rows={2}
                     maxLength={500}
                     value={formData.currentAddress}
                     onChange={(e) => setFormData({ ...formData, currentAddress: e.target.value })}
                     placeholder="Current residential address..."
-                    className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs transition-all resize-none"
+                    className={textareaCls}
                   />
                 </div>
-
-                <div className="w-full">
-                  <label className="block font-bold text-slate-700 mb-1">Permanent Address</label>
+                <div className="min-w-0">
+                  <label htmlFor="pf-perm-addr" className={labelCls}>Permanent address</label>
                   <textarea
+                    id="pf-perm-addr"
                     rows={2}
                     maxLength={500}
                     value={formData.permanentAddress}
                     onChange={(e) => setFormData({ ...formData, permanentAddress: e.target.value })}
                     placeholder="Permanent residential address..."
-                    className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs transition-all resize-none"
+                    className={textareaCls}
                   />
                 </div>
               </div>
 
-              {/* Financial & Banking Information */}
-              <div className="pt-3 border-t border-slate-100">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2">
-                    <CreditCard size={16} style={{ color: themeConfig.primary }} />
-                    <span className="font-bold text-slate-900">Banking & Direct Deposit Information</span>
-                  </div>
-                  <span className="text-[10px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
-                    <Shield size={10} className="text-emerald-600" />
-                    <span>Masked for Security</span>
+              {/* Banking information */}
+              <fieldset className="rounded-xl border border-[#E2E8F0] p-4">
+                <legend className="sr-only">Banking & direct deposit information</legend>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <CreditCard size={13} className="text-[#246BDE]" aria-hidden="true" />
+                    Banking & direct deposit
+                  </h3>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                    <Shield size={10} aria-hidden="true" />
+                    <span>Masked for security</span>
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="w-full">
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block font-bold text-slate-700 text-[11px]">Bank Account No</label>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <div className="min-w-0">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label htmlFor="pf-bank-acc" className="text-xs font-medium text-slate-700">Bank account no</label>
                       {formData.bankAccountNo && (
                         <button
                           type="button"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => setShowAccountNo(!showAccountNo)}
-                          className="text-[10px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer inline-flex items-center gap-1 transition-colors"
+                          className={revealBtn}
                           title={showAccountNo ? "Hide Account Number" : "Reveal Account Number"}
                         >
-                          {showAccountNo ? <EyeOff size={11} /> : <Eye size={11} />}
+                          {showAccountNo ? <EyeOff size={11} aria-hidden="true" /> : <Eye size={11} aria-hidden="true" />}
                           <span>{showAccountNo ? "Hide" : "Show"}</span>
                         </button>
                       )}
                     </div>
                     <div className="relative">
                       <input
+                        id="pf-bank-acc"
                         type="text"
                         inputMode="numeric"
                         maxLength={16}
@@ -1228,7 +1130,7 @@ export default function Profile() {
                         onBlur={() => setIsAccountFocused(false)}
                         onChange={(e) => setFormData({ ...formData, bankAccountNo: sanitizeBankAccount(e.target.value) })}
                         placeholder="Account Number"
-                        className={`w-full p-2.5 bg-white border border-slate-200 focus:border-blue-600 rounded-xl outline-none font-mono font-semibold text-slate-900 text-xs shadow-2xs transition-all ${formData.bankAccountNo ? 'pr-8' : ''}`}
+                        className={`h-10 w-full pl-3 font-mono ${inputSkin} ${formData.bankAccountNo ? 'pr-9' : 'pr-3'}`}
                       />
                       {formData.bankAccountNo && (
                         <button
@@ -1236,33 +1138,35 @@ export default function Profile() {
                           tabIndex={-1}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => setShowAccountNo(!showAccountNo)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer transition-colors"
+                          className={inlineEyeBtn}
                           title={showAccountNo ? "Hide Account Number" : "Reveal Account Number"}
+                          aria-label={showAccountNo ? "Hide Account Number" : "Reveal Account Number"}
                         >
-                          {showAccountNo ? <EyeOff size={13} /> : <Eye size={13} />}
+                          {showAccountNo ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                         </button>
                       )}
                     </div>
                   </div>
 
-                  <div className="w-full">
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block font-bold text-slate-700 text-[11px]">IFSC Code</label>
+                  <div className="min-w-0">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label htmlFor="pf-ifsc" className="text-xs font-medium text-slate-700">IFSC code</label>
                       {formData.ifscCode && (
                         <button
                           type="button"
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => setShowIfsc(!showIfsc)}
-                          className="text-[10px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer inline-flex items-center gap-1 transition-colors"
+                          className={revealBtn}
                           title={showIfsc ? "Hide IFSC Code" : "Reveal IFSC Code"}
                         >
-                          {showIfsc ? <EyeOff size={11} /> : <Eye size={11} />}
+                          {showIfsc ? <EyeOff size={11} aria-hidden="true" /> : <Eye size={11} aria-hidden="true" />}
                           <span>{showIfsc ? "Hide" : "Show"}</span>
                         </button>
                       )}
                     </div>
                     <div className="relative">
                       <input
+                        id="pf-ifsc"
                         type="text"
                         maxLength={12}
                         value={isIfscFocused || showIfsc ? formData.ifscCode : maskIFSC(formData.ifscCode)}
@@ -1270,7 +1174,7 @@ export default function Profile() {
                         onBlur={() => setIsIfscFocused(false)}
                         onChange={(e) => setFormData({ ...formData, ifscCode: sanitizeIFSC(e.target.value) })}
                         placeholder="e.g. SBIN0001234"
-                        className={`w-full p-2.5 bg-white border border-slate-200 focus:border-blue-600 rounded-xl outline-none font-mono font-semibold text-slate-900 text-xs uppercase shadow-2xs transition-all ${formData.ifscCode ? 'pr-8' : ''}`}
+                        className={`h-10 w-full pl-3 font-mono uppercase ${inputSkin} ${formData.ifscCode ? 'pr-9' : 'pr-3'}`}
                       />
                       {formData.ifscCode && (
                         <button
@@ -1278,259 +1182,240 @@ export default function Profile() {
                           tabIndex={-1}
                           onMouseDown={(e) => e.preventDefault()}
                           onClick={() => setShowIfsc(!showIfsc)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer transition-colors"
+                          className={inlineEyeBtn}
                           title={showIfsc ? "Hide IFSC Code" : "Reveal IFSC Code"}
+                          aria-label={showIfsc ? "Hide IFSC Code" : "Reveal IFSC Code"}
                         >
-                          {showIfsc ? <EyeOff size={13} /> : <Eye size={13} />}
+                          {showIfsc ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
                         </button>
                       )}
                     </div>
                   </div>
 
-                  <div className="w-full">
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block font-bold text-slate-700 text-[11px]">Branch Name</label>
+                  <div className="min-w-0">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label htmlFor="pf-branch" className="text-xs font-medium text-slate-700">Branch name</label>
                     </div>
                     <input
+                      id="pf-branch"
                       type="text"
                       maxLength={60}
                       value={formData.bankBranch}
                       onChange={(e) => setFormData({ ...formData, bankBranch: sanitizeBranchName(e.target.value) })}
                       placeholder="Branch Location"
-                      className="w-full p-2.5 bg-white border border-slate-200 focus:border-blue-600 rounded-xl outline-none font-semibold text-slate-900 text-xs shadow-2xs transition-all"
+                      className={inputCls}
                     />
                   </div>
                 </div>
-              </div>
+              </fieldset>
 
-              {/* Submit Button */}
-              <div className="flex justify-end pt-2">
+              {/* Submit */}
+              <div className="flex justify-end border-t border-slate-100 pt-4">
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full sm:w-auto px-6 py-3 text-white font-bold rounded-2xl shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all hover:scale-102 active:scale-98 disabled:opacity-50 text-xs sm:text-sm"
-                  style={{ background: themeConfig.gradient }}
+                  className={`${btnPrimary} w-full sm:w-auto`}
                 >
-                  {loading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                  <span>Save Profile Updates</span>
+                  {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
+                  <span>Save changes</span>
                 </button>
               </div>
 
             </form>
-          </div>
+          </section>
 
-          {/* Uploaded Documents Console */}
+          {/* Documents */}
           {isStaffOrIntern && (
-            <div className="vibrant-glass-card p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <Paperclip size={18} style={{ color: themeConfig.primary }} />
-                  <h2 className="text-sm sm:text-base font-bold text-slate-950">Employee Documents & Credentials</h2>
-                </div>
-                <span className="text-[11px] font-bold text-slate-500 font-mono">{documents.length} Files Uploaded</span>
-              </div>
+            <section className={cardCls}>
+              <CardHeader
+                icon={Paperclip}
+                title="Documents & credentials"
+                subtitle="PAN, Aadhaar, degree certificates, offer letter"
+                aside={(
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
+                    {documents.length} Files Uploaded
+                  </span>
+                )}
+              />
 
-              {/* Upload form */}
-              <form onSubmit={handleUploadDocuments} className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Attach New Documents (PAN, Aadhaar, Degree, Offer Letter)
-                  </label>
-                  <span className="text-[10px] font-bold text-slate-400">PDF, DOC, DOCX, JPG, PNG (Max 10MB)</span>
-                </div>
-                <input
-                  type="file"
-                  multiple
-                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-                  onChange={(e) => setSelectedFiles(e.target.files)}
-                  className="w-full p-2.5 bg-white border border-slate-300 rounded-2xl text-xs font-semibold text-slate-700 file:mr-2 sm:file:mr-3 file:py-1.5 file:px-3 sm:file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-900 file:text-white cursor-pointer shadow-2xs"
-                />
+              <div className="space-y-4 p-4 sm:p-5">
+                {/* Upload form */}
+                <form onSubmit={handleUploadDocuments} className="rounded-lg border border-dashed border-slate-300 bg-[#F8FAFC] p-4">
+                  <div className="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                    <label htmlFor="pf-docs" className="text-xs font-medium text-slate-700">
+                      Attach new documents (PAN, Aadhaar, Degree, Offer Letter)
+                    </label>
+                    <span className="text-[11px] text-slate-500">PDF, DOC, DOCX, JPG, PNG (Max 10MB)</span>
+                  </div>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <input
+                      id="pf-docs"
+                      type="file"
+                      multiple
+                      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                      onChange={(e) => setSelectedFiles(e.target.files)}
+                      className="min-w-0 flex-1 cursor-pointer rounded-lg border border-slate-200 bg-white p-1.5 text-xs text-slate-700 file:mr-3 file:h-8 file:cursor-pointer file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200"
+                    />
+                    <button
+                      type="submit"
+                      disabled={uploadingDocs || selectedFiles.length === 0}
+                      className={`${btnPrimary} w-full shrink-0 sm:w-auto`}
+                    >
+                      {uploadingDocs ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />}
+                      <span>Upload documents</span>
+                    </button>
+                  </div>
+                </form>
 
-                <div className="flex justify-end pt-1">
-                  <button
-                    type="submit"
-                    disabled={uploadingDocs || selectedFiles.length === 0}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-cyan-300 font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
-                  >
-                    {uploadingDocs ? <Loader2 size={15} className="animate-spin text-white" /> : <Upload size={15} />}
-                    <span>Upload Documents</span>
-                  </button>
-                </div>
-              </form>
-
-              {/* Documents List */}
-              <div className="divide-y divide-slate-100 text-xs">
+                {/* Documents list */}
                 {documents.length === 0 ? (
-                  <div className="py-8 text-center text-slate-400 font-semibold">
-                    No documents uploaded yet.
+                  <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
+                      <FileText size={18} aria-hidden="true" />
+                    </span>
+                    <p className="text-sm font-semibold text-[#0F172A]">No documents uploaded yet.</p>
+                    <p className="text-xs text-slate-500">Uploaded files will appear here.</p>
                   </div>
                 ) : (
-                  documents.map((doc) => (
-                    <div key={doc.id} className="py-3 flex items-center justify-between gap-3 hover:bg-white/60 px-2 sm:px-3 rounded-2xl transition-colors">
-                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                        <div className="p-2 rounded-xl shrink-0" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-                          <FileText size={16} />
+                  <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-[#E2E8F0]">
+                    {documents.map((doc) => (
+                      <li key={doc.id} className="flex items-center justify-between gap-3 px-3 py-3 transition-colors hover:bg-slate-50/70 sm:px-4">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-blue-50 text-[#246BDE]">
+                            <FileText size={16} aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-semibold text-[#0F172A]">{doc.file_name}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {new Date(doc.uploaded_at).toLocaleDateString()} • {doc.file_size ? `${(doc.file_size / 1024).toFixed(1)} KB` : 'Attached'}
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-900 truncate">{doc.file_name}</p>
-                          <p className="text-[10px] text-slate-400 font-mono">
-                            {new Date(doc.uploaded_at).toLocaleDateString()} • {doc.file_size ? `${(doc.file_size / 1024).toFixed(1)} KB` : 'Attached'}
-                          </p>
-                        </div>
-                      </div>
 
-                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => viewProtectedFile(doc.file_url, doc.file_name)}
-                          className="p-2 rounded-xl text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                          title="View / Preview Document"
-                        >
-                          <FileText size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => downloadProtectedFile(doc.file_url, doc.file_name)}
-                          className="p-2 rounded-xl text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
-                          title="Download Document"
-                        >
-                          <Download size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDocument(doc.id, doc.file_name)}
-                          className="p-2 rounded-xl text-red-500 hover:bg-red-50 transition-colors cursor-pointer"
-                          title="Delete Document"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => viewProtectedFile(doc.file_url, doc.file_name)}
+                            className={`${iconBtn} text-[#246BDE] hover:bg-blue-50`}
+                            title="View / Preview Document"
+                            aria-label={`View ${doc.file_name}`}
+                          >
+                            <Eye size={15} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadProtectedFile(doc.file_url, doc.file_name)}
+                            className={`${iconBtn} text-emerald-600 hover:bg-emerald-50`}
+                            title="Download Document"
+                            aria-label={`Download ${doc.file_name}`}
+                          >
+                            <Download size={15} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDocument(doc.id, doc.file_name)}
+                            className={`${iconBtn} text-rose-600 hover:bg-rose-50`}
+                            title="Delete Document"
+                            aria-label={`Delete ${doc.file_name}`}
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
-            </div>
+            </section>
           )}
 
         </div>
 
-        {/* Sidebar Column: Security & Biometrics (Staff, Intern, Accountant & HR) */}
+        {/* Sidebar: security & biometrics (Staff, Intern, Accountant & HR) */}
         {isAttendanceEnabled && (
-          <div className="space-y-6 sm:space-y-8">
+          <div className="flex min-w-0 flex-col gap-6">
 
-            {/* Hardware & Security Binding Card */}
-            <div className="vibrant-glass-card p-4 sm:p-6 md:p-8 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-bold text-sm" style={{ color: themeConfig.primary }}>
-                  <ShieldCheck size={18} />
-                  <span>Hardware & Security Binding</span>
-                </div>
-                {isHR && (
-                  <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs">
+            {/* Hardware & security binding */}
+            <section className={cardCls}>
+              <CardHeader
+                icon={ShieldCheck}
+                title="Hardware & security binding"
+                aside={isHR ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                     Not Required for HR
                   </span>
-                )}
-              </div>
+                ) : null}
+              />
+              <div className="space-y-3 p-4 sm:p-5">
+                <p className="text-xs leading-relaxed text-slate-500">
+                  {isHR
+                    ? 'HR attendance and system access are protected via Biometric Face ID, GPS Geofence verification, and Field Visit authorization. Hardware and machine binding is not required for HR personnel.'
+                    : 'Your account is bound to your authorized hardware and network IP. Unauthorized logins will freeze workspace access.'}
+                </p>
 
-              <p className="text-xs text-slate-500 leading-relaxed">
-                {isHR
-                  ? 'HR attendance and system access are protected via Biometric Face ID, GPS Geofence verification, and Field Visit authorization. Hardware and machine binding is not required for HR personnel.'
-                  : 'Your account is bound to your authorized hardware and network IP. Unauthorized logins will freeze workspace access.'}
-              </p>
-
-              <div className="space-y-3 pt-1 text-xs">
                 {isHR ? (
                   <>
-                    <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Hardware Device Policy</span>
-                      <span className="font-mono text-slate-800 font-bold text-[11px] block mt-0.5">
-                        Not Required for HR (Flexible Device Access)
-                      </span>
-                    </div>
-
-                    <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Location & Geofence Policy</span>
-                      <span className="font-mono text-slate-800 font-bold text-[11px] block mt-0.5">
-                        Office Perimeter & Approved Field Visit Active
-                      </span>
-                    </div>
-
-                    <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Account Security Status</span>
-                      <span className="font-bold text-emerald-600 text-xs block mt-0.5">
-                        ● {displayUser.status || 'Active'} & Verified
-                      </span>
-                    </div>
+                    <SecurityTile label="Hardware device policy" mono>Not Required for HR (Flexible Device Access)</SecurityTile>
+                    <SecurityTile label="Location & geofence policy" mono>Office Perimeter & Approved Field Visit Active</SecurityTile>
+                    <SecurityTile label="Account security status">
+                      <StatusOk>{displayUser.status || 'Active'} & Verified</StatusOk>
+                    </SecurityTile>
                   </>
                 ) : (
                   <>
-                    <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Bound Device Fingerprint</span>
-                      <span className="font-mono text-slate-800 font-bold text-[11px] break-all block mt-0.5">
-                        {displayUser.bound_device_fingerprint || 'Pending Activation Binding'}
-                      </span>
-                    </div>
-
-                    <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Authorized Network IP</span>
-                      <span className="font-mono text-slate-800 font-bold text-[11px] break-all block mt-0.5">
-                        {displayUser.bound_ip || 'Auto-Bound on Sign-in'}
-                      </span>
-                    </div>
-
-                    <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Account Security Status</span>
-                      <span className="font-bold text-emerald-600 text-xs block mt-0.5">
-                        ● {displayUser.status || 'Active'} & Verified
-                      </span>
-                    </div>
+                    <SecurityTile label="Bound device fingerprint" mono>{displayUser.bound_device_fingerprint || 'Pending Activation Binding'}</SecurityTile>
+                    <SecurityTile label="Authorized network IP" mono>{displayUser.bound_ip || 'Auto-Bound on Sign-in'}</SecurityTile>
+                    <SecurityTile label="Account security status">
+                      <StatusOk>{displayUser.status || 'Active'} & Verified</StatusOk>
+                    </SecurityTile>
                   </>
                 )}
               </div>
-            </div>
+            </section>
 
-            {/* Biometric Face ID Card */}
-            <div className="vibrant-glass-card p-4 sm:p-6 md:p-8 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-cyan-700 font-bold text-sm">
-                  <ScanFace size={18} />
-                  <span>Biometric Face Recognition</span>
-                </div>
-                <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shadow-2xs ${displayUser.is_face_enrolled ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
-                  }`}>
-                  {displayUser.is_face_enrolled ? 'Active' : 'Pending'}
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Your biometric facial scan is required for secure daily punch-in, punch-out, and attendance verification.
-              </p>
-
-              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">Enrollment Status</span>
-                  <strong className={displayUser.is_face_enrolled ? 'text-emerald-700 font-mono text-[11px]' : 'text-amber-700 font-mono text-[11px]'}>
-                    {displayUser.is_face_enrolled ? 'Face ID Registered' : 'Not Enrolled'}
-                  </strong>
-                </div>
-
-                {displayUser.face_enrolled_at && (
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono">
-                    <span>Registered:</span>
-                    <span>{new Date(displayUser.face_enrolled_at).toLocaleDateString()}</span>
-                  </div>
+            {/* Biometric Face ID */}
+            <section className={cardCls}>
+              <CardHeader
+                icon={ScanFace}
+                title="Face recognition"
+                aside={(
+                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${displayUser.is_face_enrolled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
+                    <span className={`h-1.5 w-1.5 rounded-full ${displayUser.is_face_enrolled ? 'bg-emerald-500' : 'bg-amber-500'}`} aria-hidden="true" />
+                    {displayUser.is_face_enrolled ? 'Active' : 'Pending'}
+                  </span>
                 )}
-              </div>
+              />
+              <div className="space-y-4 p-4 sm:p-5">
+                <p className="text-xs leading-relaxed text-slate-500">
+                  Your biometric facial scan is required for secure daily punch-in, punch-out, and attendance verification.
+                </p>
 
-              <button
-                type="button"
-                onClick={() => setShowFaceModal(true)}
-                className="w-full py-3 bg-slate-950 hover:bg-slate-900 text-cyan-300 font-bold rounded-2xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md transition-all hover:scale-101 active:scale-99"
-              >
-                <Camera size={14} />
-                <span>{displayUser.is_face_enrolled ? 'Re-Scan / Update Face ID' : 'Enroll Biometric Face ID'}</span>
-              </button>
-            </div>
+                <div className="space-y-2 rounded-lg border border-slate-200 bg-[#F8FAFC] p-3.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Enrollment status</span>
+                    <strong className={`text-[12px] font-semibold ${displayUser.is_face_enrolled ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {displayUser.is_face_enrolled ? 'Face ID Registered' : 'Not Enrolled'}
+                    </strong>
+                  </div>
+                  {displayUser.face_enrolled_at && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span>Registered:</span>
+                      <span className="tabular-nums">{new Date(displayUser.face_enrolled_at).toLocaleDateString()}</span>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowFaceModal(true)}
+                  aria-haspopup="dialog"
+                  className={`${btnPrimary} w-full`}
+                >
+                  <Camera size={15} aria-hidden="true" />
+                  <span>{displayUser.is_face_enrolled ? 'Re-scan / update Face ID' : 'Enroll Face ID'}</span>
+                </button>
+              </div>
+            </section>
 
           </div>
         )}
