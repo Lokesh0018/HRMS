@@ -971,6 +971,14 @@ export default function AdminCareers() {
                               </>
                             )}
                           </div>
+                          {app.referred_by_name && (
+                            <span className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500" aria-hidden="true" />
+                              <span className="truncate">
+                                Referred by {app.referred_by_name}{app.referred_by_employee_id ? ` (${app.referred_by_employee_id})` : ''}{app.referral_relationship ? ` · ${app.referral_relationship}` : ''}
+                              </span>
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -1046,6 +1054,13 @@ export default function AdminCareers() {
                         <blockquote className="rounded-lg border-l-2 border-[#246BDE] bg-blue-50/40 px-3.5 py-2.5 text-xs italic leading-relaxed text-slate-700">
                           "{app.cover_note}"
                         </blockquote>
+                      )}
+
+                      {app.referral_note && (
+                        <div className="rounded-lg border border-indigo-100 bg-indigo-50/40 px-3.5 py-2.5">
+                          <h4 className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700">Referral note</h4>
+                          <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-slate-700">{app.referral_note}</p>
+                        </div>
                       )}
                     </div>
 

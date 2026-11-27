@@ -14,6 +14,28 @@ const __dirname = path.dirname(__filename);
 
 const router = express.Router();
 
+// ---- Employee referrals: additive columns on job_applications (idempotent) ----
+const REFERRER_ROLES = ['Staff', 'Intern', 'Accountant', 'HR', 'Admin'];
+const REFERRAL_RELATIONSHIPS = ['Friend', 'Former colleague', 'Family', 'Classmate', 'Professional network', 'Other'];
+let referralSchemaReady = null;
+function ensureReferralColumns() {
+  if (!referralSchemaReady) {
+    referralSchemaReady = (async () => {
+      const [cols] = await pool.query('SHOW COLUMNS FROM job_applications');
+      const have = new Set(cols.map((c) => c.Field));
+      const adds = [];
+      if (!have.has('referred_by')) adds.push('ADD COLUMN referred_by VARCHAR(36) DEFAULT NULL');
+      if (!have.has('referral_relationship')) adds.push('ADD COLUMN referral_relationship VARCHAR(60) DEFAULT NULL');
+      if (!have.has('referral_note')) adds.push('ADD COLUMN referral_note TEXT DEFAULT NULL');
+      if (adds.length) await pool.query(`ALTER TABLE job_applications ${adds.join(', ')}`);
+      const [fk] = await pool.query("SELECT 1 FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'fk_job_app_referrer'");
+      if (!fk.length) await pool.query('ALTER TABLE job_applications ADD CONSTRAINT fk_job_app_referrer FOREIGN KEY (referred_by) REFERENCES users (id) ON DELETE SET NULL');
+    })().catch((e) => { referralSchemaReady = null; throw e; });
+  }
+  return referralSchemaReady;
+}
+ensureReferralColumns().catch((e) => console.error('[CAREERS] referral columns:', e.message));
+
 const uploadDir = path.join(__dirname, '..', 'uploads');
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
@@ -127,7 +149,8 @@ router.get('/public/:jobId/form-config', async (req, res) => {
 // ----------------------------------------------------------------
 // 4. POST /api/careers/apply/:jobId - Submit candidate application
 // ----------------------------------------------------------------
-router.post('/apply/:jobId', (req, res) => {
+// Shared by the public apply form and employee referrals. `referral` = { userId, relationship, note } or null.
+function handleApplication(req, res, referral = null) {
   applicationUpload(req, res, async (err) => {
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
@@ -151,6 +174,19 @@ router.post('/apply/:jobId', (req, res) => {
     if (!req.files || !req.files.resume || req.files.resume.length === 0) {
       return res.status(400).json({ error: 'Resume file (PDF, DOC, DOCX) is required.' });
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) || email.trim().length > 255) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    let referralInfo = null;
+    if (referral) {
+      const relationship = String(req.body.relationship || '').trim();
+      const note = String(req.body.referralNote || '').trim();
+      if (!REFERRAL_RELATIONSHIPS.includes(relationship)) return res.status(400).json({ error: 'Please choose how you know the candidate.' });
+      if (note.length < 20) return res.status(400).json({ error: 'Tell us in a sentence or two why you recommend this candidate (at least 20 characters).' });
+      if (note.length > 1000) return res.status(400).json({ error: 'Recommendation must be 1000 characters or fewer.' });
+      if (email.trim().toLowerCase() === String(req.user.email || '').toLowerCase()) return res.status(400).json({ error: 'You can’t refer yourself.' });
+      referralInfo = { userId: referral.userId, relationship, note };
+    }
 
     try {
       const [jobRows] = await pool.query('SELECT id, title, status FROM job_postings WHERE id = ?', [jobId]);
@@ -159,6 +195,14 @@ router.post('/apply/:jobId', (req, res) => {
       }
       if (jobRows[0].status !== 'Active') {
         return res.status(400).json({ error: 'This job opening is closed and no longer accepting applications.' });
+      }
+
+      // The same candidate can't be submitted twice for the same opening
+      const [dupe] = await pool.query('SELECT id, referred_by FROM job_applications WHERE job_id = ? AND LOWER(email) = LOWER(?) LIMIT 1', [jobId, email.trim()]);
+      if (dupe.length) {
+        return res.status(409).json({ error: referralInfo
+          ? 'This candidate has already applied or been referred for this opening.'
+          : 'An application with this email already exists for this opening.' });
       }
 
       const resumeFile = req.files.resume[0];
@@ -194,8 +238,9 @@ router.post('/apply/:jobId', (req, res) => {
       const [result] = await pool.query(
         `INSERT INTO job_applications 
          (job_id, candidate_name, email, phone, experience_years, current_company, 
-          resume_url, photo_url, portfolio_url, cover_note, custom_responses, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'New')`,
+          resume_url, photo_url, portfolio_url, cover_note, custom_responses, status,
+          referred_by, referral_relationship, referral_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, ?, ?)`,
         [
           jobId,
           candidateName.trim(),
@@ -207,12 +252,15 @@ router.post('/apply/:jobId', (req, res) => {
           photoUrl,
           portfolioUrl ? portfolioUrl.trim() : null,
           coverNote ? coverNote.trim() : null,
-          customJson
+          customJson,
+          referralInfo?.userId || null,
+          referralInfo?.relationship || null,
+          referralInfo?.note || null
         ]
       );
 
       res.status(201).json({
-        message: 'Application submitted successfully!',
+        message: referralInfo ? `Thanks! ${candidateName.trim()} has been referred for ${jobRows[0].title}. HR will review the profile.` : 'Application submitted successfully!',
         applicationId: result.insertId,
         resumeUrl,
         photoUrl
@@ -222,6 +270,30 @@ router.post('/apply/:jobId', (req, res) => {
       res.status(500).json({ error: 'Error submitting application: ' + dbErr.message });
     }
   });
+}
+
+router.post('/apply/:jobId', (req, res) => handleApplication(req, res, null));
+
+// Employee portal: refer a candidate for an open role (resume required, recommendation required)
+router.post('/refer/:jobId', authenticateToken, requireRoles(REFERRER_ROLES), async (req, res) => {
+  try { await ensureReferralColumns(); } catch { return res.status(500).json({ error: 'Referrals are not available right now.' }); }
+  handleApplication(req, res, { userId: req.user.id });
+});
+
+// Employee portal: my referrals and their progress (no HR feedback or other candidates exposed)
+router.get('/my-referrals', authenticateToken, requireRoles(REFERRER_ROLES), async (req, res) => {
+  try {
+    await ensureReferralColumns();
+    const [rows] = await pool.query(
+      `SELECT a.id, a.candidate_name, a.email, a.status, a.referral_relationship, a.created_at,
+              j.id AS job_id, j.title AS job_title, j.department AS job_department, j.location AS job_location, j.status AS job_status
+       FROM job_applications a JOIN job_postings j ON j.id = a.job_id
+       WHERE a.referred_by = ? ORDER BY a.created_at DESC`, [req.user.id]);
+    res.json({ referrals: rows, relationships: REFERRAL_RELATIONSHIPS });
+  } catch (err) {
+    console.error('My referrals error:', err.message);
+    res.status(500).json({ error: 'Failed to load your referrals.' });
+  }
 });
 
 // =========================================================================
@@ -263,9 +335,11 @@ router.get('/applications', authenticateToken, requireRoles(['Admin', 'HR']), as
     const [jobs] = await pool.query(jobQuery, jobParams);
 
     let appQuery = `
-      SELECT a.*, j.title as job_title, j.department as job_department, j.location as job_location
+      SELECT a.*, j.title as job_title, j.department as job_department, j.location as job_location,
+             r.full_name AS referred_by_name, r.employee_id AS referred_by_employee_id
       FROM job_applications a
       JOIN job_postings j ON a.job_id = j.id
+      LEFT JOIN users r ON r.id = a.referred_by
       WHERE 1=1
     `;
     const appParams = [];
