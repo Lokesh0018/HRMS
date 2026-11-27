@@ -286,14 +286,20 @@ router.put('/', authenticateToken, upload.single('avatar'), async (req, res) => 
     // 6. Avatar Upload
     let avatarUrl = currentProfile.avatar_url;
     if (req.file) {
-      const secureAvatar = await processAndStoreSecureUpload({
-        fileBuffer: req.file.buffer,
-        originalFilename: req.file.originalname,
-        declaredMime: req.file.mimetype,
-        prefix: 'avatar',
-        allowedTypes: ['jpg', 'png']
-      });
-      avatarUrl = secureAvatar.fileUrl;
+      try {
+        const secureAvatar = await processAndStoreSecureUpload({
+          fileBuffer: req.file.buffer,
+          originalFilename: req.file.originalname,
+          declaredMime: req.file.mimetype,
+          prefix: 'avatar',
+          allowedTypes: ['jpg', 'png']
+        });
+        avatarUrl = secureAvatar.fileUrl;
+      } catch (uploadErr) {
+        // A rejected image is the client's input, not a server fault: say why
+        console.warn('Avatar upload rejected:', uploadErr.message);
+        return res.status(400).json({ error: `Profile photo rejected: ${uploadErr.message}` });
+      }
     }
 
     // Execute SQL UPDATE

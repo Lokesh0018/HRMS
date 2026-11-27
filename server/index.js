@@ -30,6 +30,7 @@ import { verifyTelegramService } from './services/telegramService.js';
 import { checkAndSendBirthdayGreetings } from './services/birthdayService.js';
 import { initFaceRecognitionEngine } from './services/nodeFaceRecognitionService.js';
 import { startOnboardingReminderScheduler } from './services/onboardingReminderService.js';
+import { startLeaveAllocationScheduler } from './services/leaveService.js';
 import { initDailyPunchTable } from './services/dailyPunchPhotoService.js';
 import { ensureShiftTablesExist } from './services/shiftService.js';
 import { initWebSocketServer } from './services/websocketService.js';
@@ -299,6 +300,14 @@ const server = app.listen(PORT, HOST, async () => {
     console.log('✅ [ONBOARDING_MONITOR] 3-Working-Day Pending Onboarding Monitor Active');
   } catch (onboardErr) {
     console.error('Onboarding reminder scheduler warning:', onboardErr.message);
+  }
+
+  // Monthly paid-leave allocation (idempotent; checks every 6h, grants once per employee per month)
+  try {
+    startLeaveAllocationScheduler();
+    console.log('✅ [LEAVE] Monthly paid-leave allocation scheduler active');
+  } catch (leaveErr) {
+    console.error('Leave allocation scheduler warning:', leaveErr.message);
   }
 
   // Run automated birthday greeting scan on startup and schedule every 12 hours

@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  X, Edit2, AlertTriangle, Loader2, User, Phone, MapPin, Landmark, IndianRupee, RotateCcw, Check
+  X, Edit2, AlertTriangle, Loader2, User, Phone, MapPin, Landmark, IndianRupee, RotateCcw, Check, Mail
 } from 'lucide-react';
 import { api } from '../../api/client';
 import {
   validatePhone, validateDesignation, validateFullName, validateDOB,
   sanitizePhone, sanitizeFullName, sanitizeDesignation
 } from '../../utils/validation';
-import { parsePhoneWithCountry } from '../../utils/countryCodes';
+import { parsePhoneWithCountry, COUNTRY_CODES } from '../../utils/countryCodes';
 import { ProtectedAvatar } from '../../utils/fileClient';
 
 /* ------------------------------------------------------------------ */
@@ -25,6 +25,8 @@ function toForm(e) {
     designation: e.designation || '',
     role: e.role || 'Staff',
     workMode: e.work_mode || 'Onsite',
+    email: e.email || '',
+    countryCode: parsePhoneWithCountry(e.phone || '').countryCode || '+91',
     phone: parsePhoneWithCountry(e.phone || '').phone || String(e.phone || '').replace(/\D/g, '').slice(-10),
     dob: day(e.dob),
     joiningDate: day(e.joining_date),
@@ -41,7 +43,7 @@ function toForm(e) {
 }
 
 const LABELS = {
-  fullName: 'Full name', designation: 'Designation', role: 'Role', workMode: 'Work mode', phone: 'Phone',
+  fullName: 'Full name', designation: 'Designation', role: 'Role', workMode: 'Work mode', email: 'Email', countryCode: 'Country code', phone: 'Phone',
   dob: 'Date of birth', joiningDate: 'Joining date', currentAddress: 'Current address', permanentAddress: 'Permanent address',
   bankAccountNo: 'Account number', ifscCode: 'IFSC', bankBranch: 'Branch',
   basicPay: 'Basic pay', hra: 'HRA', pf: 'PF', otherAllowances: 'Other allowances'
@@ -49,6 +51,8 @@ const LABELS = {
 const SALARY = ['basicPay', 'hra', 'pf', 'otherAllowances'];
 
 const fieldBase = 'h-10 w-full rounded-lg border bg-[#F8FAFC] text-[13px] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+// Same look without w-full, for inputs sized inside a flex row (Tailwind v4: w-full would win)
+const fieldInline = fieldBase.replace('w-full ', '');
 const ring = (dirty) => (dirty ? 'border-[#246BDE]/60 bg-blue-50/40' : 'border-slate-200');
 
 function Field({ id, label, dirty, required, hint, children }) {
@@ -137,7 +141,12 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
     if (d('designation') && form.designation.trim()) {
       const c = validateDesignation(form.designation.trim(), 'Designation title'); if (!c.valid) return c.error;
     }
-    if (d('phone') && form.phone.trim()) {
+    if (d('email')) {
+      const v = form.email.trim();
+      if (!v) return 'Email is required.';
+      if (v.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return 'Please enter a valid email address.';
+    }
+    if ((d('phone') || d('countryCode')) && form.phone.trim()) {
       const c = validatePhone(form.phone.trim()); if (!c.valid) return c.error;
     }
     if ((d('dob') || d('role')) && form.dob) {
@@ -161,7 +170,12 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
     const payload = {};
     for (const k of changed) {
       const v = form[k];
-      payload[k] = SALARY.includes(k) ? Number(v) || 0 : (k === 'ifscCode' ? v.trim().toUpperCase() : String(v).trim());
+      payload[k] = SALARY.includes(k) ? Number(v) || 0 : (k === 'ifscCode' ? v.trim().toUpperCase() : (k === 'email' ? v.trim().toLowerCase() : String(v).trim()));
+    }
+    // Phone and its country code are saved together
+    if ('phone' in payload || 'countryCode' in payload) {
+      payload.phone = form.phone.trim();
+      payload.countryCode = form.countryCode;
     }
 
     setSaving(true);
@@ -243,10 +257,24 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
             </Group>
 
             <Group icon={Phone} title="Contact & dates">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <Field id="ee-phone" label="Phone" dirty={d('phone')} hint="10-digit mobile number">
-                  <input id="ee-phone" type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={(e) => set({ phone: sanitizePhone(e.target.value) })} placeholder="9876543210" className={`${fieldBase} ${ring(d('phone'))} px-3 font-mono tabular-nums`} />
+              <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field id="ee-email" label="Email" dirty={d('email')} hint="Used for sign-in and notifications">
+                  <div className="relative">
+                    <Mail size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <input id="ee-email" type="email" autoComplete="off" maxLength={150} value={form.email} onChange={(e) => set({ email: e.target.value.replace(/\s/g, '') })} placeholder="name@company.com" className={`${fieldBase} ${ring(d('email'))} pl-9 pr-3`} />
+                  </div>
                 </Field>
+                <Field id="ee-phone" label="Phone" dirty={d('phone') || d('countryCode')} hint="Country code + 10-digit mobile number">
+                  <div className="flex gap-2">
+                    <label htmlFor="ee-cc" className="sr-only">Country code</label>
+                    <select id="ee-cc" value={form.countryCode} onChange={(e) => set({ countryCode: e.target.value })} className={`${fieldInline} ${ring(d('countryCode'))} w-[96px] shrink-0 cursor-pointer px-2 tabular-nums`}>
+                      {COUNTRY_CODES.map((c) => <option key={`${c.code}-${c.name}`} value={c.code}>{c.code} {c.name}</option>)}
+                    </select>
+                    <input id="ee-phone" type="tel" inputMode="numeric" maxLength={10} value={form.phone} onChange={(e) => set({ phone: sanitizePhone(e.target.value) })} placeholder="9876543210" className={`${fieldInline} ${ring(d('phone'))} min-w-0 flex-1 px-3 font-mono tabular-nums`} />
+                  </div>
+                </Field>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="ee-dob" label="Date of birth" dirty={d('dob')}>
                   <input id="ee-dob" type="date" value={form.dob} onChange={(e) => set({ dob: e.target.value })} className={`${fieldBase} ${ring(d('dob'))} cursor-pointer px-2.5`} />
                 </Field>

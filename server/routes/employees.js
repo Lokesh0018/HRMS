@@ -569,6 +569,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
   // camelCase body key -> users column
   const USER_FIELDS = {
     fullName: 'full_name',
+    email: 'email',
     phone: 'phone',
     role: 'role',
     designation: 'designation',
@@ -634,13 +635,24 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
       if (!WORK_MODES.includes(v)) { await connection.rollback(); return fail(400, 'Invalid work mode.'); }
       push('workMode', v);
     }
-    if (has('phone')) {
-      const v = str(body.phone);
+    if (has('email')) {
+      const v = str(body.email).toLowerCase();
+      if (!v) { await connection.rollback(); return fail(400, 'Email is required.'); }
+      if (v.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) { await connection.rollback(); return fail(400, 'Please enter a valid email address.'); }
+      const [dupe] = await connection.query('SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? LIMIT 1', [v, userId]);
+      if (dupe.length) { await connection.rollback(); return fail(409, 'Another account already uses this email.'); }
+      push('email', v);
+    }
+    if (has('phone') || has('countryCode')) {
+      const v = str(body.phone).replace(/\D/g, '');
+      const cc = has('countryCode') ? str(body.countryCode) : '+91';
+      if (!/^\+\d{1,4}$/.test(cc)) { await connection.rollback(); return fail(400, 'Invalid country code.'); }
       if (v) {
         const check = validatePhone(v);
         if (!check.valid) { await connection.rollback(); return fail(400, check.error); }
       }
-      push('phone', v || null);
+      // Stored as "+CC 9876543210" — same format the profile page saves
+      push('phone', v ? `${cc} ${v}` : null);
     }
     // DOB is checked against the role it will have after this update
     if (has('dob') || (has('role') && target.dob)) {

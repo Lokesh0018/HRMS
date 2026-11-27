@@ -208,9 +208,10 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
           onCancel();
           return;
         }
-        const fileExt = imageFile.name ? imageFile.name.split('.').pop() : 'jpg';
-        const fileName = imageFile.name || `avatar_${Date.now()}.${fileExt}`;
-        const croppedFile = new File([blob], fileName, { type: 'image/jpeg' });
+        // The canvas always encodes JPEG, so the name must end in .jpg whatever the
+        // source was (PNG/WebP). The server checks the bytes against the extension.
+        const baseName = (imageFile.name || '').replace(/\.[^.]+$/, '') || `avatar_${Date.now()}`;
+        const croppedFile = new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
         onApply(croppedFile);
       },
       'image/jpeg',

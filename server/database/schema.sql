@@ -254,18 +254,82 @@ CREATE TABLE IF NOT EXISTS leave_requests (
   final_from_date     DATE         NOT NULL,
   final_to_date       DATE         NOT NULL,
   reporting_time      VARCHAR(50)  NOT NULL,
-  status              ENUM('Pending','Approved','Rejected') NOT NULL DEFAULT 'Pending',
+  status              ENUM('Pending','Approved','Rejected','Cancelled') NOT NULL DEFAULT 'Pending',
   hr_remark           TEXT         DEFAULT NULL,
   action_by           VARCHAR(36)  DEFAULT NULL,
   decision_at         DATETIME     DEFAULT NULL,
   created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  leave_type          ENUM('Regular','Emergency') NOT NULL DEFAULT 'Regular',
+  leave_days          DECIMAL(5,1) DEFAULT NULL,
+  pay_status          ENUM('Pending','Paid','Unpaid') DEFAULT NULL,
+  document_url        VARCHAR(500) DEFAULT NULL,
+  balance_policy      ENUM('legacy','v1') NOT NULL DEFAULT 'legacy',
+  cancelled_at        DATETIME     DEFAULT NULL,
   PRIMARY KEY (id),
   KEY idx_user_status (user_id, status),
+  KEY idx_leave_user_range (user_id, final_from_date, final_to_date),
   KEY idx_status_created (status, created_at),
   KEY idx_leave_dates (final_from_date, final_to_date),
   CONSTRAINT fk_leave_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_leave_actor FOREIGN KEY (action_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Leave management (monthly paid leave, carry-forward, emergency). Also created at startup by
+-- server/services/leaveService.js (ensureLeaveSchema).
+CREATE TABLE IF NOT EXISTS leave_balances (
+  user_id          VARCHAR(36)  NOT NULL,
+  available_days   DECIMAL(6,1) NOT NULL DEFAULT 0,
+  total_allocated  DECIMAL(6,1) NOT NULL DEFAULT 0,
+  total_used       DECIMAL(6,1) NOT NULL DEFAULT 0,
+  updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  CONSTRAINT chk_leave_balance_nonneg CHECK (available_days >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS leave_allocations (
+  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id       VARCHAR(36)  NOT NULL,
+  alloc_month   CHAR(7)      NOT NULL,
+  days          DECIMAL(5,1) NOT NULL DEFAULT 1,
+  carried_in    DECIMAL(6,1) NOT NULL DEFAULT 0,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_leave_alloc_user_month (user_id, alloc_month),
+  KEY idx_leave_alloc_month (alloc_month)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS leave_transactions (
+  id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id          VARCHAR(36)  NOT NULL,
+  txn_type         ENUM('ALLOCATION','DEDUCTION','RESTORE','EMERGENCY_PAID','EMERGENCY_UNPAID') NOT NULL,
+  days             DECIMAL(5,1) NOT NULL,
+  txn_date         DATE         NOT NULL,
+  ref_month        CHAR(7)      NOT NULL,
+  leave_request_id INT          DEFAULT NULL,
+  description      VARCHAR(255) DEFAULT NULL,
+  created_by       VARCHAR(36)  DEFAULT NULL,
+  dedupe_key       VARCHAR(80)  NOT NULL,
+  created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_leave_txn_dedupe (user_id, dedupe_key),
+  KEY idx_leave_txn_user (user_id, txn_date),
+  KEY idx_leave_txn_request (leave_request_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS leave_approval_history (
+  id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  leave_request_id INT          NOT NULL,
+  action           ENUM('Submitted','Approved','Rejected','Cancelled') NOT NULL,
+  actor_id         VARCHAR(36)  DEFAULT NULL,
+  actor_role       VARCHAR(30)  DEFAULT NULL,
+  remark           TEXT         DEFAULT NULL,
+  pay_status       VARCHAR(10)  DEFAULT NULL,
+  balance_before   DECIMAL(6,1) DEFAULT NULL,
+  balance_after    DECIMAL(6,1) DEFAULT NULL,
+  created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_leave_hist_request (leave_request_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS field_visit_requests (
