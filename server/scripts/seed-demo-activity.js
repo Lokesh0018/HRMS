@@ -143,18 +143,18 @@ try {
   const yesterday = ymd(days[days.length - 2]);
   track('attendance_requests', (await conn.query(
     `INSERT INTO attendance_requests (user_id, type, date, requested_time, reason, status)
-     VALUES (?, 'Missed Check-out', ?, '18:05:00', 'Forgot to punch out before leaving.', 'Pending')`,
+     VALUES (?, 'Early Check-Out', ?, '17:15:00', 'Doctor appointment in the evening.', 'Pending')`,
     [others[2].id, yesterday]
   ))[0]);
   track('attendance_requests', (await conn.query(
     `INSERT INTO attendance_requests (user_id, type, date, requested_time, reason, status)
-     VALUES (?, 'Late Check-in', ?, '09:02:00', 'Face scan failed twice at the gate; reached on time.', 'Pending')`,
+     VALUES (?, 'Late Punch-In', ?, '09:40:00', 'Face scan failed twice at the gate; reached on time.', 'Pending')`,
     [others[3].id, yesterday]
   ))[0]);
   track('field_visit_requests', (await conn.query(
     `INSERT INTO field_visit_requests (user_id, date, client_name, client_details, reason, latitude, longitude, location_accuracy, status)
      VALUES (?, ?, 'Vizag Steel Plant', 'IT security audit kickoff', 'Client meeting at site', 17.61330000, 83.19560000, 18.5, 'Pending')`,
-    [others[4].id, today]
+    [others[4 % others.length].id, today]
   ))[0]);
 
   // ---- Tasks ----------------------------------------------------------------------

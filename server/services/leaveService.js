@@ -96,7 +96,8 @@ export function ensureLeaveSchema() {
           total_used       DECIMAL(6,1) NOT NULL DEFAULT 0,
           updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
           PRIMARY KEY (user_id),
-          CONSTRAINT chk_leave_balance_nonneg CHECK (available_days >= 0)
+          CONSTRAINT chk_leave_balance_nonneg CHECK (available_days >= 0),
+          CONSTRAINT fk_leave_bal_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
 
       await pool.query(`
@@ -109,7 +110,8 @@ export function ensureLeaveSchema() {
           created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (id),
           UNIQUE KEY uq_leave_alloc_user_month (user_id, alloc_month),
-          KEY idx_leave_alloc_month (alloc_month)
+          KEY idx_leave_alloc_month (alloc_month),
+          CONSTRAINT fk_leave_alloc_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
 
       await pool.query(`
@@ -120,7 +122,7 @@ export function ensureLeaveSchema() {
           days             DECIMAL(5,1) NOT NULL,               -- signed effect on paid balance (0 for emergency)
           txn_date         DATE         NOT NULL,
           ref_month        CHAR(7)      NOT NULL,
-          leave_request_id INT          DEFAULT NULL,
+          leave_request_id INT UNSIGNED DEFAULT NULL,
           description      VARCHAR(255) DEFAULT NULL,
           created_by       VARCHAR(36)  DEFAULT NULL,
           dedupe_key       VARCHAR(80)  NOT NULL,               -- e.g. ALLOC:2026-11, DED:42, RST:42
@@ -128,7 +130,10 @@ export function ensureLeaveSchema() {
           PRIMARY KEY (id),
           UNIQUE KEY uq_leave_txn_dedupe (user_id, dedupe_key),
           KEY idx_leave_txn_user (user_id, txn_date),
-          KEY idx_leave_txn_request (leave_request_id)
+          KEY idx_leave_txn_request (leave_request_id),
+          CONSTRAINT fk_leave_txn_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+          CONSTRAINT fk_leave_txn_request FOREIGN KEY (leave_request_id) REFERENCES leave_requests (id) ON DELETE SET NULL,
+          CONSTRAINT fk_leave_txn_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
 
       // Existing installs: widen txn_type to include ADJUSTMENT (superset, non-destructive)
@@ -140,7 +145,7 @@ export function ensureLeaveSchema() {
       await pool.query(`
         CREATE TABLE IF NOT EXISTS leave_approval_history (
           id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
-          leave_request_id INT          NOT NULL,
+          leave_request_id INT UNSIGNED NOT NULL,
           action           ENUM('Submitted','Approved','Rejected','Cancelled') NOT NULL,
           actor_id         VARCHAR(36)  DEFAULT NULL,
           actor_role       VARCHAR(30)  DEFAULT NULL,
@@ -150,7 +155,9 @@ export function ensureLeaveSchema() {
           balance_after    DECIMAL(6,1) DEFAULT NULL,
           created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (id),
-          KEY idx_leave_hist_request (leave_request_id)
+          KEY idx_leave_hist_request (leave_request_id),
+          CONSTRAINT fk_leave_hist_request FOREIGN KEY (leave_request_id) REFERENCES leave_requests (id) ON DELETE CASCADE,
+          CONSTRAINT fk_leave_hist_actor FOREIGN KEY (actor_id) REFERENCES users (id) ON DELETE SET NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     })().catch((err) => { schemaReady = null; throw err; });
   }

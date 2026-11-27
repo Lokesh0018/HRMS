@@ -310,7 +310,7 @@ export default function Layout() {
           {isAdmin && nav({ to: '/admin/overview', aliases: ['/admin/dashboard', '/overview'], icon: LayoutDashboard, label: 'Overview' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/attendance', icon: Clock, label: 'Attendance' })}
           {(isStaff || isIntern || isAccountant) && nav({ to: '/tasks', aliases: ['/my-tasks'], icon: CheckSquare, label: 'My Tasks' })}
-          {(isStaff || isAccountant) && nav({ to: '/pay', aliases: ['/my-earnings', '/payslips'], icon: DollarSign, label: 'Earnings & Payslips' })}
+          {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/pay', aliases: ['/my-earnings', '/payslips'], icon: DollarSign, label: 'Earnings & Payslips' })}
           {(isStaff || isIntern || isAccountant) && nav({ to: '/rewards', aliases: ['/performance-points'], icon: Award, label: isIntern ? 'Evaluation Points' : 'Performance Points' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/requests', aliases: ['/leave-requests'], icon: Calendar, label: 'Leave Requests' })}
           {nav({ to: '/leaderboard', icon: Trophy, label: isIntern ? 'Intern Leaderboard' : 'Leaderboard' })}

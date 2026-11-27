@@ -17,7 +17,7 @@ if (!fs.existsSync(MANIFEST)) {
 const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
 // Children before parents (shift_assignments reference shifts)
 const order = ['daily_punch_in_photos', 'attendance', 'leave_requests', 'attendance_requests',
-  'field_visit_requests', 'tasks', 'security_alerts', 'shift_assignments', 'shifts'];
+  'field_visit_requests', 'tasks', 'security_alerts', 'shift_assignments', 'shifts', 'company_holidays'];
 
 const conn = await pool.getConnection();
 try {

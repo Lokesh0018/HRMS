@@ -171,19 +171,6 @@ async function getUserEnrolledEmbedding(userId) {
       }
     }
 
-    // Fallback: Check users.face_biometric_data
-    const [userRows] = await pool.query('SELECT face_biometric_data FROM users WHERE id = ?', [userId]);
-    if (userRows.length > 0 && userRows[0].face_biometric_data) {
-      try {
-        const bioData = typeof userRows[0].face_biometric_data === 'string'
-          ? JSON.parse(userRows[0].face_biometric_data)
-          : userRows[0].face_biometric_data;
-        const emb = bioData?.embedding || (Array.isArray(bioData) && bioData.length === EMBEDDING_DIMENSION ? bioData : null);
-        if (Array.isArray(emb) && emb.length === EMBEDDING_DIMENSION) {
-          return emb;
-        }
-      } catch (e) {}
-    }
   } catch (err) {
     console.error('Error fetching enrolled embedding:', err);
   }

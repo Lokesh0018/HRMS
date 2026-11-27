@@ -28,6 +28,7 @@ import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../config/index.js';
 import { emitToRoles, emitToUser, emitToAll } from '../services/websocketService.js';
 import { ensureAttendanceAdjustColumns, resolveIsLate } from '../services/attendanceAdjustService.js';
+import { refreshPayrollFor } from '../services/payrollService.js';
 import {
   getCompanyHolidaysForYear, getHolidayForDate, upsertCompanyHoliday, deleteCompanyHoliday,
   isValidDateStr, isSundayStr
@@ -117,7 +118,7 @@ router.post('/check-in', authenticateToken, async (req, res) => {
   try {
     // 1. Fetch authoritative user security, work_mode and biometric profile from DB
     const [userRows] = await pool.query(
-      'SELECT id, bound_device_fingerprint, full_name, email, employee_id, role, is_face_enrolled, face_biometric_data, work_mode, override_code, override_code_expires_at FROM users WHERE id = ?',
+      'SELECT id, bound_device_fingerprint, full_name, email, employee_id, role, is_face_enrolled, work_mode, override_code, override_code_expires_at FROM users WHERE id = ?',
       [userId]
     );
     const currentUser = userRows[0] || {};
@@ -186,18 +187,6 @@ router.post('/check-in', authenticateToken, async (req, res) => {
         }
       }
 
-      // Fallback: If face_templates row is temporarily missing or unparsed, check currentUser.face_biometric_data
-      if (!storedEmbedding && currentUser.face_biometric_data) {
-        try {
-          const bioData = typeof currentUser.face_biometric_data === 'string' 
-            ? JSON.parse(currentUser.face_biometric_data) 
-            : currentUser.face_biometric_data;
-          const emb = bioData?.embedding || (Array.isArray(bioData) && bioData.length === EMBEDDING_DIMENSION ? bioData : null);
-          if (Array.isArray(emb) && emb.length === EMBEDDING_DIMENSION) {
-            storedEmbedding = emb;
-          }
-        } catch (e) {}
-      }
 
       if (!storedEmbedding) {
         return res.status(400).json({
@@ -668,7 +657,7 @@ router.post('/check-out', authenticateToken, async (req, res) => {
 
   try {
     const [userRows] = await pool.query(
-      'SELECT id, full_name, email, role, is_face_enrolled, face_biometric_data, bound_device_fingerprint, work_mode FROM users WHERE id = ?',
+      'SELECT id, full_name, email, role, is_face_enrolled, bound_device_fingerprint, work_mode FROM users WHERE id = ?',
       [userId]
     );
     const currentUser = userRows[0] || {};
@@ -961,18 +950,6 @@ router.post('/check-out', authenticateToken, async (req, res) => {
         }
       }
 
-      // Fallback: If face_templates row is temporarily missing or unparsed, check currentUser.face_biometric_data
-      if (!storedEmbedding && currentUser.face_biometric_data) {
-        try {
-          const bioData = typeof currentUser.face_biometric_data === 'string' 
-            ? JSON.parse(currentUser.face_biometric_data) 
-            : currentUser.face_biometric_data;
-          const emb = bioData?.embedding || (Array.isArray(bioData) && bioData.length === EMBEDDING_DIMENSION ? bioData : null);
-          if (Array.isArray(emb) && emb.length === EMBEDDING_DIMENSION) {
-            storedEmbedding = emb;
-          }
-        } catch (e) {}
-      }
 
       if (!storedEmbedding) {
         return res.status(400).json({
@@ -1583,6 +1560,9 @@ router.put('/:id/adjust', authenticateToken, requireRoles(['Admin', 'HR']), asyn
       console.error('[WEBSOCKET] attendance:adjusted emission error:', wsErr.message);
     }
 
+    // Keep already-generated payroll in step with the corrected attendance (best-effort)
+    refreshPayrollFor(rec.user_id, rec.date_str, rec.date_str, req.user)
+      .catch((e) => console.error('[PAYROLL] refresh after attendance adjust failed:', e.code || e.message));
     res.json({ message: `Check-in updated to ${newHm} · ${finalStatus === 'Late' ? 'Late' : 'On time'}${override ? ' (set by admin)' : ''}.`, ...payload });
   } catch (err) {
     console.error('Adjust attendance error:', err);

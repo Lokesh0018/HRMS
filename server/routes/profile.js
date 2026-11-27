@@ -37,11 +37,11 @@ const upload = multer({
 router.get('/', authenticateToken, async (req, res) => {
   try {
     const [uRows] = await pool.query(
-      `SELECT id, username, email, full_name, phone, dob, joining_date,
-              role, designation, work_mode, status, employee_id, bound_ip, bound_device_fingerprint,
-              avatar_url, current_address, permanent_address, bank_account_no,
-              ifsc_code, bank_branch, reward_points, is_face_enrolled, face_enrolled_at, created_at 
-       FROM users WHERE id = ?`,
+      `SELECT u.id, u.username, u.email, u.full_name, u.phone, u.dob, u.joining_date,
+              u.role, u.designation, u.work_mode, u.status, u.employee_id, u.bound_ip, u.bound_device_fingerprint,
+              u.avatar_url, u.current_address, u.permanent_address, bd.bank_account_no,
+              bd.ifsc_code, bd.bank_branch, u.reward_points, u.is_face_enrolled, u.face_enrolled_at, u.created_at 
+       FROM users u LEFT JOIN user_bank_details bd ON bd.user_id = u.id WHERE u.id = ?`,
       [req.user.id]
     );
 
@@ -169,7 +169,9 @@ router.put('/', authenticateToken, upload.single('avatar'), async (req, res) => 
   const userId = req.user.id;
 
   try {
-    const [userRows] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
+    const [userRows] = await pool.query(
+      `SELECT u.*, bd.bank_account_no, bd.ifsc_code, bd.bank_branch
+       FROM users u LEFT JOIN user_bank_details bd ON bd.user_id = u.id WHERE u.id = ?`, [userId]);
     if (userRows.length === 0) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -310,10 +312,7 @@ router.put('/', authenticateToken, upload.single('avatar'), async (req, res) => 
            current_address = ?,
            permanent_address = ?,
            designation = ?,
-           avatar_url = ?,
-           bank_account_no = ?,
-           ifsc_code = ?,
-           bank_branch = ?
+           avatar_url = ?
        WHERE id = ?`,
       [
         newFullName,
@@ -322,19 +321,22 @@ router.put('/', authenticateToken, upload.single('avatar'), async (req, res) => 
         newPermanentAddress,
         newDesignation,
         avatarUrl,
-        newBankAcc,
-        newIfsc,
-        newBranch,
         userId
       ]
     );
+    // Bank details are stored in user_bank_details (1:1)
+    await pool.query(
+      `INSERT INTO user_bank_details (user_id, bank_account_no, ifsc_code, bank_branch) VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE bank_account_no = VALUES(bank_account_no), ifsc_code = VALUES(ifsc_code), bank_branch = VALUES(bank_branch)`,
+      [userId, newBankAcc || null, newIfsc || null, newBranch || null]
+    );
 
     const [updatedUser] = await pool.query(
-      `SELECT id, username, email, full_name, phone, dob, joining_date, role,
-              designation, work_mode, status, employee_id, bound_ip, bound_device_fingerprint,
-              avatar_url, current_address, permanent_address, bank_account_no,
-              ifsc_code, bank_branch, reward_points, is_face_enrolled, face_enrolled_at, created_at 
-       FROM users WHERE id = ?`,
+      `SELECT u.id, u.username, u.email, u.full_name, u.phone, u.dob, u.joining_date,
+              u.role, u.designation, u.work_mode, u.status, u.employee_id, u.bound_ip, u.bound_device_fingerprint,
+              u.avatar_url, u.current_address, u.permanent_address, bd.bank_account_no,
+              bd.ifsc_code, bd.bank_branch, u.reward_points, u.is_face_enrolled, u.face_enrolled_at, u.created_at 
+       FROM users u LEFT JOIN user_bank_details bd ON bd.user_id = u.id WHERE u.id = ?`,
       [userId]
     );
 

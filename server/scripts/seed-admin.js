@@ -39,7 +39,7 @@ try {
       `INSERT INTO users
          (id, username, email, password_hash, full_name, role, designation, work_mode, status,
           employee_id, is_force_password_change, documents, joining_date)
-       VALUES ('usr_admin_0001', ?, ?, ?, ?, 'Admin', 'Administrator', 'Office', 'Active',
+       VALUES ('usr_admin_0001', ?, ?, ?, ?, 'Admin', 'Administrator', 'Onsite', 'Active',
                'SHM-ADM-001', 0, JSON_ARRAY(), CURDATE())`,
       [username, email, passwordHash, fullName]
     );

@@ -46,13 +46,13 @@ export const authenticateToken = async (req, res, next) => {
     
     // Fetch user from DB
     const [rows] = await pool.query(
-      `SELECT id, username, email, full_name, phone, dob, joining_date,
-              role, designation, work_mode, status, employee_id, bound_ip, bound_device_fingerprint,
-              avatar_url, current_address, permanent_address, bank_account_no,
-              ifsc_code, bank_branch, reward_points, is_face_enrolled, face_enrolled_at,
-              face_biometric_data, termination_reason, active_session_token, created_at,
-              override_code, override_code_expires_at
-       FROM users WHERE id = ?`,
+      `SELECT u.id, u.username, u.email, u.full_name, u.phone, u.dob, u.joining_date,
+              u.role, u.designation, u.work_mode, u.status, u.employee_id, u.bound_ip, u.bound_device_fingerprint,
+              u.avatar_url, u.current_address, u.permanent_address, bd.bank_account_no,
+              bd.ifsc_code, bd.bank_branch, u.reward_points, u.is_face_enrolled, u.face_enrolled_at,
+              u.termination_reason, u.active_session_token, u.created_at,
+              u.override_code, u.override_code_expires_at
+       FROM users u LEFT JOIN user_bank_details bd ON bd.user_id = u.id WHERE u.id = ?`,
       [decoded.userId]
     );
 

@@ -41,9 +41,6 @@ CREATE TABLE IF NOT EXISTS users (
   id_proof_url                VARCHAR(500)  DEFAULT NULL,
   current_address             TEXT          DEFAULT NULL,
   permanent_address           TEXT          DEFAULT NULL,
-  bank_account_no             VARCHAR(50)   DEFAULT NULL,
-  ifsc_code                   VARCHAR(20)   DEFAULT NULL,
-  bank_branch                 VARCHAR(150)  DEFAULT NULL,
   reward_points               INT           NOT NULL DEFAULT 0,
   -- device / session binding
   bound_ip                    VARCHAR(64)   DEFAULT NULL,
@@ -55,7 +52,6 @@ CREATE TABLE IF NOT EXISTS users (
   -- biometrics
   is_face_enrolled            TINYINT(1)    NOT NULL DEFAULT 0,
   face_enrolled_at            DATETIME      DEFAULT NULL,
-  face_biometric_data         LONGTEXT      DEFAULT NULL,
   -- lifecycle
   termination_reason          TEXT          DEFAULT NULL,
   terminated_at               DATETIME      DEFAULT NULL,
@@ -69,6 +65,17 @@ CREATE TABLE IF NOT EXISTS users (
   KEY idx_users_role_status (role, status),
   KEY idx_users_status (status),
   KEY idx_users_dob (dob)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Sensitive bank details, 1:1 with users (split out of users for least-privilege reads)
+CREATE TABLE IF NOT EXISTS user_bank_details (
+  user_id          VARCHAR(36)  NOT NULL,
+  bank_account_no  VARCHAR(50)  DEFAULT NULL,
+  ifsc_code        VARCHAR(20)  DEFAULT NULL,
+  bank_branch      VARCHAR(150) DEFAULT NULL,
+  updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  CONSTRAINT fk_bank_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
@@ -284,7 +291,8 @@ CREATE TABLE IF NOT EXISTS leave_balances (
   total_used       DECIMAL(6,1) NOT NULL DEFAULT 0,
   updated_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id),
-  CONSTRAINT chk_leave_balance_nonneg CHECK (available_days >= 0)
+  CONSTRAINT chk_leave_balance_nonneg CHECK (available_days >= 0),
+  CONSTRAINT fk_leave_bal_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS leave_allocations (
@@ -296,7 +304,8 @@ CREATE TABLE IF NOT EXISTS leave_allocations (
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_leave_alloc_user_month (user_id, alloc_month),
-  KEY idx_leave_alloc_month (alloc_month)
+  KEY idx_leave_alloc_month (alloc_month),
+  CONSTRAINT fk_leave_alloc_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS leave_transactions (
@@ -306,7 +315,7 @@ CREATE TABLE IF NOT EXISTS leave_transactions (
   days             DECIMAL(5,1) NOT NULL,
   txn_date         DATE         NOT NULL,
   ref_month        CHAR(7)      NOT NULL,
-  leave_request_id INT          DEFAULT NULL,
+  leave_request_id INT UNSIGNED DEFAULT NULL,
   description      VARCHAR(255) DEFAULT NULL,
   created_by       VARCHAR(36)  DEFAULT NULL,
   dedupe_key       VARCHAR(80)  NOT NULL,
@@ -314,12 +323,15 @@ CREATE TABLE IF NOT EXISTS leave_transactions (
   PRIMARY KEY (id),
   UNIQUE KEY uq_leave_txn_dedupe (user_id, dedupe_key),
   KEY idx_leave_txn_user (user_id, txn_date),
-  KEY idx_leave_txn_request (leave_request_id)
+  KEY idx_leave_txn_request (leave_request_id),
+  CONSTRAINT fk_leave_txn_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_leave_txn_request FOREIGN KEY (leave_request_id) REFERENCES leave_requests (id) ON DELETE SET NULL,
+  CONSTRAINT fk_leave_txn_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS leave_approval_history (
   id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  leave_request_id INT          NOT NULL,
+  leave_request_id INT UNSIGNED NOT NULL,
   action           ENUM('Submitted','Approved','Rejected','Cancelled') NOT NULL,
   actor_id         VARCHAR(36)  DEFAULT NULL,
   actor_role       VARCHAR(30)  DEFAULT NULL,
@@ -329,7 +341,9 @@ CREATE TABLE IF NOT EXISTS leave_approval_history (
   balance_after    DECIMAL(6,1) DEFAULT NULL,
   created_at       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  KEY idx_leave_hist_request (leave_request_id)
+  KEY idx_leave_hist_request (leave_request_id),
+  CONSTRAINT fk_leave_hist_request FOREIGN KEY (leave_request_id) REFERENCES leave_requests (id) ON DELETE CASCADE,
+  CONSTRAINT fk_leave_hist_actor FOREIGN KEY (actor_id) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS field_visit_requests (
@@ -449,7 +463,8 @@ CREATE TABLE IF NOT EXISTS payroll_policy (
   fixed_divisor       TINYINT UNSIGNED NOT NULL DEFAULT 26,
   updated_by          VARCHAR(36)  DEFAULT NULL,
   updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  CONSTRAINT fk_payroll_policy_user FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS payroll_runs (
@@ -468,7 +483,10 @@ CREATE TABLE IF NOT EXISTS payroll_runs (
   created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_payroll_run_month (month)
+  UNIQUE KEY uq_payroll_run_month (month),
+  CONSTRAINT fk_payroll_run_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT fk_payroll_run_approver FOREIGN KEY (approved_by) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT fk_payroll_run_finalizer FOREIGN KEY (finalized_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS payroll_items (
@@ -493,7 +511,8 @@ CREATE TABLE IF NOT EXISTS payroll_items (
   PRIMARY KEY (id),
   UNIQUE KEY uq_payroll_item (run_id, user_id),
   KEY idx_payroll_item_user (user_id),
-  CONSTRAINT fk_payroll_item_run FOREIGN KEY (run_id) REFERENCES payroll_runs (id) ON DELETE CASCADE
+  CONSTRAINT fk_payroll_item_run FOREIGN KEY (run_id) REFERENCES payroll_runs (id) ON DELETE CASCADE,
+  CONSTRAINT fk_payroll_item_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS payroll_audit_log (
@@ -501,7 +520,7 @@ CREATE TABLE IF NOT EXISTS payroll_audit_log (
   run_id       INT UNSIGNED NOT NULL,
   month        CHAR(7)      NOT NULL,
   user_id      VARCHAR(36)  DEFAULT NULL,  -- employee (NULL for run-level actions)
-  actor_id     VARCHAR(36)  NOT NULL,
+  actor_id     VARCHAR(36)  DEFAULT NULL,
   actor_role   VARCHAR(30)  DEFAULT NULL,
   field        VARCHAR(60)  NOT NULL,
   old_value    TEXT         DEFAULT NULL,
@@ -510,7 +529,10 @@ CREATE TABLE IF NOT EXISTS payroll_audit_log (
   created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_payroll_audit_run (run_id, created_at),
-  KEY idx_payroll_audit_user (user_id)
+  KEY idx_payroll_audit_user (user_id),
+  CONSTRAINT fk_payroll_audit_run FOREIGN KEY (run_id) REFERENCES payroll_runs (id) ON DELETE CASCADE,
+  CONSTRAINT fk_payroll_audit_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT fk_payroll_audit_actor FOREIGN KEY (actor_id) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO payroll_policy (id) VALUES (1);

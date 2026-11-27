@@ -4,6 +4,10 @@ import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { sendPayslipGeneratedEmail } from '../services/emailService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
+import {
+  isValidMonth, getPolicy, updatePolicy, getRun, generatePayroll, updateItem,
+  transitionRun, getAudit, buildWorkbook, ensurePayrollSchema, monthProgress
+} from '../services/payrollService.js';
 
 const router = express.Router();
 
@@ -22,10 +26,11 @@ router.get('/employees', authenticateToken, requireRoles(['Admin', 'HR', 'Accoun
   try {
     let query = `
       SELECT u.id, u.username, u.email, u.full_name, u.role, u.designation, u.employee_id,
-             u.bank_account_no, u.ifsc_code, u.bank_branch,
+             bd.bank_account_no, bd.ifsc_code, bd.bank_branch,
              s.basic_pay, s.hra, s.pf, s.other_allowances, s.custom_components, s.gross_salary
       FROM users u
       LEFT JOIN salary_structure s ON u.id = s.user_id
+      LEFT JOIN user_bank_details bd ON bd.user_id = u.id
       WHERE u.role IN ('Staff', 'HR', 'Accountant', 'Intern') AND u.status != 'Terminated'
     `;
     const params = [];
@@ -158,137 +163,32 @@ router.post('/structure', authenticateToken, requireRoles(['Admin', 'HR']), asyn
 // Admin/HR: Generate monthly payslip (Accountant prohibited - Read Only)
 // ----------------------------------------------------------------
 router.post('/generate-payslip', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
-  const { userId, monthYear, month, workingDays, presentDays } = req.body;
-  const targetMonthYear = monthYear || month;
-
-  if (!userId || !targetMonthYear) {
-    return res.status(400).json({ error: 'User ID and Month (YYYY-MM) are required' });
-  }
-
+  // Legacy endpoint, now backed by the monthly payroll engine: working/present days are calculated
+  // from attendance, leave and holidays (any workingDays/presentDays sent by the client are ignored).
+  // Payslips are published to employees (with email) when the month is finalized.
+  const { userId, monthYear, month } = req.body;
+  const targetMonth = monthYear || month;
+  if (!userId || !isValidMonth(targetMonth)) return res.status(400).json({ error: 'User ID and Month (YYYY-MM) are required' });
+  if (isFutureMonth(targetMonth)) return res.status(400).json({ error: 'Payroll can’t be generated for a future month.' });
+  if (await partialMonthGuard(req, res, targetMonth)) return;
+  if (req.user.role === 'HR' && userId === req.user.id) return res.status(403).json({ error: 'HR can’t generate their own payroll.' });
   try {
-    // 1. Verify target user
-    const [targetUsers] = await pool.query('SELECT id, full_name, email, role, designation, employee_id FROM users WHERE id = ?', [userId]);
-    if (targetUsers.length === 0) {
-      return res.status(404).json({ error: 'Employee not found' });
-    }
-
-    const targetUser = targetUsers[0];
-
-    // Role enforcement
-    if (targetUser.role === 'Intern') {
-      return res.status(400).json({ error: 'Cannot generate payslip for Interns (Evaluation only).' });
-    }
-
-    if (req.user.role === 'HR' && (targetUser.role === 'Admin' || targetUser.id === req.user.id)) {
-      return res.status(403).json({ error: 'HR Operations is not authorized to generate payslips for Admin or self.' });
-    }
-
-    // 2. Fetch salary structure
-    const [structRows] = await pool.query('SELECT * FROM salary_structure WHERE user_id = ?', [userId]);
-    if (structRows.length === 0 || (!structRows[0].basic_pay && !structRows[0].gross_salary)) {
-      return res.status(400).json({ 
-        error: `No configured salary structure found for ${targetUser.full_name}. Please configure Basic Pay & Allowances first.` 
-      });
-    }
-
-    const structure = structRows[0];
-
-    let customList = [];
-    try {
-      customList = typeof structure.custom_components === 'string' 
-        ? JSON.parse(structure.custom_components) 
-        : (structure.custom_components || []);
-    } catch {
-      customList = [];
-    }
-
-    const wDays = parseInt(workingDays) || 30;
-    const pDays = parseInt(presentDays) !== undefined ? parseInt(presentDays) : wDays;
-
-    const attendanceRatio = Math.min(1, Math.max(0, pDays / wDays));
-    const calculatedBasic = Math.round(structure.basic_pay * attendanceRatio);
-    const calculatedHra = Math.round(structure.hra * attendanceRatio);
-    const calculatedOther = Math.round(structure.other_allowances * attendanceRatio);
-
-    let customAllowances = 0;
-    let customDeductions = 0;
-    const calculatedCustom = customList.map(c => {
-      const amt = parseInt(c.amount) || 0;
-      if (c.type === 'allowance') {
-        const prorated = Math.round(amt * attendanceRatio);
-        customAllowances += prorated;
-        return { ...c, amount: prorated };
-      } else {
-        customDeductions += amt;
-        return { ...c, amount: amt };
-      }
-    });
-
-    const grossSalary = calculatedBasic + calculatedHra + calculatedOther + customAllowances;
-    const totalDeductions = structure.pf + customDeductions;
-    const netSalary = Math.max(0, grossSalary - totalDeductions);
-
-    await pool.query(
-      `INSERT INTO monthly_payslips 
-       (user_id, month_year, basic_pay, hra, pf, other_allowances, custom_breakdown, gross_salary, total_deductions, net_salary, working_days, present_days, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Generated')
-       ON DUPLICATE KEY UPDATE
-         basic_pay = VALUES(basic_pay),
-         hra = VALUES(hra),
-         pf = VALUES(pf),
-         other_allowances = VALUES(other_allowances),
-         custom_breakdown = VALUES(custom_breakdown),
-         gross_salary = VALUES(gross_salary),
-         total_deductions = VALUES(total_deductions),
-         net_salary = VALUES(net_salary),
-         working_days = VALUES(working_days),
-         present_days = VALUES(present_days),
-         status = 'Generated'`,
-      [
-        userId, targetMonthYear, calculatedBasic, calculatedHra, structure.pf,
-        calculatedOther, JSON.stringify(calculatedCustom), grossSalary, totalDeductions, netSalary, wDays, pDays
-      ]
-    );
-
-    // Fetch employee email to trigger payslip notification
-    if (targetUser.email) {
-      sendPayslipGeneratedEmail({
-        toEmail: targetUser.email,
-        employeeName: targetUser.full_name,
-        monthYear: targetMonthYear,
-        netSalary,
-        grossSalary,
-        deductions: totalDeductions
-      }).catch(err => console.error('Payslip generated email error:', err));
-    }
-
-    try {
-      emitToUser(userId, 'payslip:created', {
-        userId,
-        monthYear: targetMonthYear,
-        netSalary,
-        grossSalary,
-        employeeName: targetUser.full_name
-      });
-      emitToRoles(['Admin', 'HR', 'Accountant'], 'payslip:created', {
-        userId,
-        monthYear: targetMonthYear,
-        netSalary,
-        grossSalary,
-        employeeName: targetUser.full_name
-      });
-    } catch (wsErr) {
-      console.error('[WEBSOCKET] Payslip generation emission error:', wsErr.message);
-    }
-
+    const [[target]] = await pool.query('SELECT role, full_name FROM users WHERE id = ?', [userId]);
+    if (!target) return res.status(404).json({ error: 'Employee not found' });
+    if (req.user.role === 'HR' && target.role === 'Admin') return res.status(403).json({ error: 'HR is not authorized to generate payroll for Admin.' });
+    const out = await generatePayroll({ ym: targetMonth, actor: req.user, userIds: [userId] });
+    if (out.error) return res.status(out.code || 400).json({ error: out.error });
+    const data = await getRun(targetMonth);
+    const item = data?.items.find((i) => i.user_id === userId) || null;
+    notifyRun(targetMonth, { action: 'generated', userId });
+    const emailed = await notifyPayslipsPublished(targetMonth, out.changed, out.published);
     res.json({
-      message: `Payslip generated for ${targetUser.full_name} (${targetMonthYear})! Net Salary: ₹${netSalary.toLocaleString()} (Email notification dispatched)`,
-      netSalary
+      message: `Payslip generated for ${target.full_name} (${targetMonth}). Net salary: ₹${Number(item?.net || 0).toLocaleString('en-IN')}. Published to their portal${emailed ? ' and emailed' : ' (unchanged, no new email)'}.`,
+      run: data?.run || null, item, netSalary: item?.net ?? null
     });
-
   } catch (err) {
-    console.error('Generate payslip error:', err);
-    res.status(500).json({ error: 'Failed to generate payslip.' });
+    console.error('[PAYROLL] generate-payslip failed:', err.code || err.message);
+    res.status(500).json({ error: 'Failed to calculate payroll.' });
   }
 });
 
@@ -296,19 +196,18 @@ router.post('/generate-payslip', authenticateToken, requireRoles(['Admin', 'HR']
 // 4. GET /api/payroll/my-payslip
 // ----------------------------------------------------------------
 router.get('/my-payslip', authenticateToken, async (req, res) => {
-  if (req.user.role === 'Intern') {
-    return res.status(403).json({ error: 'Access Denied: Interns do not have access to the Payroll section.' });
-  }
-
+  // Interns are included in payroll (policy decision), so they can view their own payslip too.
+  // Only the caller's own payslip is ever returned (WHERE p.user_id = req.user.id).
   const { month } = req.query;
   const monthYear = month || new Date().toISOString().slice(0, 7);
 
   try {
     const [rows] = await pool.query(
       `SELECT p.*, u.full_name, u.employee_id, u.role, u.designation, 
-              u.bank_account_no, u.ifsc_code, u.bank_branch
+              bd.bank_account_no, bd.ifsc_code, bd.bank_branch
        FROM monthly_payslips p
        JOIN users u ON p.user_id = u.id
+       LEFT JOIN user_bank_details bd ON bd.user_id = u.id
        WHERE p.user_id = ? AND p.month_year = ?`,
       [req.user.id, monthYear]
     );
@@ -319,5 +218,137 @@ router.get('/my-payslip', authenticateToken, async (req, res) => {
     res.status(500).json({ error: 'Failed to fetch payslip.' });
   }
 });
+
+// =========================================================================
+// ADVANCED MONTHLY PAYROLL (runs, adjustments, lifecycle, Excel)
+// View: Admin / HR / Accountant. Generate & edit: Admin / HR. Approve, finalize,
+// mark paid, reopen, policy: Admin only. All calculations happen server-side.
+// =========================================================================
+const VIEW = ['Admin', 'HR', 'Accountant'];
+const EDIT = ['Admin', 'HR'];
+ensurePayrollSchema().catch((e) => console.error('[PAYROLL] schema init failed:', e.message));
+
+const monthGuard = (req, res, next) => (isValidMonth(req.params.month) ? next() : res.status(400).json({ error: 'Month must be YYYY-MM.' }));
+const fail = (res, out) => res.status(out.code || 400).json({ error: out.error });
+const notifyRun = (month, extra = {}) => { try { emitToRoles(VIEW, 'payroll:updated', { month, ...extra }); } catch { /* realtime is best-effort */ } };
+// Generating before the month ends sends payslips that will change; require an explicit confirmation
+async function partialMonthGuard(req, res, month) {
+  if (req.body?.confirmPartial === true) return false;
+  const p = await monthProgress(month);
+  if (!p.current || p.remainingWorkingDays <= 0) return false;
+  res.status(409).json({
+    partialMonth: true, remainingWorkingDays: p.remainingWorkingDays,
+    error: `${month} isn’t over yet: ${p.remainingWorkingDays} working day${p.remainingWorkingDays === 1 ? '' : 's'} (including today) aren’t counted. Employees will get a payslip now that changes when you generate again after the month ends.`
+  });
+  return true;
+}
+// Future months have no attendance yet: generating would pay full salary for days not worked and email it
+const isFutureMonth = (m) => m > new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
+const asyncH = (fn) => (req, res) => fn(req, res).catch((err) => {
+  if (err.code === 'LEAVE_SHORT') return res.status(409).json({ error: 'An employee’s leave balance changed while payroll was being calculated. Please generate again.' });
+  console.error(`[PAYROLL] ${req.method} ${req.path} failed:`, err.code || err.message); // never logs salary data
+  res.status(500).json({ error: 'Payroll operation failed.' });
+});
+
+router.get('/policy', authenticateToken, requireRoles(VIEW), asyncH(async (req, res) => res.json({ policy: await getPolicy() })));
+
+router.put('/policy', authenticateToken, requireRoles(['Admin']), asyncH(async (req, res) => {
+  const out = await updatePolicy(req.body || {}, req.user);
+  if (out.error) return fail(res, out);
+  res.json({ message: 'Payroll policy saved. It applies the next time payroll is generated.', policy: out.policy });
+}));
+
+router.get('/runs/:month', authenticateToken, requireRoles(VIEW), monthGuard, asyncH(async (req, res) => {
+  const data = await getRun(req.params.month);
+  res.json(data || { run: null, items: [] });
+}));
+
+router.post('/runs/:month/generate', authenticateToken, requireRoles(EDIT), monthGuard, asyncH(async (req, res) => {
+  const ids = Array.isArray(req.body?.userIds) && req.body.userIds.length ? req.body.userIds.map(String) : null;
+  if (req.user.role === 'HR' && ids?.includes(req.user.id)) return res.status(403).json({ error: 'HR can’t generate their own payroll.' });
+  if (isFutureMonth(req.params.month)) return res.status(400).json({ error: 'Payroll can’t be generated for a future month.' });
+  if (await partialMonthGuard(req, res, req.params.month)) return;
+  const out = await generatePayroll({ ym: req.params.month, actor: req.user, userIds: ids, resetAdjustments: req.body?.resetAdjustments === true, excludeUserId: req.user.role === 'HR' ? req.user.id : null });
+  if (out.error) return fail(res, out);
+  notifyRun(req.params.month, { action: 'generated' });
+  const emailed = await notifyPayslipsPublished(req.params.month, out.changed, out.published);
+  res.json({
+    message: `Payroll generated for ${out.count} employee${out.count === 1 ? '' : 's'}${out.preserved ? ` (${out.preserved} with manual adjustments kept)` : ''}. Payslips published to the employee portal${emailed ? `; ${emailed} email${emailed === 1 ? '' : 's'} sent` : ' (no changes, so no new emails)'}.`,
+    ...out, emailed
+  });
+}));
+
+router.put('/runs/:month/items/:userId', authenticateToken, requireRoles(EDIT), monthGuard, asyncH(async (req, res) => {
+  if (req.user.role === 'HR' && req.params.userId === req.user.id) return res.status(403).json({ error: 'HR can’t edit their own payroll.' });
+  const out = await updateItem({ ym: req.params.month, userId: req.params.userId, changes: req.body?.changes, reason: req.body?.reason, remarks: req.body?.remarks, actor: req.user });
+  if (out.error) return fail(res, out);
+  notifyRun(req.params.month, { action: 'edited', userId: req.params.userId });
+  await notifyPayslipsPublished(req.params.month, [], [req.params.userId]);
+  res.json({ message: 'Payroll updated. The employee’s payslip in their portal is updated too.', ...out });
+}));
+
+router.post('/runs/:month/status', authenticateToken, requireRoles(EDIT), monthGuard, asyncH(async (req, res) => {
+  const action = String(req.body?.action || '');
+  const out = await transitionRun({ ym: req.params.month, action, actor: req.user, reason: req.body?.reason });
+  if (out.error) return fail(res, out);
+  notifyRun(req.params.month, { action, status: out.status });
+  if (['finalize', 'paid', 'reopen'].includes(action)) {
+    const data = await getRun(req.params.month);
+    await notifyPayslipsPublished(req.params.month, [], (data?.items || []).map((i) => i.user_id)); // payslips were emailed at generation
+  }
+  res.json({ message: `Payroll is now ${out.status}.`, ...out });
+}));
+
+router.get('/runs/:month/audit', authenticateToken, requireRoles(VIEW), monthGuard, asyncH(async (req, res) => {
+  res.json({ audit: await getAudit(req.params.month, req.query.userId ? String(req.query.userId) : null) });
+}));
+
+// Generated payslips -> email + live notification to each employee (best-effort, never blocks).
+// Only employees whose payslip is new or changed are emailed, so regenerating doesn't spam.
+async function notifyPayslipsPublished(month, emailUserIds = [], refreshUserIds = []) {
+  for (const id of refreshUserIds) { try { emitToUser(id, 'payslip:updated', { userId: id, monthYear: month }); } catch { /* best-effort */ } }
+  if (!emailUserIds.length) return 0;
+  const [rows] = await pool.query(
+    `SELECT u.id, u.email, u.full_name, i.net, i.gross, i.deductions
+     FROM payroll_items i JOIN payroll_runs r ON r.id = i.run_id JOIN users u ON u.id = i.user_id
+     WHERE r.month = ? AND u.id IN (?)`, [month, emailUserIds]);
+  const label = new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  let sent = 0;
+  for (const r of rows) {
+    try { emitToUser(r.id, 'payslip:created', { userId: r.id, monthYear: month }); } catch { /* realtime best-effort */ }
+    if (!r.email) continue;
+    try {
+      const result = await sendPayslipGeneratedEmail({ toEmail: r.email, employeeName: r.full_name, monthYear: label });
+      if (result?.success !== false) sent++;
+      else console.error('[PAYROLL] payslip email not sent for one employee:', result?.error);
+    } catch (err) {
+      console.error('[PAYROLL] payslip email failed for one employee:', err.message);
+    }
+  }
+  try { emitToRoles(VIEW, 'payslip:created', { monthYear: month, count: rows.length }); } catch { /* best-effort */ }
+  return sent;
+}
+
+const sendWorkbook = async (res, wb, filename) => {
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  await wb.xlsx.write(res);
+  res.end();
+};
+
+router.get('/runs/:month/export', authenticateToken, requireRoles(VIEW), monthGuard, asyncH(async (req, res) => {
+  const data = await getRun(req.params.month);
+  if (!data || !data.items.length) return res.status(404).json({ error: 'Generate payroll for this month before exporting.' });
+  await sendWorkbook(res, await buildWorkbook(data), `Payroll_${req.params.month}.xlsx`);
+}));
+
+router.get('/runs/:month/items/:userId/export', authenticateToken, requireRoles(VIEW), monthGuard, asyncH(async (req, res) => {
+  const data = await getRun(req.params.month);
+  const item = data?.items.find((i) => i.user_id === req.params.userId);
+  if (!item) return res.status(404).json({ error: 'No payroll for this employee and month.' });
+  const safe = String(item.employee.employee_id || 'employee').replace(/[^A-Za-z0-9_-]/g, '_');
+  await sendWorkbook(res, await buildWorkbook({ run: data.run, items: [item] }), `Paysheet_${safe}_${req.params.month}.xlsx`);
+}));
 
 export default router;

@@ -5,6 +5,7 @@ import {
   ensureLeaveSchema, validateApplication, decideLeave, cancelLeave, getBalanceSummary,
   getLedger, getAllocationHistory, adjustBalance, istTodayStr, monthOf, getApprovalHistory, runMonthlyAllocation, countLeaveDays, isValidYmd, LEAVE_ROLES
 } from '../services/leaveService.js';
+import { releasePayrollLeave, refreshPayrollFor } from '../services/payrollService.js';
 import { getHolidayForDate } from '../utils/holidays.js';
 import jwt from 'jsonwebtoken';
 import pool from '../config/db.js';
@@ -418,11 +419,21 @@ router.put('/leave/:id/decision', authenticateToken, requireRoles(['Admin', 'HR'
     if (finalToDate && !isValidYmd(String(finalToDate))) return res.status(400).json({ error: 'Invalid final To date.' });
 
     const remark = hrRemark ? hrRemark.trim() : null;
+    // Paid leave already used by this month's payroll is released first, so approving the leave
+    // can use it (no false "not enough leave", no day counted twice). Payroll is recalculated after.
+    const fromD = String(finalFromDate || current.final_from_date || current.requested_from_date).slice(0, 10);
+    const toD = String(finalToDate || current.final_to_date || current.requested_to_date).slice(0, 10);
+    const rangeFrom = /^\d{4}-\d{2}-\d{2}$/.test(fromD) ? fromD : new Date(current.final_from_date).toISOString().slice(0, 10);
+    const rangeTo = /^\d{4}-\d{2}-\d{2}$/.test(toD) ? toD : new Date(current.final_to_date).toISOString().slice(0, 10);
+    await releasePayrollLeave(current.user_id, rangeFrom, rangeTo, req.user).catch((e) => console.error('[PAYROLL] release before leave decision failed:', e.code || e.message));
     const outcome = await decideLeave({
       requestId, status, actor: req.user, remark,
       finalFrom: finalFromDate, finalTo: finalToDate, reportingTime: reportingTime ? reportingTime.trim() : null
     });
+    const payrollMonths = await refreshPayrollFor(current.user_id, rangeFrom, rangeTo, req.user)
+      .catch((e) => { console.error('[PAYROLL] refresh after leave decision failed:', e.code || e.message); return []; });
     if (outcome.error) return res.status(outcome.code || 400).json({ error: outcome.error, balance: outcome.balance });
+    if (payrollMonths.length) emitToUser(current.user_id, 'payslip:updated', { userId: current.user_id, months: payrollMonths });
     const approvedFrom = outcome.request.final_from_date;
     const approvedTo = outcome.request.final_to_date;
     const reportTime = outcome.request.reporting_time;
@@ -611,7 +622,9 @@ router.post('/leave/:id/cancel', authenticateToken, async (req, res) => {
   const remark = typeof req.body?.remark === 'string' ? req.body.remark.trim().slice(0, 1000) : null;
   try {
     await ensureLeaveSchema();
-    const [[target]] = await pool.query('SELECT u.role FROM leave_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?', [req.params.id]);
+    const [[target]] = await pool.query(
+      `SELECT u.role, r.user_id, DATE_FORMAT(r.final_from_date,'%Y-%m-%d') f, DATE_FORMAT(r.final_to_date,'%Y-%m-%d') t
+       FROM leave_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?`, [req.params.id]);
     if (!target) return res.status(404).json({ error: 'Leave request not found.' });
     const actor = ['Admin', 'HR'].includes(req.user.role) && !canManageLeave(req.user, target.role)
       ? { ...req.user, role: 'Employee' } // HR can't manage HR leave; treated as owner-only
@@ -620,6 +633,10 @@ router.post('/leave/:id/cancel', authenticateToken, async (req, res) => {
     if (out.error) return res.status(out.code || 400).json({ error: out.error });
     emitToUser(out.userId, 'leave:balance-updated', { balance: out.balanceAfter });
     broadcastRequestEvent({ type: 'LEAVE_STATUS_UPDATED', event: 'leave-request:updated', requestId: Number(req.params.id), status: 'Cancelled', targetRoles: ['Admin', 'HR'] });
+    // A cancelled leave turns those days back into absences: recalculate already-generated payroll
+    refreshPayrollFor(target.user_id, target.f, target.t, req.user)
+      .then((m) => { if (m.length) emitToUser(target.user_id, 'payslip:updated', { userId: target.user_id, months: m }); })
+      .catch((e) => console.error('[PAYROLL] refresh after leave cancel failed:', e.code || e.message));
     res.json({ message: out.restored > 0 ? `Leave cancelled. ${out.restored} day${out.restored === 1 ? '' : 's'} returned to the balance.` : 'Leave request cancelled.', restored: out.restored, balance: out.balanceAfter });
   } catch (err) {
     console.error('Leave cancel error:', err);

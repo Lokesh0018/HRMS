@@ -71,9 +71,9 @@ router.post('/enroll', authenticateToken, async (req, res) => {
     // 4. Update user flag
     await pool.query(
       `UPDATE users 
-       SET is_face_enrolled = 1, face_enrolled_at = NOW(), face_biometric_data = ? 
+       SET is_face_enrolled = 1, face_enrolled_at = NOW() 
        WHERE id = ?`,
-      [JSON.stringify({ enrolled: true, model: MODEL_NAME, dimension: EMBEDDING_DIMENSION }), userId]
+      [userId]
     );
 
     return res.json({
@@ -111,7 +111,7 @@ router.post('/verify-face', authenticateToken, async (req, res) => {
   try {
     // 1. Fetch user enrollment info
     const [userRows] = await pool.query(
-      'SELECT id, full_name, is_face_enrolled, face_biometric_data FROM users WHERE id = ?',
+      'SELECT id, full_name, is_face_enrolled FROM users WHERE id = ?',
       [userId]
     );
 
@@ -156,18 +156,6 @@ router.post('/verify-face', authenticateToken, async (req, res) => {
       }
     }
 
-    // Fallback: If face_templates row is temporarily missing or unparsed, check user.face_biometric_data
-    if (!storedEmbedding && user.face_biometric_data) {
-      try {
-        const bioData = typeof user.face_biometric_data === 'string' 
-          ? JSON.parse(user.face_biometric_data) 
-          : user.face_biometric_data;
-        const emb = bioData?.embedding || (Array.isArray(bioData) && bioData.length === EMBEDDING_DIMENSION ? bioData : null);
-        if (Array.isArray(emb) && emb.length === EMBEDDING_DIMENSION) {
-          storedEmbedding = emb;
-        }
-      } catch (e) {}
-    }
 
     if (!storedEmbedding) {
       return res.status(400).json({

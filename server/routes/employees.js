@@ -348,12 +348,12 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
              u.employee_id, u.bound_ip, u.bound_device_fingerprint, u.bound_at,
              u.avatar_url, u.offer_letter_url, u.pan_doc_url, u.id_proof_url, u.documents,
              u.reward_points, u.created_at, u.onboarding_reminder_sent_at,
-             u.current_address, u.permanent_address, u.bank_account_no, u.ifsc_code, u.bank_branch,
-             u.current_address, u.permanent_address, u.bank_account_no, u.ifsc_code, u.bank_branch,
+             u.current_address, u.permanent_address, bd.bank_account_no, bd.ifsc_code, bd.bank_branch,
              u.is_face_enrolled, u.face_enrolled_at,
              s.basic_pay, s.hra, s.pf, s.other_allowances, s.gross_salary
       FROM users u
       LEFT JOIN salary_structure s ON u.id = s.user_id
+      LEFT JOIN user_bank_details bd ON bd.user_id = u.id
       WHERE 1=1
     `;
     const params = [];
@@ -578,10 +578,10 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
     joiningDate: 'joining_date',
     currentAddress: 'current_address',
     permanentAddress: 'permanent_address',
-    bankAccountNo: 'bank_account_no',
-    ifscCode: 'ifsc_code',
-    bankBranch: 'bank_branch'
   };
+  // Bank details live in user_bank_details (1:1), not in users
+  const BANK_FIELDS = { bankAccountNo: 'bank_account_no', ifscCode: 'ifsc_code', bankBranch: 'bank_branch' };
+  const bankSets = {};
   const SALARY_FIELDS = { basicPay: 'basic_pay', hra: 'hra', pf: 'pf', otherAllowances: 'other_allowances' };
   const ROLES = ['Staff', 'Intern', 'Accountant', 'HR', 'Admin'];
   const WORK_MODES = ['Onsite', 'Work From Home'];
@@ -682,7 +682,16 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
         const check = validator(v);
         if (!check.valid) { await connection.rollback(); return fail(400, check.error); }
       }
-      push(key, v || null);
+      bankSets[BANK_FIELDS[key]] = v || null;
+      updatedFields.push(key);
+    }
+    const bankCols = Object.keys(bankSets);
+    if (bankCols.length) {
+      await connection.query(
+        `INSERT INTO user_bank_details (user_id, ${bankCols.join(', ')}) VALUES (?, ${bankCols.map(() => '?').join(', ')})
+         ON DUPLICATE KEY UPDATE ${bankCols.map((c) => `${c} = VALUES(${c})`).join(', ')}`,
+        [userId, ...bankCols.map((c) => bankSets[c])]
+      );
     }
 
     // Salary: merge provided components with the stored structure (never zero-out omitted ones)
@@ -717,7 +726,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
       await connection.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...values, userId]);
     }
 
-    if (!sets.length && !salaryChanged) {
+    if (!sets.length && !salaryChanged && !bankCols.length) {
       await connection.rollback();
       return res.json({ message: 'No changes to save.', updatedFields: [] });
     }
@@ -728,9 +737,9 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
     const [updatedRows] = await pool.query(
       `SELECT u.id, u.username, u.email, u.full_name, u.phone, u.dob, u.joining_date, u.role, u.designation,
               u.work_mode, u.status, u.employee_id, u.avatar_url, u.created_at,
-              u.current_address, u.permanent_address, u.bank_account_no, u.ifsc_code, u.bank_branch,
+              u.current_address, u.permanent_address, bd.bank_account_no, bd.ifsc_code, bd.bank_branch,
               s.basic_pay, s.hra, s.pf, s.other_allowances, s.gross_salary
-       FROM users u LEFT JOIN salary_structure s ON s.user_id = u.id
+       FROM users u LEFT JOIN salary_structure s ON s.user_id = u.id LEFT JOIN user_bank_details bd ON bd.user_id = u.id
        WHERE u.id = ?`,
       [userId]
     );
