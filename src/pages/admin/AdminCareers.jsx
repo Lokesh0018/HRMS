@@ -1,18 +1,213 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  Briefcase, MapPin, Plus, Trash2, X, Check, Edit2, Clock, 
-  Globe, LayoutList, ChevronRight, AlertCircle, Loader2, CheckCircle, 
-  Save, Users, FileText, ChevronDown, ExternalLink, Settings2, Sliders, MessageSquare,
-  CheckCircle2, Sparkles, Image as ImageIcon, Eye, Download, Search, Filter,
-  ArrowUp, ArrowDown, Move, ToggleLeft, ToggleRight, Calendar, DollarSign,
-  UserCheck, ShieldCheck, Layers, HelpCircle
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Briefcase, MapPin, Plus, Trash2, X, Edit2, Clock,
+  Globe, AlertCircle, Loader2, Save, Users, FileText, ExternalLink, Sliders,
+  CheckCircle2, Image as ImageIcon, Eye, Search, ArrowUp, ArrowDown,
+  UserCheck, Layers, Info, ArrowLeft, ListChecks
 } from 'lucide-react';
 import { api } from '../../api/client';
-import { useTheme } from '../../context/ThemeContext';
 import { ProtectedImage, viewProtectedFile, downloadProtectedFile } from '../../utils/fileClient';
 
+/* ------------------------------------------------------------------ */
+/* Presentation helpers                                                */
+/* ------------------------------------------------------------------ */
+
+const CARD = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
+const INPUT_BASE = 'w-full rounded-lg border border-slate-200 bg-[#F8FAFC] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+const FIELD = `${INPUT_BASE} h-10 px-3 text-[13px]`;
+const SELECT = `${INPUT_BASE} h-10 cursor-pointer px-3 text-[13px]`;
+const TEXTAREA = `${INPUT_BASE} resize-y px-3 py-2.5 text-[13px] leading-relaxed`;
+const SEARCH = `${INPUT_BASE} h-9 pl-8 pr-3 text-xs`;
+const LABEL = 'mb-1.5 block text-xs font-medium text-slate-700';
+
+/* ------------------------------------------------------------------ */
+/* Job form: experience options + bullet-list textarea                 */
+/* ------------------------------------------------------------------ */
+
+const EXPERIENCE_OPTIONS = ['Fresher', '0-1 Years', '1-2 Years', '2-3 Years', '3-4 Years', '4+ Years'];
+const BULLET = '• ';
+
+// Every non-empty line becomes "• text"; blank lines and empty bullets are dropped.
+const toBulletList = (text) => String(text || '')
+  .split(/\r?\n/)
+  .map((line) => line.replace(/^\s*(?:[•\-*·]\s*)?/, '').trimEnd())
+  .filter(Boolean)
+  .map((line) => BULLET + line)
+  .join('\n');
+
+const lineBounds = (value, caret) => {
+  const start = value.lastIndexOf('\n', caret - 1) + 1;
+  const endIdx = value.indexOf('\n', caret);
+  const end = endIdx === -1 ? value.length : endIdx;
+  return { start, end, line: value.slice(start, end) };
+};
+const isEmptyBullet = (line) => /^\s*•?\s*$/.test(line);
+
+/**
+ * Textarea that keeps content as a bullet list:
+ * - focusing an empty box starts it with "• "
+ * - Enter adds a new "• " line; Enter on an empty bullet removes it (ends the list)
+ * - Backspace on an empty bullet removes the whole line
+ * - multi-line paste becomes bullets; blur tidies empty bullets
+ * - Shift+Enter inserts a plain line break
+ */
+function BulletTextarea({ id, value, onChange, placeholder, maxLength, rows = 4, className, describedBy }) {
+  const ref = useRef(null);
+  const v = value || '';
+
+  const commit = (next, caret) => {
+    if (maxLength && next.length > maxLength) return;
+    onChange(next);
+    requestAnimationFrame(() => {
+      const el = ref.current;
+      if (el && document.activeElement === el) el.setSelectionRange(caret, caret);
+    });
+  };
+
+  const handleFocus = () => {
+    if (!v) { commit(BULLET, BULLET.length); return; }
+    // Older plain-text values: convert once to bullets
+    if (!v.trimStart().startsWith('•')) {
+      const next = toBulletList(v);
+      commit(next, next.length);
+    }
+  };
+
+  const handleBlur = () => {
+    const cleaned = toBulletList(v);
+    if (cleaned !== v) onChange(cleaned);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.nativeEvent.isComposing) return;
+    const el = e.currentTarget;
+    const s = el.selectionStart;
+    const t = el.selectionEnd;
+    const { start, end, line } = lineBounds(v, s);
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (s === t && isEmptyBullet(line)) {
+        // Empty bullet + Enter -> remove that line and stop the list
+        const before = start === 0 ? '' : v.slice(0, start - 1);
+        const after = start === 0 ? v.slice(end).replace(/^\n/, '') : v.slice(end);
+        commit(before + after, before.length);
+        return;
+      }
+      const insert = `\n${BULLET}`;
+      commit(v.slice(0, s) + insert + v.slice(t), s + insert.length);
+      return;
+    }
+
+    if (e.key === 'Backspace' && s === t && isEmptyBullet(line) && s === end && start > 0) {
+      // Backspace on an empty bullet line -> drop the line, caret to end of previous line
+      e.preventDefault();
+      commit(v.slice(0, start - 1) + v.slice(end), start - 1);
+    }
+  };
+
+  const handlePaste = (e) => {
+    const text = e.clipboardData.getData('text');
+    if (!text.includes('\n')) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const s = el.selectionStart;
+    const t = el.selectionEnd;
+    const bullets = toBulletList(text);
+    const { start, end, line } = lineBounds(v, s);
+    if (s === t && isEmptyBullet(line)) {
+      // Replace the empty bullet line with the pasted bullets
+      const next = v.slice(0, start) + bullets + v.slice(end);
+      commit(next, start + bullets.length);
+      return;
+    }
+    const insert = (s === start ? '' : '\n') + bullets;
+    commit(v.slice(0, s) + insert + v.slice(t), s + insert.length);
+  };
+
+  return (
+    <textarea
+      id={id}
+      ref={ref}
+      rows={rows}
+      maxLength={maxLength}
+      value={v}
+      placeholder={placeholder}
+      aria-describedby={describedBy}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
+      onPaste={handlePaste}
+      onChange={(e) => {
+        let next = e.target.value;
+        // First character typed into an empty box gets a bullet
+        if (!v && next && !next.startsWith('•')) next = BULLET + next;
+        onChange(next);
+      }}
+      className={className}
+    />
+  );
+}
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE]';
+const PRIMARY_BTN = `inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`;
+const GHOST_BTN = `inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 ${FOCUS}`;
+const ICON_BTN = `flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-[#0F172A] disabled:cursor-not-allowed disabled:opacity-30 ${FOCUS}`;
+const REQ = <span className="text-rose-500" aria-hidden="true">*</span>;
+
+const JOB_STATUS_TONE = {
+  Active: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100', dot: 'bg-emerald-500' },
+  Draft: { cls: 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100', dot: 'bg-amber-500' }
+};
+const JOB_STATUS_DEFAULT = { cls: 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100', dot: 'bg-slate-400' };
+
+const APP_STATUS_TONE = {
+  Shortlisted: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
+  'Interview Scheduled': { cls: 'border-blue-200 bg-blue-50 text-[#1A56B7]', dot: 'bg-[#246BDE]' },
+  Offered: { cls: 'border-violet-200 bg-violet-50 text-violet-700', dot: 'bg-violet-500' },
+  Rejected: { cls: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' }
+};
+const APP_STATUS_DEFAULT = { cls: 'border-amber-200 bg-amber-50 text-amber-800', dot: 'bg-amber-500' };
+
+const APP_ACTIONS = [
+  { status: 'Shortlisted', label: 'Shortlist', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' },
+  { status: 'Interview Scheduled', label: 'Interview', cls: 'border-blue-200 bg-blue-50 text-[#1A56B7] hover:bg-blue-100' },
+  { status: 'Offered', label: 'Offer', cls: 'border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100' },
+  { status: 'Rejected', label: 'Reject', cls: 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100' }
+];
+
+function Pill({ tone, children }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${tone.cls}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+function EmptyState({ icon, title, hint, children }) {
+  return (
+    <section className={`${CARD} flex flex-col items-center justify-center px-4 py-16 text-center`}>
+      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
+        {React.createElement(icon, { size: 20, 'aria-hidden': true })}
+      </span>
+      <p className="mt-3 text-sm font-semibold text-[#0F172A]">{title}</p>
+      <p className="mt-1 max-w-md text-xs text-slate-500">{hint}</p>
+      {children}
+    </section>
+  );
+}
+
+function MetaTile({ label, value, mono }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-slate-100 bg-[#F8FAFC] px-3 py-2.5">
+      <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+      <span className={`mt-0.5 block truncate text-[13px] font-medium text-[#0F172A] ${mono ? 'font-mono text-xs' : ''}`}>{value}</span>
+    </div>
+  );
+}
+
 export default function AdminCareers() {
-  const { themeConfig } = useTheme();
   
   // Views: 'postings' (Job Openings) | 'applications' (Candidate Applications) | 'form-config' (Per-Job Form Builder)
   const [activeView, setActiveView] = useState('postings');
@@ -31,7 +226,7 @@ export default function AdminCareers() {
     department: 'Engineering',
     location: 'Bangalore, India',
     workMode: 'Hybrid',
-    experience: '2-4 Years',
+    experience: 'Fresher',
     salaryRange: '',
     type: 'Full-Time',
     openingsCount: 1,
@@ -345,499 +540,387 @@ export default function AdminCareers() {
     });
   }, [allApplications, appSearch, selectedJobFilter, selectedStatusFilter]);
 
-  return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-7xl mx-auto pb-12">
-      
-      {/* Header */}
-      <div className="vibrant-glass-card p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-blue-400/15 via-cyan-500/10 to-transparent rounded-full blur-3xl pointer-events-none"></div>
+  // Esc closes the open dialog (job form is kept open while saving)
+  useEffect(() => {
+    if (!showJobModal && !previewPhotoUrl) return undefined;
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (previewPhotoUrl) setPreviewPhotoUrl(null);
+      else if (!actionLoading) resetJobForm();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
 
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="p-2 rounded-2xl shadow-xs" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <Briefcase size={20} />
+  /* ---------------- View-only derived values ---------------- */
+  const activeJobs = jobs.filter((j) => j.status === 'Active').length;
+  const draftJobs = jobs.filter((j) => j.status === 'Draft').length;
+  const newApps = allApplications.filter((a) => !APP_STATUS_TONE[a.status]).length;
+  const shortlistedApps = allApplications.filter((a) => a.status === 'Shortlisted').length;
+  const interviewApps = allApplications.filter((a) => a.status === 'Interview Scheduled').length;
+  const offeredApps = allApplications.filter((a) => a.status === 'Offered').length;
+
+  const tabs = [
+    { key: 'postings', label: 'Job openings', count: jobs.length, icon: Briefcase },
+    { key: 'applications', label: 'Applications', count: allApplications.length, icon: Users }
+  ];
+  if (selectedJobForConfig) {
+    tabs.push({ key: 'form-config', label: `Form: ${selectedJobForConfig.title}`, icon: Sliders });
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
+
+      {/* ================= Banner ================= */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
+        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
+        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
+        <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="max-w-2xl space-y-1.5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+              <Briefcase size={12} className="text-blue-300" aria-hidden="true" /> Recruitment
             </div>
-            <span className="text-xs font-black uppercase tracking-widest" style={{ color: themeConfig.primary }}>
-              HRMS Job & Application Manager
-            </span>
+            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Careers</h1>
+            <p className="text-xs text-slate-300 lg:text-sm">Create job openings, set up the application form for each job, and review candidates.</p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
-            Job Openings & Application Form Configuration
-          </h1>
-          <p className="text-slate-500 text-xs sm:text-sm mt-1 font-medium">
-            Create job postings, configure tailored application forms per job, and review candidate submissions.
-          </p>
+          <button type="button" onClick={handleOpenCreateJob} className={`${PRIMARY_BTN} w-full sm:w-auto focus-visible:outline-white`}>
+            <Plus size={16} aria-hidden="true" /> Create job opening
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCreateJob}
-          className="px-6 py-3.5 rounded-2xl text-white font-black text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer hover:scale-102 active:scale-98 relative z-10"
-          style={{ background: themeConfig.gradient }}
-        >
-          <Plus size={16} />
-          <span>+ Create Job Posting</span>
-        </button>
-      </div>
+        <div className="relative z-10 mt-5 flex flex-wrap rounded-lg border border-white/15 bg-white/10 p-0.5 sm:inline-flex" role="tablist" aria-label="Careers views">
+          {tabs.map((t) => {
+            const on = activeView === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setActiveView(t.key)}
+                className={`inline-flex h-9 min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-white ${on ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'font-medium text-slate-200 hover:bg-white/10'}`}
+              >
+                {React.createElement(t.icon, { size: 14, 'aria-hidden': true, className: 'shrink-0' })}
+                <span className="max-w-[220px] truncate">{t.label}</span>
+                {typeof t.count === 'number' && (
+                  <span className={`rounded-full px-1.5 py-px text-[10.5px] font-semibold tabular-nums ${on ? 'bg-blue-50 text-[#1A56B7]' : 'bg-white/15 text-white'}`}>{t.count}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ================= Summary ================= */}
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5" aria-label="Recruitment summary">
+        {[
+          { label: 'Job openings', value: jobs.length, note: `${activeJobs} active · ${draftJobs} draft · ${jobs.length - activeJobs - draftJobs} closed`, icon: Briefcase, tone: 'bg-blue-50 text-[#246BDE] border-blue-100' },
+          { label: 'Applications', value: allApplications.length, note: `${newApps} waiting for review`, icon: Users, tone: 'bg-indigo-50 text-indigo-600 border-indigo-100' },
+          { label: 'Shortlisted', value: shortlistedApps, note: `${interviewApps} interview scheduled`, icon: UserCheck, tone: 'bg-emerald-50 text-emerald-600 border-emerald-100' },
+          { label: 'Offered', value: offeredApps, note: 'Candidates with an offer', icon: CheckCircle2, tone: 'bg-amber-50 text-amber-600 border-amber-100' }
+        ].map((c) => (
+          <div key={c.label} className={`${CARD} flex flex-col justify-between p-4 sm:p-5`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{c.label}</span>
+                {loading
+                  ? <span className="mt-1.5 block h-7 w-10 animate-pulse rounded-md bg-slate-100" />
+                  : <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#0F172A]">{c.value}</p>}
+              </div>
+              <span className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border sm:flex ${c.tone}`}>
+                {React.createElement(c.icon, { size: 19, 'aria-hidden': true })}
+              </span>
+            </div>
+            <p className="mt-3 truncate border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">{c.note}</p>
+          </div>
+        ))}
+      </section>
 
       {message.text && (
-        <div className={`p-4 rounded-3xl text-xs sm:text-sm font-bold flex items-center gap-2.5 shadow-sm animate-in fade-in ${
-          message.type === 'error' ? 'bg-rose-50 text-rose-800 border border-rose-200' : 
-          message.type === 'info' ? 'bg-sky-50 text-sky-800 border border-sky-200' :
-          'bg-emerald-50 text-emerald-800 border border-emerald-200'
-        }`}>
-          {message.type === 'error' ? <AlertCircle size={18} className="shrink-0 text-rose-600" /> : <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />}
+        <div
+          role={message.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${
+            message.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800'
+              : message.type === 'info' ? 'border-blue-200 bg-blue-50 text-[#1A56B7]'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          }`}
+        >
+          {message.type === 'error'
+            ? <AlertCircle size={16} className="shrink-0 text-rose-600" aria-hidden="true" />
+            : message.type === 'info'
+              ? <Info size={16} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
+              : <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden="true" />}
           <span>{message.text}</span>
         </div>
       )}
 
-      {/* Navigation View Tabs */}
-      <div className="flex bg-white/90 p-1.5 rounded-2xl border border-slate-200 shadow-xs w-fit">
-        <button
-          type="button"
-          onClick={() => setActiveView('postings')}
-          className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
-            activeView === 'postings' ? 'bg-slate-950 text-cyan-300 shadow-sm' : 'text-slate-600 hover:text-slate-950'
-          }`}
-        >
-          <Briefcase size={15} />
-          <span>Job Openings ({jobs.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveView('applications')}
-          className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
-            activeView === 'applications' ? 'bg-slate-950 text-cyan-300 shadow-sm' : 'text-slate-600 hover:text-slate-950'
-          }`}
-        >
-          <Users size={15} />
-          <span>Job Applications ({allApplications.length})</span>
-        </button>
-
-        {selectedJobForConfig && (
-          <button
-            type="button"
-            onClick={() => setActiveView('form-config')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
-              activeView === 'form-config' ? 'bg-slate-950 text-cyan-300 shadow-sm' : 'text-slate-600 hover:text-slate-950'
-            }`}
-          >
-            <Sliders size={15} />
-            <span>Form Builder: {selectedJobForConfig.title}</span>
-          </button>
-        )}
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 1. JOB POSTINGS LISTING (VIEW: 'postings') */}
-      {/* ========================================================================= */}
+      {/* ================= 1. Job openings ================= */}
       {activeView === 'postings' && (
-        <div className="space-y-6">
-          
-          {loading ? (
-            <div className="py-20 text-center space-y-3 vibrant-glass-card">
-              <Loader2 size={28} className="animate-spin text-cyan-600 mx-auto" />
-              <p className="text-xs font-bold text-slate-400">Loading job postings...</p>
-            </div>
-          ) : jobs.length === 0 ? (
-            <div className="py-20 text-center text-slate-400 font-bold vibrant-glass-card space-y-2">
-              <Briefcase size={32} className="mx-auto text-slate-300 mb-2" />
-              <h3 className="text-slate-800 text-sm font-black">No job postings available.</h3>
-              <p className="text-xs text-slate-400 font-medium">Click "+ Create Job Posting" to add a new role.</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {jobs.map((job) => (
-                <div key={job.id} className="vibrant-glass-card p-6 flex flex-col justify-between space-y-4 hover:shadow-md transition-all">
-                  <div>
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-sky-50 text-sky-800 border border-sky-200">
-                        {job.department}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleJobStatus(job)}
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider cursor-pointer transition-colors ${
-                          job.status === 'Active' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-200' :
-                          job.status === 'Draft' ? 'bg-amber-100 text-amber-800 border border-amber-200 hover:bg-amber-200' :
-                          'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                        title="Click to toggle status"
-                      >
-                        {job.status}
-                      </button>
-                    </div>
-
-                    <h3 className="text-base font-black text-slate-950 leading-snug">{job.title}</h3>
-                    <p className="text-xs text-slate-500 mt-2 line-clamp-3 leading-relaxed font-medium">{job.description}</p>
+        loading ? (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+            {Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-64 animate-pulse rounded-xl bg-slate-100" />)}
+          </div>
+        ) : jobs.length === 0 ? (
+          <EmptyState icon={Briefcase} title="No job openings yet" hint="Create a job opening to start receiving applications.">
+            <button type="button" onClick={handleOpenCreateJob} className={`${PRIMARY_BTN} mt-4`}><Plus size={15} aria-hidden="true" /> Create job opening</button>
+          </EmptyState>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {jobs.map((job) => {
+              const tone = JOB_STATUS_TONE[job.status] || JOB_STATUS_DEFAULT;
+              return (
+                <article key={job.id} className={`${CARD} flex flex-col p-5 transition-[border-color,box-shadow] hover:border-[#BFD3F5] hover:shadow-[0_10px_24px_-16px_rgba(36,107,222,0.45)]`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="inline-flex max-w-[60%] truncate rounded-md border border-blue-100 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#1A56B7]">
+                      {job.department}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleJobStatus(job)}
+                      title="Click to toggle status"
+                      aria-label={`Status ${job.status}. Click to toggle.`}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors ${tone.cls} ${FOCUS}`}
+                    >
+                      <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
+                      {job.status}
+                    </button>
                   </div>
 
-                  <div className="pt-4 border-t border-slate-100 space-y-3 text-xs">
-                    <div className="flex items-center justify-between text-slate-500 font-medium">
-                      <div className="flex items-center gap-1.5">
-                        <MapPin size={13} className="text-slate-400" />
-                        <span className="truncate max-w-[130px]">{job.location} ({job.work_mode || 'Hybrid'})</span>
-                      </div>
-                      <span className="font-semibold">{job.experience}</span>
+                  <h2 className="mt-3 font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{job.title}</h2>
+                  <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-500">{job.description}</p>
+
+                  <div className="mt-auto pt-4">
+                    <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <MapPin size={13} className="shrink-0 text-slate-400" aria-hidden="true" />
+                        <span className="truncate">{job.location} ({job.work_mode || 'Hybrid'})</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1.5 font-medium">
+                        <Clock size={13} className="text-slate-400" aria-hidden="true" />{job.experience}
+                      </span>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                      <span className="text-[11px] font-black text-slate-500 font-mono">
-                        {job.applicants_count || 0} {job.applicants_count === 1 ? 'Applicant' : 'Applicants'}
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                        <Users size={14} className="text-[#246BDE]" aria-hidden="true" />
+                        <span className="tabular-nums">{job.applicants_count || 0}</span> {job.applicants_count === 1 ? 'Applicant' : 'Applicants'}
                       </span>
-                      
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleOpenFormBuilder(job)}
-                          className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 text-[11px] font-black flex items-center gap-1 shadow-2xs cursor-pointer transition-colors"
                           title="Configure Application Form for this Job"
+                          className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-[#BFD3F5] hover:bg-blue-50/50 hover:text-[#1A56B7] ${FOCUS}`}
                         >
-                          <Sliders size={12} />
-                          <span>Form Builder</span>
+                          <Sliders size={13} aria-hidden="true" /> Form
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditJob(job)}
-                          className="p-1.5 rounded-xl text-slate-700 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer shadow-2xs"
-                          title="Edit Job"
-                        >
-                          <Edit2 size={13} />
+                        <button type="button" onClick={() => handleOpenEditJob(job)} title="Edit Job" aria-label={`Edit ${job.title}`} className={ICON_BTN}>
+                          <Edit2 size={14} aria-hidden="true" />
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteJob(job.id, job.title)}
-                          className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                          title="Delete Job"
-                        >
-                          <Trash2 size={13} />
+                        <button type="button" onClick={() => handleDeleteJob(job.id, job.title)} title="Delete Job" aria-label={`Delete ${job.title}`} className={`${ICON_BTN} hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600`}>
+                          <Trash2 size={14} aria-hidden="true" />
                         </button>
                       </div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                </article>
+              );
+            })}
+          </div>
+        )
       )}
 
-      {/* ========================================================================= */}
-      {/* 2. APPLICATION FORM CONFIGURATION (VIEW: 'form-config') */}
-      {/* ========================================================================= */}
+      {/* ================= 2. Application form builder ================= */}
       {activeView === 'form-config' && selectedJobForConfig && (
-        <div className="vibrant-glass-card p-6 sm:p-8 space-y-6 animate-in fade-in duration-300">
-          
-          {/* Header Banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-cyan-800 bg-cyan-50 px-3 py-1 rounded-full border border-cyan-200">
-                  Per-Job Schema Configuration
-                </span>
-                <span className="text-xs text-slate-400 font-mono">Job ID #{selectedJobForConfig.id}</span>
+        <section className={CARD}>
+          <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-blue-50 text-[#246BDE]" aria-hidden="true"><Sliders size={18} /></span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">Application form</h2>
+                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500">Job ID #{selectedJobForConfig.id}</span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-slate-500">
+                  For <span className="font-semibold text-[#1A56B7]">{selectedJobForConfig.title}</span> ({selectedJobForConfig.department}). Each job keeps its own form.
+                </p>
               </div>
-              <h2 className="text-xl font-black text-slate-950">
-                Application Form Configuration
-              </h2>
-              <p className="text-xs text-slate-600 mt-0.5 font-bold">
-                Job: <span style={{ color: themeConfig.primary }}>{selectedJobForConfig.title}</span> ({selectedJobForConfig.department})
-              </p>
             </div>
-
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setActiveView('postings')}
-                className="px-4 py-2.5 rounded-2xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-xs cursor-pointer"
-              >
-                Back to Jobs
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <button type="button" onClick={() => setActiveView('postings')} className={GHOST_BTN}>
+                <ArrowLeft size={15} aria-hidden="true" /> Back to jobs
               </button>
-
-              <button
-                type="button"
-                onClick={handleSaveFormConfig}
-                disabled={actionLoading}
-                className="px-6 py-2.5 rounded-2xl text-white font-black text-xs shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-all hover:scale-102"
-                style={{ background: themeConfig.gradient }}
-              >
-                {actionLoading ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-                <span>Save Form Configuration</span>
+              <button type="button" onClick={handleSaveFormConfig} disabled={actionLoading} className={PRIMARY_BTN}>
+                {actionLoading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}
+                Save form
               </button>
             </div>
           </div>
 
-          {/* Configured Fields List in Order */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between pb-1">
-              <h3 className="text-xs font-black uppercase tracking-wider text-slate-700">
-                Configured Application Fields ({configuredFields.length})
-              </h3>
-              <span className="text-[11px] text-slate-400 italic">
-                Use arrows to reorder. Each job maintains its own isolated field configuration.
-              </span>
+          <div className="grid grid-cols-1 gap-6 px-5 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+            {/* Configured fields */}
+            <div className="min-w-0">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <ListChecks size={14} className="text-[#246BDE]" aria-hidden="true" /> Fields ({configuredFields.length})
+                </h3>
+                <span className="text-[11px] text-slate-500">Use the arrows to reorder.</span>
+              </div>
+
+              {configuredFields.length === 0 ? (
+                <div className="flex flex-col items-center rounded-lg border border-dashed border-slate-200 bg-[#F8FAFC] px-4 py-10 text-center">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]"><Layers size={20} aria-hidden="true" /></span>
+                  <p className="mt-3 text-sm font-semibold text-[#0F172A]">No fields yet</p>
+                  <p className="mt-1 text-xs text-slate-500">Add fields using the panel on the right.</p>
+                </div>
+              ) : (
+                <ol className="space-y-2">
+                  {configuredFields.map((field, idx) => (
+                    <li key={field.id || idx} className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-3 transition-colors hover:border-slate-300 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 font-mono text-[11px] font-semibold text-slate-600">{idx + 1}</span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-semibold text-[#0F172A]">{field.label}</span>
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600">{field.type}</span>
+                          </div>
+                          {field.options && (
+                            <span className="mt-0.5 block text-[11px] text-slate-500">
+                              Options: {Array.isArray(field.options) ? field.options.join(', ') : field.options}
+                            </span>
+                          )}
+                          {field.allowedFormats && (
+                            <span className="mt-0.5 block text-[11px] text-slate-500">
+                              Formats: {Array.isArray(field.allowedFormats) ? field.allowedFormats.join(', ') : field.allowedFormats} (Max {field.maxSizeMB || 15}MB)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFieldRequired(idx)}
+                          title="Click to toggle Required/Optional"
+                          aria-pressed={Boolean(field.required)}
+                          className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${FOCUS} ${field.required ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                        >
+                          <span className={`h-1.5 w-1.5 rounded-full ${field.required ? 'bg-rose-500' : 'bg-slate-400'}`} aria-hidden="true" />
+                          {field.required ? 'Required' : 'Optional'}
+                        </button>
+                        <button type="button" onClick={() => handleMoveField(idx, -1)} disabled={idx === 0} title="Move Up" aria-label={`Move ${field.label} up`} className={ICON_BTN}>
+                          <ArrowUp size={14} aria-hidden="true" />
+                        </button>
+                        <button type="button" onClick={() => handleMoveField(idx, 1)} disabled={idx === configuredFields.length - 1} title="Move Down" aria-label={`Move ${field.label} down`} className={ICON_BTN}>
+                          <ArrowDown size={14} aria-hidden="true" />
+                        </button>
+                        <button type="button" onClick={() => handleRemoveField(idx)} title="Remove Field" aria-label={`Remove ${field.label}`} className={`${ICON_BTN} hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600`}>
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
 
-            {configuredFields.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400 font-bold bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                No form fields configured. Add custom fields below.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {configuredFields.map((field, idx) => (
-                  <div 
-                    key={field.id || idx} 
-                    className="p-4 bg-white border border-slate-200/90 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-2xs hover:border-slate-300 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="w-6 h-6 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-mono font-black text-[11px] shrink-0">
-                        {idx + 1}
-                      </span>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-black text-slate-950 text-sm">{field.label}</span>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-100 text-slate-600">
-                            {field.type}
-                          </span>
-                        </div>
-                        {field.options && (
-                          <span className="text-[10px] text-slate-400 block mt-0.5">
-                            Options: {Array.isArray(field.options) ? field.options.join(', ') : field.options}
-                          </span>
-                        )}
-                        {field.allowedFormats && (
-                          <span className="text-[10px] text-slate-400 block mt-0.5">
-                            Formats: {Array.isArray(field.allowedFormats) ? field.allowedFormats.join(', ') : field.allowedFormats} (Max {field.maxSizeMB || 15}MB)
-                          </span>
-                        )}
-                      </div>
+            {/* Add field */}
+            <div className="h-fit rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+              <h3 className="flex items-center gap-2 text-[13px] font-semibold text-[#0F172A]"><Plus size={15} className="text-[#246BDE]" aria-hidden="true" /> Add a field</h3>
+              <p className="mt-0.5 text-[11.5px] text-slate-500">Questions, choices or file uploads for this job only.</p>
+
+              <div className="mt-4 space-y-3.5">
+                <div>
+                  <label htmlFor="nf-label" className={LABEL}>Field label {REQ}</label>
+                  <input id="nf-label" type="text" value={newField.label} onChange={(e) => setNewField({ ...newField, label: e.target.value })} placeholder="e.g. Years of React Experience" className={`${FIELD} bg-white`} />
+                </div>
+                <div>
+                  <label htmlFor="nf-type" className={LABEL}>Input type {REQ}</label>
+                  <select id="nf-type" value={newField.type} onChange={(e) => setNewField({ ...newField, type: e.target.value })} className={`${SELECT} bg-white`}>
+                    {FIELD_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {['select', 'radio', 'checkbox'].includes(newField.type) && (
+                  <div>
+                    <label htmlFor="nf-options" className={LABEL}>Options (comma-separated)</label>
+                    <input id="nf-options" type="text" value={newField.options} onChange={(e) => setNewField({ ...newField, options: e.target.value })} placeholder="e.g. Immediate, 15 Days, 30 Days, 60+ Days" className={`${FIELD} bg-white`} />
+                  </div>
+                )}
+
+                {['file', 'image', 'document'].includes(newField.type) && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="nf-formats" className={LABEL}>Allowed formats</label>
+                      <input id="nf-formats" type="text" value={newField.allowedFormats} onChange={(e) => setNewField({ ...newField, allowedFormats: e.target.value })} placeholder="e.g. pdf, doc, docx" className={`${FIELD} bg-white font-mono`} />
                     </div>
-
-                    <div className="flex items-center gap-2 sm:self-center self-end">
-                      {/* Required / Optional Toggle */}
-                      <button
-                        type="button"
-                        onClick={() => handleToggleFieldRequired(idx)}
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider cursor-pointer transition-colors ${
-                          field.required 
-                            ? 'bg-rose-100 text-rose-800 border border-rose-200' 
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                        title="Click to toggle Required/Optional"
-                      >
-                        {field.required ? 'Required' : 'Optional'}
-                      </button>
-
-                      {/* Move Up / Down Reordering Controls */}
-                      <button
-                        type="button"
-                        onClick={() => handleMoveField(idx, -1)}
-                        disabled={idx === 0}
-                        className="p-1.5 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
-                        title="Move Up"
-                      >
-                        <ArrowUp size={13} />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleMoveField(idx, 1)}
-                        disabled={idx === configuredFields.length - 1}
-                        className="p-1.5 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
-                        title="Move Down"
-                      >
-                        <ArrowDown size={13} />
-                      </button>
-
-                      {/* Remove Field */}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveField(idx)}
-                        className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                        title="Remove Field"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                    <div>
+                      <label htmlFor="nf-size" className={LABEL}>Max size (MB)</label>
+                      <input id="nf-size" type="number" value={newField.maxSizeMB} onChange={(e) => setNewField({ ...newField, maxSizeMB: e.target.value })} className={`${FIELD} bg-white tabular-nums`} />
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                )}
 
-          {/* Add New Custom Field Builder Tool */}
-          <div className="p-6 bg-slate-50/80 rounded-3xl border border-dashed border-slate-300 space-y-4">
-            <div>
-              <span className="text-xs font-black text-slate-900 block">Add New Custom Input Field</span>
-              <span className="text-[11px] text-slate-500 font-medium">Define custom questions, inputs, selection options, or document upload controls for this specific job opening.</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Field Label *</label>
-                <input
-                  type="text"
-                  value={newField.label}
-                  onChange={(e) => setNewField({ ...newField, label: e.target.value })}
-                  placeholder="e.g. Years of React Experience"
-                  className="w-full p-2.5 bg-white border border-slate-200 focus:border-blue-600 rounded-xl font-bold outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-600 mb-1">Input Type *</label>
-                <select
-                  value={newField.type}
-                  onChange={(e) => setNewField({ ...newField, type: e.target.value })}
-                  className="w-full p-2.5 bg-white border border-slate-200 rounded-xl font-bold outline-none cursor-pointer"
-                >
-                  {FIELD_TYPE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-4 pt-5">
-                <label className="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newField.required}
-                    onChange={(e) => setNewField({ ...newField, required: e.target.checked })}
-                    className="rounded text-blue-600 cursor-pointer"
-                  />
-                  <span>Mandatory / Required</span>
+                <label htmlFor="nf-required" className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                  <input id="nf-required" type="checkbox" checked={newField.required} onChange={(e) => setNewField({ ...newField, required: e.target.checked })} className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-[#246BDE]" />
+                  Required
                 </label>
 
-                <button
-                  type="button"
-                  onClick={handleAddFieldToSchema}
-                  className="px-5 py-2.5 bg-slate-950 hover:bg-slate-800 text-white rounded-xl font-black text-xs cursor-pointer shadow-md transition-all hover:scale-102"
-                >
-                  + Add Field
+                <button type="button" onClick={handleAddFieldToSchema} className={`${PRIMARY_BTN} w-full`}>
+                  <Plus size={15} aria-hidden="true" /> Add field
                 </button>
               </div>
             </div>
-
-            {/* Extra Options for Select / Radio / Checkbox */}
-            {['select', 'radio', 'checkbox'].includes(newField.type) && (
-              <div className="text-xs pt-1">
-                <label className="block font-bold text-slate-600 mb-1">Selection Options (Comma-separated)</label>
-                <input
-                  type="text"
-                  value={newField.options}
-                  onChange={(e) => setNewField({ ...newField, options: e.target.value })}
-                  placeholder="e.g. Immediate, 15 Days, 30 Days, 60+ Days"
-                  className="w-full p-2.5 bg-white border border-slate-200 rounded-xl font-medium outline-none"
-                />
-              </div>
-            )}
-
-            {/* Extra Options for File Uploads */}
-            {['file', 'image', 'document'].includes(newField.type) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Allowed File Formats (Comma-separated)</label>
-                  <input
-                    type="text"
-                    value={newField.allowedFormats}
-                    onChange={(e) => setNewField({ ...newField, allowedFormats: e.target.value })}
-                    placeholder="e.g. pdf, doc, docx"
-                    className="w-full p-2.5 bg-white border border-slate-200 rounded-xl font-medium outline-none font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Max File Size (MB)</label>
-                  <input
-                    type="number"
-                    value={newField.maxSizeMB}
-                    onChange={(e) => setNewField({ ...newField, maxSizeMB: e.target.value })}
-                    className="w-full p-2.5 bg-white border border-slate-200 rounded-xl font-bold outline-none"
-                  />
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* Bottom Save Action */}
-          <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setActiveView('postings')}
-              className="px-5 py-2.5 rounded-2xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 text-xs cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveFormConfig}
-              disabled={actionLoading}
-              className="px-6 py-2.5 rounded-2xl text-white font-black text-xs shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-all hover:scale-102"
-              style={{ background: themeConfig.gradient }}
-            >
-              {actionLoading ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-              <span>Save Configuration for "{selectedJobForConfig.title}"</span>
+          <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
+            <button type="button" onClick={() => setActiveView('postings')} className={GHOST_BTN}>Cancel</button>
+            <button type="button" onClick={handleSaveFormConfig} disabled={actionLoading} className={PRIMARY_BTN}>
+              {actionLoading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}
+              <span className="truncate">Save form for "{selectedJobForConfig.title}"</span>
             </button>
           </div>
-
-        </div>
+        </section>
       )}
 
-      {/* ========================================================================= */}
-      {/* 3. JOB APPLICATIONS & CANDIDATE DOCUMENTS (VIEW: 'applications') */}
-      {/* ========================================================================= */}
+      {/* ================= 3. Applications ================= */}
       {activeView === 'applications' && (
-        <div className="space-y-6">
-          
-          {/* Applications Search and Filter Controls */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white/90 p-4 rounded-3xl border border-slate-200/80 shadow-xs">
-            <div className="relative flex-1 max-w-sm">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={appSearch}
-                onChange={(e) => setAppSearch(e.target.value)}
-                placeholder="Search candidate name, email, or job..."
-                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:border-blue-500"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <select
-                value={selectedJobFilter}
-                onChange={(e) => setSelectedJobFilter(e.target.value)}
-                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none cursor-pointer"
-              >
-                <option value="all">All Job Openings</option>
-                {jobs.map((j) => (
-                  <option key={j.id} value={j.id}>{j.title}</option>
-                ))}
-              </select>
-
-              <select
-                value={selectedStatusFilter}
-                onChange={(e) => setSelectedStatusFilter(e.target.value)}
-                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none cursor-pointer"
-              >
-                <option value="all">All Review Stages</option>
-                <option value="New">New</option>
-                <option value="Under Review">Under Review</option>
-                <option value="Shortlisted">Shortlisted</option>
-                <option value="Interview Scheduled">Interview Scheduled</option>
-                <option value="Offered">Offered</option>
-                <option value="Rejected">Rejected</option>
-              </select>
+        <div className="flex flex-col gap-4">
+          <div className={`${CARD} flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between`}>
+            <label className="relative block w-full sm:max-w-sm">
+              <span className="sr-only">Search applications</span>
+              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+              <input type="search" value={appSearch} onChange={(e) => setAppSearch(e.target.value)} placeholder="Search candidate, email or job…" className={SEARCH} />
+            </label>
+            <div className="grid grid-cols-2 gap-2 sm:flex">
+              <label className="block">
+                <span className="sr-only">Filter by job</span>
+                <select value={selectedJobFilter} onChange={(e) => setSelectedJobFilter(e.target.value)} className={`${INPUT_BASE} h-9 cursor-pointer px-2.5 text-xs sm:w-52`}>
+                  <option value="all">All job openings</option>
+                  {jobs.map((j) => (
+                    <option key={j.id} value={j.id}>{j.title}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="sr-only">Filter by stage</span>
+                <select value={selectedStatusFilter} onChange={(e) => setSelectedStatusFilter(e.target.value)} className={`${INPUT_BASE} h-9 cursor-pointer px-2.5 text-xs sm:w-48`}>
+                  <option value="all">All stages</option>
+                  <option value="New">New</option>
+                  <option value="Under Review">Under Review</option>
+                  <option value="Shortlisted">Shortlisted</option>
+                  <option value="Interview Scheduled">Interview Scheduled</option>
+                  <option value="Offered">Offered</option>
+                  <option value="Rejected">Rejected</option>
+                </select>
+              </label>
             </div>
           </div>
 
           {filteredApplications.length === 0 ? (
-            <div className="py-20 text-center text-slate-400 font-bold vibrant-glass-card space-y-2">
-              <Users size={32} className="mx-auto text-slate-300 mb-2" />
-              <h3 className="text-slate-800 text-sm font-black">No applications received.</h3>
-              <p className="text-xs text-slate-400 font-medium">When candidates apply for open roles, their applications and uploaded documents will appear here.</p>
-            </div>
+            <EmptyState icon={Users} title="No applications" hint="When candidates apply for open roles, their applications and documents appear here." />
           ) : (
             <div className="space-y-4">
               {filteredApplications.map((app) => {
@@ -849,54 +932,41 @@ export default function AdminCareers() {
                 }
 
                 return (
-                  <div key={app.id} className="vibrant-glass-card p-6 space-y-4 shadow-sm border border-slate-200/80">
-                    
-                    {/* Header */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-                      
-                      <div className="flex items-center gap-3.5">
+                  <article key={app.id} className={CARD}>
+                    {/* Candidate header */}
+                    <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                      <div className="flex min-w-0 items-center gap-3.5">
                         {app.photo_url ? (
-                          <div 
+                          <button
+                            type="button"
                             onClick={() => setPreviewPhotoUrl(app.photo_url)}
-                            className="relative group cursor-pointer shrink-0"
+                            aria-label={`Preview photo of ${app.candidate_name}`}
+                            className={`group relative h-12 w-12 shrink-0 cursor-pointer overflow-hidden rounded-full ring-1 ring-slate-200 ${FOCUS}`}
                           >
-                            <ProtectedImage
-                              src={app.photo_url}
-                              alt={app.candidate_name}
-                              className="w-14 h-14 rounded-2xl object-cover border-2 border-white shadow-md group-hover:opacity-90 transition-opacity"
-                            />
-                            <div className="absolute inset-0 bg-slate-950/40 rounded-2xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
-                              <Eye size={16} />
-                            </div>
-                          </div>
+                            <ProtectedImage src={app.photo_url} alt={app.candidate_name} className="h-full w-full object-cover" />
+                            <span className="absolute inset-0 flex items-center justify-center bg-[#07152F]/45 text-white opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true">
+                              <Eye size={15} />
+                            </span>
+                          </button>
                         ) : (
-                          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200 text-slate-500 font-black flex flex-col items-center justify-center text-xs shadow-inner shrink-0 text-center p-1 border border-slate-200">
-                            <span>{app.candidate_name?.charAt(0) || 'U'}</span>
-                            <span className="text-[8px] text-slate-400 font-bold block scale-90">No Photo</span>
-                          </div>
+                          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-semibold text-[#1A56B7] ring-1 ring-slate-200" title="No Photo">
+                            {app.candidate_name?.charAt(0) || 'U'}
+                            <span className="sr-only">No photo</span>
+                          </span>
                         )}
 
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="font-black text-slate-950 text-base">{app.candidate_name}</h3>
-                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                              app.status === 'Shortlisted' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' :
-                              app.status === 'Interview Scheduled' ? 'bg-blue-100 text-blue-800 border border-blue-200' :
-                              app.status === 'Offered' ? 'bg-purple-100 text-purple-800 border border-purple-200' :
-                              app.status === 'Rejected' ? 'bg-rose-100 text-rose-800 border border-rose-200' :
-                              'bg-amber-100 text-amber-800 border border-amber-200'
-                            }`}>
-                              {app.status}
-                            </span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="truncate font-display text-[15px] font-bold text-[#0B1B3A]">{app.candidate_name}</h3>
+                            <Pill tone={APP_STATUS_TONE[app.status] || APP_STATUS_DEFAULT}>{app.status}</Pill>
                           </div>
-
-                          <div className="text-slate-500 text-xs mt-0.5 font-medium flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-slate-900">{app.job_title}</span>
-                            <span>•</span>
-                            <span>{app.email}</span>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                            <span className="font-semibold text-[#0F172A]">{app.job_title}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="break-all">{app.email}</span>
                             {app.phone && (
                               <>
-                                <span>•</span>
+                                <span aria-hidden="true">·</span>
                                 <span className="font-mono">{app.phone}</span>
                               </>
                             )}
@@ -904,21 +974,19 @@ export default function AdminCareers() {
                         </div>
                       </div>
 
-                      {/* Documents Buttons */}
+                      {/* Documents */}
                       <div className="flex flex-wrap items-center gap-2">
                         {app.resume_url ? (
                           <button
                             type="button"
                             onClick={() => viewProtectedFile(app.resume_url, `${app.candidate_name}_Resume`)}
-                            className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 font-black text-xs border border-blue-200 flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+                            className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-[#1A56B7] transition-colors hover:bg-blue-100 ${FOCUS}`}
                           >
-                            <FileText size={14} />
-                            <span>View Resume</span>
-                            <ExternalLink size={11} />
+                            <FileText size={14} aria-hidden="true" /> View resume <ExternalLink size={11} aria-hidden="true" />
                           </button>
                         ) : (
-                          <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 font-bold text-xs">
-                            No file uploaded
+                          <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-dashed border-slate-200 px-3 text-xs text-slate-400">
+                            <FileText size={14} aria-hidden="true" /> No resume uploaded
                           </span>
                         )}
 
@@ -926,14 +994,13 @@ export default function AdminCareers() {
                           <button
                             type="button"
                             onClick={() => setPreviewPhotoUrl(app.photo_url)}
-                            className="px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 font-black text-xs border border-slate-200 flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                            className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 ${FOCUS}`}
                           >
-                            <ImageIcon size={14} />
-                            <span>View Photo</span>
+                            <ImageIcon size={14} aria-hidden="true" /> View photo
                           </button>
                         ) : (
-                          <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 font-bold text-xs">
-                            No file uploaded
+                          <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-dashed border-slate-200 px-3 text-xs text-slate-400">
+                            <ImageIcon size={14} aria-hidden="true" /> No photo uploaded
                           </span>
                         )}
 
@@ -942,98 +1009,66 @@ export default function AdminCareers() {
                             href={app.portfolio_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs border border-slate-200 flex items-center gap-1 shadow-2xs"
+                            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 ${FOCUS}`}
                           >
-                            <Globe size={13} />
-                            <span>Portfolio</span>
-                            <ExternalLink size={10} />
+                            <Globe size={13} aria-hidden="true" /> Portfolio <ExternalLink size={10} aria-hidden="true" />
                           </a>
                         )}
                       </div>
                     </div>
 
-                    {/* Standard Candidate Meta */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                      <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
-                        <span className="text-[10px] font-black uppercase text-slate-400 block">Total Experience</span>
-                        <span className="font-bold text-slate-800 mt-0.5 block">{app.experience_years || 'Not specified'}</span>
+                    <div className="space-y-3 px-5 py-4">
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                        <MetaTile label="Total experience" value={app.experience_years || 'Not specified'} />
+                        <MetaTile label="Current company" value={app.current_company || 'Not specified'} />
+                        <MetaTile
+                          label="Applied on"
+                          mono
+                          value={`${new Date(app.created_at).toLocaleDateString()} at ${new Date(app.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                        />
                       </div>
 
-                      <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
-                        <span className="text-[10px] font-black uppercase text-slate-400 block">Current Company</span>
-                        <span className="font-bold text-slate-800 mt-0.5 block truncate">{app.current_company || 'Not specified'}</span>
-                      </div>
-
-                      <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
-                        <span className="text-[10px] font-black uppercase text-slate-400 block">Application Date</span>
-                        <span className="font-bold text-slate-800 mt-0.5 block font-mono">
-                          {new Date(app.created_at).toLocaleDateString()} at {new Date(app.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Dynamic Form Screening Answers */}
-                    {Object.keys(customObj).length > 0 && (
-                      <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2 text-xs">
-                        <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">
-                          Form Responses (Job Specific)
-                        </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {Object.entries(customObj).map(([k, v]) => (
-                            <div key={k}>
-                              <span className="text-slate-500 capitalize font-bold block text-[10px]">{k.replace(/_/g, ' ')}:</span>
-                              <span className="font-bold text-slate-900 font-mono">{String(v)}</span>
-                            </div>
-                          ))}
+                      {Object.keys(customObj).length > 0 && (
+                        <div className="rounded-lg border border-slate-100 bg-[#F8FAFC] px-3.5 py-3">
+                          <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Form responses</span>
+                          <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+                            {Object.entries(customObj).map(([k, v]) => (
+                              <div key={k} className="min-w-0">
+                                <dt className="text-[11px] capitalize text-slate-500">{k.replace(/_/g, ' ')}</dt>
+                                <dd className="break-words font-mono text-xs font-medium text-[#0F172A]">{String(v)}</dd>
+                              </div>
+                            ))}
+                          </dl>
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    {app.cover_note && (
-                      <div className="p-3.5 bg-slate-50/70 rounded-2xl border border-slate-200/60 text-xs italic text-slate-700 leading-relaxed font-medium">
-                        "{app.cover_note}"
-                      </div>
-                    )}
-
-                    {/* Action Controls */}
-                    <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100">
-                      <span className="text-[11px] text-slate-400 font-mono">
-                        Application ID: #{app.id} • Job ID: #{app.job_id}
-                      </span>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateApplicantStatus(app.id, 'Shortlisted')}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-black text-xs border border-emerald-200 cursor-pointer transition-colors"
-                        >
-                          Shortlist
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateApplicantStatus(app.id, 'Interview Scheduled')}
-                          className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 font-black text-xs border border-blue-200 cursor-pointer transition-colors"
-                        >
-                          Interview
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateApplicantStatus(app.id, 'Offered')}
-                          className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 font-black text-xs border border-purple-200 cursor-pointer transition-colors"
-                        >
-                          Offer
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateApplicantStatus(app.id, 'Rejected')}
-                          className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 font-black text-xs border border-rose-200 cursor-pointer transition-colors"
-                        >
-                          Reject
-                        </button>
-                      </div>
+                      {app.cover_note && (
+                        <blockquote className="rounded-lg border-l-2 border-[#246BDE] bg-blue-50/40 px-3.5 py-2.5 text-xs italic leading-relaxed text-slate-700">
+                          "{app.cover_note}"
+                        </blockquote>
+                      )}
                     </div>
 
-                  </div>
+                    {/* Actions */}
+                    <div className="flex flex-col gap-3 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="font-mono text-[11px] text-slate-500">
+                        Application ID: #{app.id} · Job ID: #{app.job_id}
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5 sm:flex">
+                        {APP_ACTIONS.map((a) => (
+                          <button
+                            key={a.status}
+                            type="button"
+                            onClick={() => handleUpdateApplicantStatus(app.id, a.status)}
+                            aria-pressed={app.status === a.status}
+                            className={`inline-flex h-9 cursor-pointer items-center justify-center rounded-lg border px-3 text-xs font-semibold transition-colors ${FOCUS} ${a.cls}`}
+                          >
+                            {a.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </article>
                 );
               })}
             </div>
@@ -1041,240 +1076,160 @@ export default function AdminCareers() {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* MODAL: CREATE / EDIT JOB OPENING */}
-      {/* ========================================================================= */}
-      {showJobModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-3xl max-w-2xl w-full shadow-2xl overflow-hidden my-8 max-h-[90vh] flex flex-col">
-            
-            <div className="p-6 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block">
-                  HRMS Recruitment Management
-                </span>
-                <h3 className="text-xl font-black text-slate-950 mt-0.5">
-                  {editingJobId ? 'Edit Job Opening' : 'Create New Job Opening'}
-                </h3>
+      {/* ================= Create / edit job ================= */}
+      {showJobModal && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !actionLoading) resetJobForm(); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="job-modal-title" className="shm-menu flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl">
+            <div className="relative shrink-0 overflow-hidden px-5 py-4 text-white sm:px-6" style={{ background: 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)' }}>
+              <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-[#246BDE]/25 blur-2xl" aria-hidden="true" />
+              <div className="relative flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-blue-200 ring-1 ring-white/15" aria-hidden="true">
+                    {editingJobId ? <Edit2 size={18} /> : <Briefcase size={18} />}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 id="job-modal-title" className="truncate font-display text-lg font-bold">{editingJobId ? 'Edit job opening' : 'Create job opening'}</h2>
+                    <p className="truncate text-xs text-slate-300">Details candidates see on the careers page.</p>
+                  </div>
+                </div>
+                <button type="button" onClick={resetJobForm} disabled={actionLoading} aria-label="Close" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50">
+                  <X size={18} aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={resetJobForm}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
             </div>
 
-            <form onSubmit={handleSaveJob} className="p-6 overflow-y-auto space-y-4 text-xs flex-1">
-              
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-2">
-                  <label className="block font-bold text-slate-700 mb-1">Job Title *</label>
-                  <input
-                    type="text"
-                    required
-                    value={jobFormData.title}
-                    onChange={(e) => setJobFormData({ ...jobFormData, title: e.target.value })}
-                    placeholder="e.g. Senior Full Stack Developer"
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:border-blue-600"
-                  />
+            <form onSubmit={handleSaveJob} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <div className="md:col-span-2">
+                    <label htmlFor="job-title" className={LABEL}>Job title {REQ}</label>
+                    <input id="job-title" type="text" required autoFocus value={jobFormData.title} onChange={(e) => setJobFormData({ ...jobFormData, title: e.target.value })} placeholder="e.g. Senior Full Stack Developer" className={FIELD} />
+                  </div>
+                  <div>
+                    <label htmlFor="job-dept" className={LABEL}>Department</label>
+                    <select id="job-dept" value={jobFormData.department} onChange={(e) => setJobFormData({ ...jobFormData, department: e.target.value })} className={SELECT}>
+                      <option value="Engineering">Engineering</option>
+                      <option value="AI Research">AI Research</option>
+                      <option value="Product & Design">Product & Design</option>
+                      <option value="Human Resources">Human Resources</option>
+                      <option value="Sales & Marketing">Sales & Marketing</option>
+                      <option value="Finance & Legal">Finance & Legal</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label htmlFor="job-location" className={LABEL}>Location</label>
+                    <input id="job-location" type="text" value={jobFormData.location} onChange={(e) => setJobFormData({ ...jobFormData, location: e.target.value })} placeholder="Bangalore, India" className={FIELD} />
+                  </div>
+                  <div>
+                    <label htmlFor="job-mode" className={LABEL}>Work mode</label>
+                    <select id="job-mode" value={jobFormData.workMode} onChange={(e) => setJobFormData({ ...jobFormData, workMode: e.target.value })} className={SELECT}>
+                      <option value="Hybrid">Hybrid</option>
+                      <option value="Onsite">Onsite</option>
+                      <option value="Remote">Remote</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="job-type" className={LABEL}>Employment type</label>
+                    <select id="job-type" value={jobFormData.type} onChange={(e) => setJobFormData({ ...jobFormData, type: e.target.value })} className={SELECT}>
+                      <option value="Full-Time">Full-Time</option>
+                      <option value="Part-Time">Part-Time</option>
+                      <option value="Contract">Contract</option>
+                      <option value="Internship">Internship</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label htmlFor="job-exp" className={LABEL}>Experience</label>
+                    <select id="job-exp" value={jobFormData.experience || 'Fresher'} onChange={(e) => setJobFormData({ ...jobFormData, experience: e.target.value })} className={SELECT}>
+                      {EXPERIENCE_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt === 'Fresher' ? 'Fresher' : opt.replace(' Years', ' years')}</option>)}
+                      {jobFormData.experience && !EXPERIENCE_OPTIONS.includes(jobFormData.experience) && (
+                        <option value={jobFormData.experience}>{jobFormData.experience} (current)</option>
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="job-salary" className={LABEL}>Salary / CTC range</label>
+                    <input id="job-salary" type="text" value={jobFormData.salaryRange} onChange={(e) => setJobFormData({ ...jobFormData, salaryRange: e.target.value })} placeholder="e.g. 18 - 25 LPA" className={FIELD} />
+                  </div>
+                  <div>
+                    <label htmlFor="job-status" className={LABEL}>Status</label>
+                    <select id="job-status" value={jobFormData.status} onChange={(e) => setJobFormData({ ...jobFormData, status: e.target.value })} className={SELECT}>
+                      <option value="Active">Active (Published)</option>
+                      <option value="Draft">Draft</option>
+                      <option value="Closed">Closed</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Department</label>
-                  <select
-                    value={jobFormData.department}
-                    onChange={(e) => setJobFormData({ ...jobFormData, department: e.target.value })}
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none cursor-pointer"
-                  >
-                    <option value="Engineering">Engineering</option>
-                    <option value="AI Research">AI Research</option>
-                    <option value="Product & Design">Product & Design</option>
-                    <option value="Human Resources">Human Resources</option>
-                    <option value="Sales & Marketing">Sales & Marketing</option>
-                    <option value="Finance & Legal">Finance & Legal</option>
-                  </select>
+                  <div className="flex items-baseline justify-between">
+                    <label htmlFor="job-desc" className={LABEL}>Job description {REQ}</label>
+                    <span className="text-[11px] tabular-nums text-slate-400">{jobFormData.description.length}/10000</span>
+                  </div>
+                  <textarea id="job-desc" rows={3} required maxLength={10000} value={jobFormData.description} onChange={(e) => setJobFormData({ ...jobFormData, description: e.target.value })} placeholder="Overview of the position, mission, and scope..." className={TEXTAREA} />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div>
+                    <label htmlFor="job-resp" className={LABEL}>Key responsibilities</label>
+                    <BulletTextarea id="job-resp" rows={4} maxLength={10000} describedBy="job-bullets-hint" value={jobFormData.responsibilities} onChange={(val) => setJobFormData((d) => ({ ...d, responsibilities: val }))} placeholder="• Build and ship product features" className={TEXTAREA} />
+                  </div>
+                  <div>
+                    <label htmlFor="job-skills" className={LABEL}>Required skills</label>
+                    <BulletTextarea id="job-skills" rows={4} maxLength={10000} describedBy="job-bullets-hint" value={jobFormData.skillsRequired} onChange={(val) => setJobFormData((d) => ({ ...d, skillsRequired: val }))} placeholder="• React, TypeScript, Node.js" className={TEXTAREA} />
+                  </div>
+                  <p id="job-bullets-hint" className="-mt-2 text-[11px] text-slate-500 md:col-span-2">
+                    Press <kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px]">Enter</kbd> for a new point · Enter on an empty point ends the list · <kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px]">Shift</kbd>+<kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px]">Enter</kbd> for a line break
+                  </p>
+                </div>
+
+                <div>
+                  <label htmlFor="job-elig" className={LABEL}>Eligibility and qualifications</label>
+                  <textarea id="job-elig" rows={2} value={jobFormData.eligibility} onChange={(e) => setJobFormData({ ...jobFormData, eligibility: e.target.value })} placeholder="• Bachelor's or Master's degree in Computer Science or equivalent..." className={TEXTAREA} />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Location</label>
-                  <input
-                    type="text"
-                    value={jobFormData.location}
-                    onChange={(e) => setJobFormData({ ...jobFormData, location: e.target.value })}
-                    placeholder="Bangalore, India"
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none focus:border-blue-600"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Work Mode</label>
-                  <select
-                    value={jobFormData.workMode}
-                    onChange={(e) => setJobFormData({ ...jobFormData, workMode: e.target.value })}
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none cursor-pointer"
-                  >
-                    <option value="Hybrid">Hybrid</option>
-                    <option value="Onsite">Onsite</option>
-                    <option value="Remote">Remote</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Employment Type</label>
-                  <select
-                    value={jobFormData.type}
-                    onChange={(e) => setJobFormData({ ...jobFormData, type: e.target.value })}
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none cursor-pointer"
-                  >
-                    <option value="Full-Time">Full-Time</option>
-                    <option value="Part-Time">Part-Time</option>
-                    <option value="Contract">Contract</option>
-                    <option value="Internship">Internship</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Experience Level</label>
-                  <input
-                    type="text"
-                    value={jobFormData.experience}
-                    onChange={(e) => setJobFormData({ ...jobFormData, experience: e.target.value })}
-                    placeholder="e.g. 3-5 Years"
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Salary / CTC Range</label>
-                  <input
-                    type="text"
-                    value={jobFormData.salaryRange}
-                    onChange={(e) => setJobFormData({ ...jobFormData, salaryRange: e.target.value })}
-                    placeholder="e.g. 18 - 25 LPA"
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Status</label>
-                  <select
-                    value={jobFormData.status}
-                    onChange={(e) => setJobFormData({ ...jobFormData, status: e.target.value })}
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-bold text-slate-900 outline-none cursor-pointer"
-                  >
-                    <option value="Active">Active (Published)</option>
-                    <option value="Draft">Draft</option>
-                    <option value="Closed">Closed</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Job Description *</label>
-                <textarea
-                  rows={3}
-                  required
-                  maxLength={10000}
-                  value={jobFormData.description}
-                  onChange={(e) => setJobFormData({ ...jobFormData, description: e.target.value })}
-                  placeholder="Overview of the position, mission, and scope..."
-                  className="w-full p-3 bg-white border border-slate-200 rounded-xl font-medium text-slate-900 outline-none focus:border-blue-600 resize-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Key Responsibilities</label>
-                  <textarea
-                    rows={3}
-                    maxLength={10000}
-                    value={jobFormData.responsibilities}
-                    onChange={(e) => setJobFormData({ ...jobFormData, responsibilities: e.target.value })}
-                    placeholder="• Responsibility 1&#10;• Responsibility 2"
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-medium text-slate-900 outline-none resize-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Required Skills & Tech Stack</label>
-                  <textarea
-                    rows={3}
-                    value={jobFormData.skillsRequired}
-                    onChange={(e) => setJobFormData({ ...jobFormData, skillsRequired: e.target.value })}
-                    placeholder="• React 19, TypeScript, Node.js&#10;• MySQL, Redis, Docker"
-                    className="w-full p-3 bg-white border border-slate-200 rounded-xl font-medium text-slate-900 outline-none resize-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Eligibility & Qualifications</label>
-                <textarea
-                  rows={2}
-                  value={jobFormData.eligibility}
-                  onChange={(e) => setJobFormData({ ...jobFormData, eligibility: e.target.value })}
-                  placeholder="• Bachelor's or Master's degree in Computer Science or equivalent..."
-                  className="w-full p-3 bg-white border border-slate-200 rounded-xl font-medium text-slate-900 outline-none resize-none"
-                />
-              </div>
-
-              <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={resetJobForm}
-                  className="px-5 py-2.5 rounded-2xl border border-slate-200 font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="px-6 py-2.5 rounded-2xl text-white font-black shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-all hover:scale-102"
-                  style={{ background: themeConfig.gradient }}
-                >
-                  {actionLoading ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-                  <span>{editingJobId ? 'Update Job Opening' : 'Publish Job Opening'}</span>
+              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
+                <button type="button" onClick={resetJobForm} disabled={actionLoading} className={GHOST_BTN}>Cancel</button>
+                <button type="submit" disabled={actionLoading} className={PRIMARY_BTN}>
+                  {actionLoading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}
+                  {editingJobId ? 'Update job opening' : 'Publish job opening'}
                 </button>
               </div>
             </form>
-
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* Photo Preview Modal */}
-      {previewPhotoUrl && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in"
-          onClick={() => setPreviewPhotoUrl(null)}
-        >
-          <div className="relative max-w-md w-full bg-slate-900 rounded-3xl p-4 border border-slate-700 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <span className="text-xs font-black text-white">Candidate Photo Preview</span>
-              <button 
-                type="button"
-                onClick={() => setPreviewPhotoUrl(null)}
-                className="p-1 rounded-xl text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X size={18} />
+      {/* ================= Photo preview ================= */}
+      {previewPhotoUrl && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4" onClick={() => setPreviewPhotoUrl(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="photo-preview-title" className="shm-menu w-full max-w-md overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+              <h2 id="photo-preview-title" className="flex items-center gap-2 font-display text-[15px] font-bold text-[#0B1B3A]">
+                <ImageIcon size={16} className="text-[#246BDE]" aria-hidden="true" /> Candidate photo
+              </h2>
+              <button type="button" onClick={() => setPreviewPhotoUrl(null)} aria-label="Close" className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#0F172A] ${FOCUS}`}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
-            <div className="pt-4 text-center">
+            <div className="bg-[#F8FAFC] p-5 text-center">
               <ProtectedImage
                 src={previewPhotoUrl}
                 alt="Candidate"
-                className="max-h-96 mx-auto rounded-2xl object-contain shadow-lg"
-                fallback={<span className="text-xs text-slate-400 font-mono">No Image</span>}
+                className="mx-auto max-h-96 rounded-lg object-contain shadow-sm"
+                fallback={<span className="font-mono text-xs text-slate-400">No Image</span>}
               />
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
     </div>
