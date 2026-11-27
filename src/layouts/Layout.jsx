@@ -153,6 +153,7 @@ export default function Layout() {
     if (p === '/admin/payroll' || p === '/payroll') return 'Payroll & Compensation';
     if (p.startsWith('/admin/careers')) return 'Careers & Job Applications';
     if (p === '/admin/requests') return 'Requests Management';
+    if (p === '/admin/leaves') return 'Leaves';
     if (p.startsWith('/admin/geo')) return 'Geofence Configuration';
     if (p.startsWith('/admin/security')) return 'Security Incidents & Overrides';
     return p.replace('/admin/', '').replace('/', '').replace(/-/g, ' ') || 'Workspace';
@@ -323,6 +324,7 @@ export default function Layout() {
               {nav({ to: '/admin/attendance', aliases: ['/admin/calendar'], icon: Clock, label: 'Attendance Log' })}
               {nav({ to: '/admin/shifts', icon: CalendarClock, label: 'Shifts' })}
               {nav({ to: '/admin/requests', icon: Inbox, label: 'Requests' })}
+              {nav({ to: '/admin/leaves', icon: Calendar, label: 'Leaves' })}
               {nav({ to: '/admin/tasks', icon: CheckSquare, label: 'Task Manager' })}
               {nav({ to: '/admin/rewards', aliases: ['/admin/performance'], icon: Award, label: 'Performance Points' })}
               {nav({ to: '/admin/payroll', icon: DollarSign, label: 'Payroll' })}

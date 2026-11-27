@@ -412,20 +412,18 @@ export async function verifyFileAccessPermission(user, filename) {
     };
   }
 
-  // 5. Task report attachments in `task_reports.attachment_urls`
-  const [taskRows] = await pool.query(
-    'SELECT user_id FROM task_reports WHERE attachment_urls LIKE ? LIMIT 1',
-    [`%${sanitizedFilename}%`]
-  );
-
-  if (taskRows.length > 0) {
-    const isOwner = taskRows[0].user_id === user.id;
-    return {
-      authorized: isOwner,
-      reason: isOwner ? null : 'Unauthorized: You do not have permission to access another employee\'s task deliverable.',
-      category: 'task_attachment'
-    };
-  }
+  // 5. Leave supporting documents: only the applicant (Admin/HR handled above)
+  try {
+    const [leaveRows] = await pool.query('SELECT user_id FROM leave_requests WHERE document_url = ? LIMIT 1', [targetUrl]);
+    if (leaveRows.length > 0) {
+      const isOwner = leaveRows[0].user_id === user.id;
+      return {
+        authorized: isOwner,
+        reason: isOwner ? null : 'Unauthorized: You do not have permission to access this leave document.',
+        category: 'leave_document'
+      };
+    }
+  } catch { /* document_url column not migrated yet */ }
 
   // 6. Job Applications: Only Admin & HR can view candidate resumes / photos
   const [jobRows] = await pool.query(

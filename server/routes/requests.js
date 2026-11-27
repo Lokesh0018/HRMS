@@ -663,6 +663,20 @@ router.post('/attendance', authenticateToken, async (req, res) => {
     return res.status(400).json({ error: "Type must be either 'Late Punch-In' or 'Early Check-Out'." });
   }
 
+  // requested_time is a TIME column: accept "10:30", "10:30:00", "10:30 AM", "10:30 AM IST" -> "HH:MM:SS"
+  const normalizeTime = (raw) => {
+    const m = String(raw).trim().toUpperCase().replace(/\s*IST$/, '').match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/);
+    if (!m) return null;
+    let h = Number(m[1]); const min = Number(m[2]); const sec = Number(m[3] || 0);
+    if (m[4]) { if (h < 1 || h > 12) return null; if (m[4] === 'PM' && h !== 12) h += 12; if (m[4] === 'AM' && h === 12) h = 0; }
+    if (h > 23 || min > 59 || sec > 59) return null;
+    return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  };
+  const timeValue = normalizeTime(requestedTime);
+  if (!timeValue) {
+    return res.status(400).json({ error: 'Please enter a valid time, e.g. 10:30 AM.' });
+  }
+
   // No punch-in requests on Sundays or company holidays
   if (type === 'Late Punch-In') {
     const holiday = await getHolidayForDate(String(date).slice(0, 10));
@@ -679,7 +693,7 @@ router.post('/attendance', authenticateToken, async (req, res) => {
     const [result] = await pool.query(
       `INSERT INTO attendance_requests (user_id, type, date, requested_time, reason, status)
        VALUES (?, ?, ?, ?, ?, 'Pending')`,
-      [req.user.id, type, date, requestedTime.trim(), reason.trim()]
+      [req.user.id, type, date, timeValue, reason.trim()]
     );
 
     const newRequestId = result.insertId;

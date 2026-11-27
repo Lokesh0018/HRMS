@@ -6,7 +6,8 @@ import {
   FileText, AlertCircle, Loader2, Sparkles, UserCheck, CheckCircle2,
   Flag, Award, Info, Search, Filter, User, Camera, ScanFace,
   Maximize2, X, ShieldCheck, Activity, Eye, Radio, ChevronDown,
-  XCircle, Check, Briefcase, CalendarDays, Laptop, RotateCcw
+  XCircle, Check, Briefcase, CalendarDays, Laptop, RotateCcw,
+  Pencil
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -677,6 +678,9 @@ export default function AttendanceLog() {
                   <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-amber-500" aria-hidden="true" />Late</span>
                   <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-rose-500" aria-hidden="true" />Absent</span>
                   <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-indigo-500" aria-hidden="true" />Leave</span>
+                  <span className="flex items-center gap-1.5"><span className="rounded border border-blue-200 bg-blue-50 px-1 text-[9.5px] font-bold text-blue-700" aria-hidden="true">PL</span>Paid leave</span>
+                  <span className="flex items-center gap-1.5"><span className="rounded border border-indigo-200 bg-indigo-50 px-1 text-[9.5px] font-bold text-indigo-700" aria-hidden="true">PEL</span>Paid emergency leave</span>
+                  <span className="flex items-center gap-1.5"><span className="rounded border border-rose-200 bg-rose-50 px-1 text-[9.5px] font-bold text-rose-700" aria-hidden="true">UL</span>Unpaid leave</span>
                 </>
               ) : (
                 <span className="flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full bg-[#246BDE]" aria-hidden="true" />Check-ins that day</span>
@@ -712,20 +716,25 @@ export default function AttendanceLog() {
                     const isWeekend = dayData?.isWeekend;
                     const hol = dayData?.holiday || holiday;
                     const isLate = dayData?.isLate ?? (dayData?.status_detail === 'Late' || dayData?.status === 'Late' || dayData?.status_detail === 'OutOfTime');
-                    const state = isPresent ? (isLate ? 'late' : 'present') : isAbsent ? 'absent' : hol ? 'holiday' : isLeave ? 'leave' : isWeekend ? 'weekend' : 'none';
+                    const leaveCode = dayData?.leave_code || dayData?.leave?.code || null;
+                    const paidCode = leaveCode === 'PL' || leaveCode === 'PEL';
+                    const state = isPresent ? (isLate ? 'late' : 'present') : (paidCode && (isAbsent || isLeave)) ? 'leave' : isAbsent ? 'absent' : hol ? 'holiday' : isLeave ? 'leave' : isWeekend ? 'weekend' : 'none';
+                    const codeBadge = state === 'leave' && paidCode
+                      ? { text: leaveCode, cls: leaveCode === 'PL' ? 'border-blue-200 bg-blue-100 text-blue-700' : 'border-indigo-200 bg-indigo-100 text-indigo-700' }
+                      : state === 'absent' && leaveCode === 'UL' ? { text: 'UL', cls: 'border-rose-200 bg-rose-100 text-rose-700' } : null;
                     const tone = {
                       present: 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100',
                       late: 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100',
                       absent: 'border-rose-200 bg-rose-50 text-rose-900 hover:bg-rose-100',
                       holiday: 'border-amber-200 bg-amber-50/60 text-amber-900 hover:bg-amber-100/70',
-                      leave: 'border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100',
+                      leave: leaveCode === 'PL' ? 'border-blue-200 bg-blue-50 text-blue-900 hover:bg-blue-100' : 'border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100',
                       weekend: 'border-slate-100 bg-slate-50 text-slate-400 hover:bg-slate-100',
                       none: 'border-slate-100 bg-white text-slate-600 hover:border-slate-200 hover:bg-slate-50'
                     }[state];
                     const label = {
                       present: dayData?.status_detail === 'OutOfTime' ? 'Out of time' : 'Present',
                       late: dayData?.status_detail === 'OutOfTime' ? 'Out of time' : 'Late',
-                      absent: 'Absent', holiday: hol?.name, leave: 'Leave', weekend: 'Off', none: ''
+                      absent: leaveCode === 'UL' ? 'Unpaid leave' : 'Absent', holiday: hol?.name, leave: leaveCode === 'PL' ? 'Paid leave' : leaveCode === 'PEL' ? 'Paid emergency leave' : 'Leave', weekend: 'Off', none: ''
                     }[state];
                     const dot = { present: 'bg-emerald-500', late: 'bg-amber-500', absent: 'bg-rose-500', leave: 'bg-indigo-500' }[state];
 
@@ -740,7 +749,7 @@ export default function AttendanceLog() {
                       >
                         <span className="flex items-center justify-between">
                           <span className={`text-xs font-semibold tabular-nums ${isToday ? 'text-[#1A56B7]' : ''}`}>{item.dayNumber}</span>
-                          {hol ? <Flag size={11} className="text-amber-600" aria-hidden="true" /> : dot ? <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" /> : null}
+                          {codeBadge ? <span className={`rounded border px-1 text-[9px] font-bold leading-[14px] ${codeBadge.cls}`} aria-hidden="true">{codeBadge.text}</span> : hol ? <Flag size={11} className="text-amber-600" aria-hidden="true" /> : dot ? <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" /> : null}
                         </span>
                         {label && <span className="truncate text-[9.5px] font-semibold leading-tight sm:text-[10.5px]">{label}</span>}
                         {(state === 'present' || state === 'late') && dayData?.check_in_time && (
@@ -849,6 +858,13 @@ export default function AttendanceLog() {
                   );
                 })}
               </dl>
+              )}
+              {(loadingUserCalendar || userCalendarData) && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3 text-[11px] text-slate-600 sm:px-5">
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">PL · Paid leave: {loadingUserCalendar ? '–' : (userCalendarData?.totalPaidLeaves ?? 0)}</span>
+                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700">PEL · Paid emergency: {loadingUserCalendar ? '–' : (userCalendarData?.totalPaidEmergency ?? 0)}</span>
+                  <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-semibold text-rose-700">UL · Unpaid leave: {loadingUserCalendar ? '–' : (userCalendarData?.totalUnpaidLeaves ?? 0)}</span>
+                </div>
               )}
             </section>
           )}
@@ -1074,7 +1090,7 @@ export default function AttendanceLog() {
                               value={adjust.time}
                               onChange={(e) => setAdjust((x) => ({ ...x, time: e.target.value, error: '', saved: '' }))}
                               title="Click to change the punch-in time"
-                              className="-mx-1 w-[calc(100%+8px)] cursor-pointer rounded bg-transparent px-1 font-mono font-semibold text-[#0F172A] outline-none hover:bg-white focus:bg-white focus:ring-2 focus:ring-[#246BDE]/20"
+                              className="mt-0.5 h-8 w-full cursor-pointer rounded-md border border-slate-200 bg-white px-1.5 font-mono text-[12.5px] font-semibold text-[#0F172A] outline-none hover:border-[#9CC0F5] focus:border-[#246BDE] focus:ring-2 focus:ring-[#246BDE]/20"
                             />
                           ) : (
                             <span className="font-mono font-semibold text-[#0F172A]">{formatToIST12h(punch.punch_in_time || punch.check_in_time || punch.daily_photo_timestamp)}</span>
@@ -1090,7 +1106,7 @@ export default function AttendanceLog() {
                               value={adjust.status}
                               onChange={(e) => setAdjust((x) => ({ ...x, status: e.target.value, error: '', saved: '' }))}
                               title="Click to change the status"
-                              className={`-mx-1 w-[calc(100%+8px)] cursor-pointer rounded bg-transparent px-0.5 font-semibold outline-none hover:bg-white focus:bg-white focus:ring-2 focus:ring-[#246BDE]/20 ${adjust.status === 'Late' ? 'text-amber-700' : 'text-emerald-700'}`}
+                              className={`mt-0.5 h-8 w-full cursor-pointer rounded-md border border-slate-200 bg-white px-1 text-[12.5px] font-semibold outline-none hover:border-[#9CC0F5] focus:border-[#246BDE] focus:ring-2 focus:ring-[#246BDE]/20 ${adjust.status === 'Late' ? 'text-amber-700' : 'text-emerald-700'}`}
                             >
                               <option value="Present">On time</option>
                               <option value="Late">Late</option>
@@ -1102,6 +1118,12 @@ export default function AttendanceLog() {
                       </div>
                     </dl>
 
+                    {canEdit && !dirty && !adjust.error && !adjust.saved && (
+                      <p className="mt-2.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+                        <Pencil size={12} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
+                        Change the time or status above, then save.{punch.status_override ? ' Status was set manually.' : ''}
+                      </p>
+                    )}
                     {canEdit && (dirty || adjust.error || adjust.saved) && (
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                         <p className="min-w-0 text-xs" aria-live="polite">

@@ -25,6 +25,7 @@ import TaskManager from './pages/admin/TaskManager';
 import AdminPayroll from './pages/admin/AdminPayroll';
 import AdminCareers from './pages/admin/AdminCareers';
 import AdminRequests from './pages/admin/AdminRequests';
+import AdminLeaves from './pages/admin/AdminLeaves';
 import GeoConfig from './pages/admin/GeoConfig';
 import SecurityAlerts from './pages/admin/SecurityAlerts';
 import PerformancePointsManager from './pages/admin/PerformancePointsManager';
@@ -77,6 +78,7 @@ function App() {
               <Route path="/admin/job-postings" element={<AdminCareers />} />
               <Route path="/admin/job-applications" element={<AdminCareers />} />
               <Route path="/admin/requests" element={<AdminRequests />} />
+              <Route path="/admin/leaves" element={<AdminLeaves />} />
               <Route path="/admin/leave-requests" element={<AdminRequests />} />
               <Route path="/admin/attendance-requests" element={<AdminRequests />} />
               <Route path="/admin/field-requests" element={<AdminRequests />} />
