@@ -1,17 +1,127 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  CheckSquare, Plus, Search, Filter, MessageSquare,
-  Clock, CheckCircle, AlertCircle, Loader2, User, Save, X,
-  Calendar, FileText, Send, Paperclip, ChevronRight, Award, ExternalLink,
-  CheckCircle2, Sparkles, AlertTriangle, ThumbsUp, RefreshCw, Pencil, Download
+  CheckSquare, Plus, MessageSquare, Clock, Loader2, Save, Calendar, FileText,
+  Send, Paperclip, CheckCircle2, AlertTriangle, Pencil, Download, Eye, ListTodo,
+  Inbox, ClipboardCheck
 } from 'lucide-react';
 import { api } from '../../api/client';
-import { useTheme } from '../../context/ThemeContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
-import { downloadProtectedFile, viewProtectedFile } from '../../utils/fileClient';
+
+/* ------------------------------------------------------------------ */
+/* Presentation helpers                                                */
+/* ------------------------------------------------------------------ */
+
+const FIELD =
+  'h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+
+const LABEL = 'mb-1.5 block text-xs font-semibold text-slate-700';
+
+const SMALL_FIELD =
+  'h-9 cursor-pointer rounded-lg border border-slate-200 bg-[#F8FAFC] text-xs font-medium text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+
+// Keys mirror the original status switch; unknown statuses fall back to "Assigned"
+const STATUS_STYLE = {
+  Approved: { label: 'Approved', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
+  Completed: { label: 'Approved', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
+  'Under Review': { label: 'Under Review', cls: 'border-amber-200 bg-amber-50 text-amber-800', dot: 'bg-amber-500' },
+  'In Progress': { label: 'In Progress', cls: 'border-blue-200 bg-blue-50 text-[#1A56B7]', dot: 'bg-[#246BDE]' },
+  Pending: { label: 'Pending', cls: 'border-slate-200 bg-slate-50 text-slate-700', dot: 'bg-slate-400' },
+  Rejected: { label: 'Rejected', cls: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
+  Assigned: { label: 'Assigned', cls: 'border-blue-200 bg-blue-50 text-[#1A56B7]', dot: 'bg-blue-400' }
+};
+
+function StatusPill({ status }) {
+  const s = STATUS_STYLE[status] || STATUS_STYLE.Assigned;
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${s.cls}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} aria-hidden="true" />
+      {s.label}
+    </span>
+  );
+}
+
+const PRIORITY_STYLE = {
+  Urgent: 'border-rose-300 bg-rose-100 text-rose-800',
+  High: 'border-rose-200 bg-rose-50 text-rose-700',
+  Medium: 'border-amber-200 bg-amber-50 text-amber-800',
+  Low: 'border-slate-200 bg-slate-50 text-slate-600'
+};
+
+function PriorityPill({ priority }) {
+  return (
+    <span className={`inline-flex whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold ${PRIORITY_STYLE[priority] || 'border-blue-200 bg-blue-50 text-[#1A56B7]'}`}>
+      {priority}
+    </span>
+  );
+}
+
+const DATE_FILTER_OPTIONS = [
+  { value: 'all', label: 'All time' },
+  { value: 'today', label: 'Today' },
+  { value: '7days', label: 'Last 7 days' },
+  { value: '1month', label: 'Last 1 month' },
+  { value: 'specific', label: 'Specific date' }
+];
+
+function DateFilter({ idPrefix, value, onChange, specificDate, onSpecificChange }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label htmlFor={`${idPrefix}-range`} className="sr-only">Date range</label>
+      <div className="relative">
+        <Calendar size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        <select
+          id={`${idPrefix}-range`}
+          value={value}
+          onChange={onChange}
+          className={`${SMALL_FIELD} pl-8 pr-3`}
+        >
+          {DATE_FILTER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </div>
+      {value === 'specific' && (
+        <>
+          <label htmlFor={`${idPrefix}-date`} className="sr-only">Date</label>
+          <input
+            id={`${idPrefix}-date`}
+            type="date"
+            value={specificDate}
+            onChange={onSpecificChange}
+            className={`${SMALL_FIELD} px-3`}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+function CardHeader({ icon, title, subtitle, children }) {
+  return (
+    <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="flex min-w-0 items-start gap-2.5">
+        {React.createElement(icon, { size: 18, className: 'mt-0.5 shrink-0 text-[#246BDE]', 'aria-hidden': true })}
+        <div className="min-w-0">
+          <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{title}</h2>
+          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function EmptyState({ icon, title, hint }) {
+  return (
+    <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
+        {React.createElement(icon, { size: 20, 'aria-hidden': true })}
+      </span>
+      <p className="mt-3 text-sm font-semibold text-[#0F172A]">{title}</p>
+      {hint && <p className="mt-1 max-w-sm text-xs text-slate-500">{hint}</p>}
+    </div>
+  );
+}
 
 export default function TaskManager() {
-  const { themeConfig } = useTheme();
 
   // Tabs: 'assign' (Assign Task & Active Queue) | 'reports' (Submitted Reports)
   const [activeTab, setActiveTab] = useState('assign');
@@ -86,20 +196,7 @@ export default function TaskManager() {
     setTimeout(() => setFeedback({ type: '', text: '' }), 6000);
   };
 
-  // Helper to extract attachments safely
-  const getAttachments = (rep) => {
-    if (!rep || !rep.attachment_urls) return [];
-    if (Array.isArray(rep.attachment_urls)) return rep.attachment_urls;
-    if (typeof rep.attachment_urls === 'string') {
-      try {
-        const parsed = JSON.parse(rep.attachment_urls);
-        return Array.isArray(parsed) ? parsed : [parsed];
-      } catch {
-        return [rep.attachment_urls];
-      }
-    }
-    return [];
-  };
+
 
   // --- ASSIGN NEW TASK ---
   const handleAssignTask = async (e) => {
@@ -234,133 +331,139 @@ export default function TaskManager() {
     return filterByDate(reports, reportDateFilter, reportSpecificDate, 'created_at');
   }, [reports, reportDateFilter, reportSpecificDate]);
 
-  const renderStatusBadge = (status) => {
-    switch (status) {
-      case 'Approved':
-      case 'Completed':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 inline-flex items-center gap-1 shadow-2xs">
-            <CheckCircle2 size={11} className="text-emerald-600" />
-            <span>Approved</span>
-          </span>
-        );
-      case 'Under Review':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-300 inline-flex items-center gap-1 shadow-2xs">
-            <Clock size={11} className="text-purple-600 animate-pulse" />
-            <span>Under Review</span>
-          </span>
-        );
-      case 'In Progress':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-cyan-100 text-cyan-800 border border-cyan-300 inline-flex items-center gap-1 shadow-2xs">
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-ping"></span>
-            <span>In Progress</span>
-          </span>
-        );
-      case 'Pending':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 inline-flex items-center gap-1 shadow-2xs">
-            <AlertTriangle size={11} className="text-amber-600" />
-            <span>Pending</span>
-          </span>
-        );
-      case 'Assigned':
-      default:
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-300 inline-flex items-center gap-1 shadow-2xs">
-            <Sparkles size={11} className="text-blue-600" />
-            <span>Assigned</span>
-          </span>
-        );
-    }
-  };
+  const renderStatusBadge = (status) => <StatusPill status={status} />;
+
+  const activeCount = tasks.filter((t) => t.status === 'Assigned' || t.status === 'In Progress').length;
+  const reviewCount = tasks.filter((t) => t.status === 'Under Review').length;
+  const approvedCount = tasks.filter((t) => t.status === 'Approved' || t.status === 'Completed').length;
+  const taskFilterLabel = taskDateFilter === 'today' ? 'Today' : taskDateFilter;
+
+  const renderStatusSelect = (task, extraClass = '') => (
+    <div className={`flex items-center gap-2 ${extraClass}`}>
+      <label htmlFor={`task-status-${task.id}`} className="sr-only">Status for {task.title}</label>
+      <select
+        id={`task-status-${task.id}`}
+        value={task.status}
+        disabled={actionLoadingId === `task-${task.id}`}
+        onChange={(e) => handleUpdateTaskStatus(task.id, e.target.value)}
+        className={`${SMALL_FIELD} px-2.5 disabled:cursor-not-allowed disabled:opacity-60`}
+      >
+        <option value="Assigned">Assigned</option>
+        <option value="In Progress">In Progress</option>
+        <option value="Under Review">Under Review</option>
+        <option value="Approved">Approved</option>
+        <option value="Pending">Pending</option>
+      </select>
+
+      {actionLoadingId === `task-${task.id}` && (
+        <Loader2 size={14} className="shrink-0 animate-spin text-[#246BDE]" aria-label="Updating status" />
+      )}
+    </div>
+  );
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-7xl mx-auto pb-12">
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
 
-      {/* Header */}
-      <div className="vibrant-glass-card p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-cyan-400/15 via-blue-500/10 to-transparent rounded-full blur-3xl pointer-events-none"></div>
+      {/* ================= Banner ================= */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
+        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
+        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
 
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="p-2 rounded-2xl shadow-xs" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <CheckSquare size={20} />
+        <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="max-w-2xl space-y-1.5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+              <CheckSquare size={12} className="text-blue-300" aria-hidden="true" />
+              Deliverables and reviews
             </div>
-            <span className="text-xs font-black uppercase tracking-widest" style={{ color: themeConfig.primary }}>
-              Deliverables & Milestones Management
-            </span>
+            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Task manager</h1>
+            <p className="text-xs text-slate-300 lg:text-sm">
+              Assign tasks to staff and interns, track their progress, and review submitted reports.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
-            Task Orchestration & Review
-          </h1>
-          <p className="text-slate-500 text-xs sm:text-sm mt-1 font-medium">
-            Assign company goals, monitor execution across Employees & Interns, and verify submitted completion reports.
-          </p>
+
+          <div role="tablist" aria-label="Task manager view" className="inline-flex w-full shrink-0 rounded-lg border border-white/15 bg-white/10 p-0.5 text-xs sm:w-auto">
+            {[
+              { value: 'assign', label: 'Assign and queue', icon: Plus },
+              { value: 'reports', label: 'Submitted reports', icon: FileText, count: reports.length }
+            ].map((t) => {
+              const on = activeTab === t.value;
+              return (
+                <button
+                  key={t.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setActiveTab(t.value)}
+                  className={`inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3.5 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:flex-none ${on ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'font-medium text-slate-200 hover:bg-white/10 hover:text-white'}`}
+                >
+                  {React.createElement(t.icon, { size: 14, 'aria-hidden': true })}
+                  {t.label}
+                  {t.count !== undefined && (
+                    <span className={`min-w-[20px] rounded-full px-1.5 text-center text-[10px] font-bold leading-[18px] tabular-nums ${on ? 'bg-[#246BDE] text-white' : 'bg-white/15 text-slate-100'}`}>{t.count}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
+      </section>
 
-        {/* 2 Tabs Navigator in Header */}
-        <div className="flex bg-white/90 p-1.5 rounded-2xl border border-slate-200 shadow-xs relative z-10">
-          <button
-            type="button"
-            onClick={() => setActiveTab('assign')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${activeTab === 'assign'
-              ? 'bg-slate-950 text-cyan-300 shadow-sm'
-              : 'text-slate-600 hover:text-slate-950'
-              }`}
-          >
-            <Plus size={14} />
-            <span>Assign Task & Queue</span>
-          </button>
+      {/* ================= Summary cards ================= */}
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5" aria-label="Task summary">
+        {[
+          { label: 'Total tasks', value: tasks.length, note: `${employees.length} assignable members`, icon: ListTodo, tone: 'bg-blue-50 text-[#246BDE] border-blue-100' },
+          { label: 'Active', value: activeCount, note: 'Assigned or in progress', icon: Clock, tone: 'bg-indigo-50 text-indigo-600 border-indigo-100' },
+          { label: 'Under review', value: reviewCount, note: `${reports.length} reports submitted`, icon: ClipboardCheck, tone: 'bg-amber-50 text-amber-600 border-amber-100' },
+          { label: 'Approved', value: approvedCount, note: 'Approved or completed', icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-600 border-emerald-100' }
+        ].map((c) => (
+          <div key={c.label} className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{c.label}</span>
+                {loading
+                  ? <span className="mt-1.5 block h-7 w-12 animate-pulse rounded-md bg-slate-100" />
+                  : <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#0F172A]">{c.value}</p>}
+              </div>
+              <span className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border sm:flex ${c.tone}`}>
+                {React.createElement(c.icon, { size: 19, 'aria-hidden': true })}
+              </span>
+            </div>
+            <p className="mt-3 truncate border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">{c.note}</p>
+          </div>
+        ))}
+      </section>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('reports')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${activeTab === 'reports'
-              ? 'bg-slate-950 text-cyan-300 shadow-sm'
-              : 'text-slate-600 hover:text-slate-950'
-              }`}
-          >
-            <FileText size={14} />
-            <span>Submitted Reports ({reports.length})</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Notifications */}
+      {/* ================= Feedback ================= */}
       {feedback.text && (
-        <div className={`p-4 rounded-3xl text-xs sm:text-sm font-bold flex items-center gap-2.5 shadow-sm animate-in fade-in ${feedback.type === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-          }`}>
-          {feedback.type === 'error' ? <AlertTriangle size={18} className="shrink-0 text-red-600" /> : <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />}
+        <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${feedback.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}
+        >
+          {feedback.type === 'error'
+            ? <AlertTriangle size={16} className="shrink-0 text-rose-600" aria-hidden="true" />
+            : <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden="true" />}
           <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* TAB 1: ASSIGN TASK & ACTIVE QUEUE */}
-      {/* ========================================================================= */}
+      {/* ================= TAB 1: Assign task & queue ================= */}
       {activeTab === 'assign' && (
-        <div className="space-y-8">
+        <div className="flex flex-col gap-6">
 
-          {/* Card 1: Assign Task Form */}
-          <div className="vibrant-glass-card p-6 sm:p-8 space-y-6">
-            <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-              <div className="p-2 rounded-xl" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-                <Plus size={16} />
-              </div>
-              <h2 className="text-base font-black text-slate-950">Create & Assign New Deliverable</h2>
-            </div>
+          {/* Assign form */}
+          <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <CardHeader icon={Plus} title="Assign a task" subtitle="The employee is notified by email when the task is assigned." />
 
-            <form onSubmit={handleAssignTask} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <form onSubmit={handleAssignTask} className="space-y-4 px-5 py-5 sm:px-6">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Assign to Employee / Intern *</label>
+                  <label htmlFor="tm-user" className={LABEL}>Assign to <span className="text-rose-600">*</span></label>
                   <select
+                    id="tm-user"
                     required
                     value={newTaskForm.userId}
                     onChange={(e) => setNewTaskForm({ ...newTaskForm, userId: e.target.value })}
-                    className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-bold text-slate-900 shadow-2xs cursor-pointer"
+                    className={`${FIELD} cursor-pointer`}
                   >
                     {employees.map(emp => (
                       <option key={emp.id} value={emp.id}>
@@ -371,430 +474,332 @@ export default function TaskManager() {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Task Deliverable Title *</label>
+                  <label htmlFor="tm-title" className={LABEL}>Task title <span className="text-rose-600">*</span></label>
                   <input
+                    id="tm-title"
                     type="text"
                     required
                     maxLength={150}
                     value={newTaskForm.title}
                     onChange={(e) => setNewTaskForm({ ...newTaskForm, title: e.target.value })}
                     placeholder="e.g. Implement OAuth2 Refresh Token Rotation"
-                    className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none font-semibold text-slate-900 shadow-2xs"
+                    className={FIELD}
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Priority</label>
-                    <select
-                      value={newTaskForm.priority}
-                      onChange={(e) => setNewTaskForm({ ...newTaskForm, priority: e.target.value })}
-                      className="w-full p-3 bg-white border border-slate-200 rounded-2xl outline-none font-bold cursor-pointer text-slate-900 shadow-2xs"
-                    >
-                      <option value="Low">Low</option>
-                      <option value="Medium">Medium</option>
-                      <option value="High">High</option>
-                      <option value="Urgent">Urgent</option>
-                    </select>
-                  </div>
+                <div>
+                  <label htmlFor="tm-priority" className={LABEL}>Priority</label>
+                  <select
+                    id="tm-priority"
+                    value={newTaskForm.priority}
+                    onChange={(e) => setNewTaskForm({ ...newTaskForm, priority: e.target.value })}
+                    className={`${FIELD} cursor-pointer`}
+                  >
+                    <option value="Low">Low</option>
+                    <option value="Medium">Medium</option>
+                    <option value="High">High</option>
+                    <option value="Urgent">Urgent</option>
+                  </select>
+                </div>
 
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Due Date</label>
-                    <input
-                      type="date"
-                      value={newTaskForm.dueDate}
-                      onChange={(e) => setNewTaskForm({ ...newTaskForm, dueDate: e.target.value })}
-                      className="w-full p-3 bg-white border border-slate-200 rounded-2xl outline-none font-semibold text-slate-900 cursor-pointer shadow-2xs"
-                    />
-                  </div>
+                <div>
+                  <label htmlFor="tm-due" className={LABEL}>Due date</label>
+                  <input
+                    id="tm-due"
+                    type="date"
+                    value={newTaskForm.dueDate}
+                    onChange={(e) => setNewTaskForm({ ...newTaskForm, dueDate: e.target.value })}
+                    className={`${FIELD} cursor-pointer`}
+                  />
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Task Specification & Guidelines</label>
+                <div className="flex items-center justify-between">
+                  <label htmlFor="tm-desc" className={LABEL}>Description and guidelines</label>
+                  <span className="mb-1.5 text-[11px] tabular-nums text-slate-400">{newTaskForm.description.length}/2000</span>
+                </div>
                 <textarea
-                  rows={2}
+                  id="tm-desc"
+                  rows={3}
                   maxLength={2000}
                   value={newTaskForm.description}
                   onChange={(e) => setNewTaskForm({ ...newTaskForm, description: e.target.value })}
                   placeholder="Outline key acceptance criteria, branch names, and expected deliverable output..."
-                  className="w-full p-3 bg-white border border-slate-200 focus:border-blue-600 rounded-2xl outline-none resize-none font-medium text-slate-900 shadow-2xs"
+                  className="w-full resize-none rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
                 />
               </div>
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end border-t border-slate-100 pt-4">
                 <button
                   type="submit"
                   disabled={assigning}
-                  className="px-6 py-3 rounded-2xl text-white font-black shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-all text-xs hover:scale-102 active:scale-98"
-                  style={{ background: themeConfig.gradient }}
+                  className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                 >
-                  {assigning ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
-                  <span>Dispatch Task & Trigger Email</span>
+                  {assigning ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
+                  <span>Assign task and notify</span>
                 </button>
               </div>
             </form>
-          </div>
+          </section>
 
-          {/* Card 2: Assigned Tasks List with Date Filter */}
-          <div className="vibrant-glass-card p-6 sm:p-8 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-black text-slate-950">Assigned Tasks Queue</h3>
-                <p className="text-xs text-slate-500 font-medium">Manage and review live statuses for all Employee and Intern tasks.</p>
+          {/* Task queue */}
+          <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <CardHeader icon={ListTodo} title="Assigned tasks" subtitle="Live status of every staff and intern task. Change a status inline.">
+              <DateFilter
+                idPrefix="tm-task-filter"
+                value={taskDateFilter}
+                onChange={(e) => setTaskDateFilter(e.target.value)}
+                specificDate={taskSpecificDate}
+                onSpecificChange={(e) => setTaskSpecificDate(e.target.value)}
+              />
+            </CardHeader>
+
+            {loading ? (
+              <div className="space-y-2 p-5 sm:p-6" aria-busy="true">
+                <span className="sr-only">Loading tasks queue…</span>
+                {[0, 1, 2, 3].map((i) => <div key={i} className="h-14 animate-pulse rounded-lg bg-slate-100" />)}
               </div>
+            ) : filteredTasks.length === 0 ? (
+              <EmptyState
+                icon={Inbox}
+                title="No tasks in this range"
+                hint={`No tasks match the selected date range (${taskFilterLabel}).`}
+              />
+            ) : (
+              <>
+                {/* Desktop table */}
+                <div className="hidden lg:block">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <th scope="col" className="px-5 py-3">Task</th>
+                        <th scope="col" className="px-4 py-3">Assigned to</th>
+                        <th scope="col" className="px-4 py-3">Priority</th>
+                        <th scope="col" className="px-4 py-3">Due date</th>
+                        <th scope="col" className="px-4 py-3">Status</th>
+                        <th scope="col" className="px-5 py-3">Assigned on</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredTasks.map(task => (
+                        <tr key={task.id} className="transition-colors hover:bg-slate-50/70">
+                          <td className="max-w-md px-5 py-3">
+                            <span className="block text-[13px] font-semibold text-[#0F172A]">{task.title}</span>
+                            {task.description && (
+                              <p className="mt-0.5 max-w-sm truncate text-[11px] text-slate-500">{task.description}</p>
+                            )}
+                          </td>
 
-              {/* Date Filter Dropdown */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-2xl px-3.5 py-1.5 shadow-2xs">
-                  <Calendar size={14} style={{ color: themeConfig.primary }} />
-                  <span className="text-[11px] font-bold text-slate-500">Filter Date:</span>
-                  <select
-                    value={taskDateFilter}
-                    onChange={(e) => setTaskDateFilter(e.target.value)}
-                    className="bg-transparent text-xs font-bold text-slate-900 outline-none cursor-pointer"
-                  >
-                    <option value="all">All Time (Default)</option>
-                    <option value="today">Today</option>
-                    <option value="7days">Last 7 Days</option>
-                    <option value="1month">Last 1 Month</option>
-                    <option value="specific">Specific Date</option>
-                  </select>
+                          <td className="px-4 py-3">
+                            <span className="block text-[13px] font-medium text-[#0F172A]">{task.employee_name || 'Staff Member'}</span>
+                            <span className="text-[11px] text-slate-500">
+                              {task.employee_role || 'Staff'} {task.emp_code ? `• ${task.emp_code}` : ''}
+                            </span>
+                          </td>
+
+                          <td className="px-4 py-3">
+                            <PriorityPill priority={task.priority} />
+                          </td>
+
+                          <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
+                            {task.due_date ? new Date(task.due_date).toLocaleDateString() : '--'}
+                          </td>
+
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <StatusPill status={task.status} />
+                              {renderStatusSelect(task)}
+                            </div>
+                          </td>
+
+                          <td className="whitespace-nowrap px-5 py-3 tabular-nums text-slate-500">
+                            {new Date(task.created_at).toLocaleDateString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
 
-                {taskDateFilter === 'specific' && (
-                  <input
-                    type="date"
-                    value={taskSpecificDate}
-                    onChange={(e) => setTaskSpecificDate(e.target.value)}
-                    className="bg-white border border-slate-200 rounded-2xl px-3.5 py-1.5 text-xs font-bold text-slate-900 outline-none cursor-pointer shadow-2xs"
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* Tasks Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-100/60 border-b border-slate-200 text-[11px] font-black text-slate-500 uppercase tracking-wider">
-                    <th className="py-3.5 px-4 rounded-l-xl">Task Details</th>
-                    <th className="py-3.5 px-4">Assigned Member</th>
-                    <th className="py-3.5 px-4">Priority</th>
-                    <th className="py-3.5 px-4">Due Date</th>
-                    <th className="py-3.5 px-4">Status & Quick Action</th>
-                    <th className="py-3.5 px-4 rounded-r-xl">Assigned On</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-medium">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={6} className="py-16 text-center text-slate-400 font-bold">
-                        <Loader2 size={24} className="animate-spin mx-auto mb-2 text-cyan-600" />
-                        <span>Loading tasks queue...</span>
-                      </td>
-                    </tr>
-                  ) : filteredTasks.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-16 text-center text-slate-400 font-bold">
-                        No tasks match the selected date range ({taskDateFilter === 'today' ? 'Today' : taskDateFilter}).
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredTasks.map(task => (
-                      <tr key={task.id} className="hover:bg-white/60 transition-colors">
-                        <td className="py-3.5 px-4">
-                          <strong className="text-slate-950 block font-black">{task.title}</strong>
+                {/* Mobile / tablet cards */}
+                <ul className="divide-y divide-slate-100 lg:hidden">
+                  {filteredTasks.map(task => (
+                    <li key={task.id} className="space-y-2.5 px-5 py-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className="block text-[13px] font-semibold text-[#0F172A]">{task.title}</span>
                           {task.description && (
-                            <p className="text-[11px] text-slate-500 truncate max-w-sm mt-0.5">{task.description}</p>
+                            <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">{task.description}</p>
                           )}
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          <strong className="text-slate-900 block font-bold">{task.employee_name || 'Staff Member'}</strong>
-                          <span className="text-[10px] font-bold text-slate-400">
-                            {task.employee_role || 'Staff'} {task.emp_code ? `• ${task.emp_code}` : ''}
-                          </span>
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${task.priority === 'Urgent' ? 'bg-rose-100 text-rose-800 border border-rose-200' :
-                            task.priority === 'High' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
-                              task.priority === 'Low' ? 'bg-slate-100 text-slate-700 border border-slate-200' :
-                                'bg-blue-100 text-blue-800 border border-blue-200'
-                            }`}>
-                            {task.priority}
-                          </span>
-                        </td>
-
-                        <td className="py-3.5 px-4 font-mono text-[11px] text-slate-700 font-semibold">
-                          {task.due_date ? new Date(task.due_date).toLocaleDateString() : '--'}
-                        </td>
-
-                        {/* Interactive Status Selector for Admin / HR */}
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-2">
-                            <select
-                              value={task.status}
-                              disabled={actionLoadingId === `task-${task.id}`}
-                              onChange={(e) => handleUpdateTaskStatus(task.id, e.target.value)}
-                              className="p-1.5 bg-white border border-slate-200 rounded-xl text-[11px] font-bold text-slate-800 shadow-2xs outline-none cursor-pointer focus:border-blue-500"
-                            >
-                              <option value="Assigned">Assigned</option>
-                              <option value="In Progress">In Progress</option>
-                              <option value="Under Review">Under Review</option>
-                              <option value="Approved">Approved</option>
-                              <option value="Pending">Pending</option>
-                            </select>
-
-                            {actionLoadingId === `task-${task.id}` && (
-                              <Loader2 size={14} className="animate-spin text-cyan-600 shrink-0" />
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="py-3.5 px-4 font-mono text-[11px] text-slate-400">
-                          {new Date(task.created_at).toLocaleDateString()}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                        </div>
+                        <PriorityPill priority={task.priority} />
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        <span className="font-medium text-[#0F172A]">{task.employee_name || 'Staff Member'}</span>
+                        {' · '}{task.employee_role || 'Staff'} {task.emp_code ? `• ${task.emp_code}` : ''}
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] tabular-nums text-slate-500">
+                        <span>Due: <span className="text-slate-700">{task.due_date ? new Date(task.due_date).toLocaleDateString() : '--'}</span></span>
+                        <span>Assigned on: <span className="text-slate-700">{new Date(task.created_at).toLocaleDateString()}</span></span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusPill status={task.status} />
+                        {renderStatusSelect(task)}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
 
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* TAB 2: SUBMITTED REPORTS & REVIEW */}
-      {/* ========================================================================= */}
+      {/* ================= TAB 2: Submitted reports ================= */}
       {activeTab === 'reports' && (
-        <div className="vibrant-glass-card p-6 sm:p-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-            <div>
-              <h2 className="text-base font-black text-slate-950">Submitted Deliverables & Employee Reports</h2>
-              <p className="text-xs text-slate-500 font-medium">Review deliverables, inspect uploaded proof documents, and provide formal supervisory feedback.</p>
-            </div>
+        <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <CardHeader icon={FileText} title="Submitted reports" subtitle="Review deliverables, open uploaded documents, and leave a remark.">
+            <DateFilter
+              idPrefix="tm-report-filter"
+              value={reportDateFilter}
+              onChange={(e) => setReportDateFilter(e.target.value)}
+              specificDate={reportSpecificDate}
+              onSpecificChange={(e) => setReportSpecificDate(e.target.value)}
+            />
+          </CardHeader>
 
-            {/* Date Filter Dropdown */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-2xl px-3.5 py-1.5 shadow-2xs">
-                <Calendar size={14} style={{ color: themeConfig.primary }} />
-                <span className="text-[11px] font-bold text-slate-500">Filter Date:</span>
-                <select
-                  value={reportDateFilter}
-                  onChange={(e) => setReportDateFilter(e.target.value)}
-                  className="bg-transparent text-xs font-bold text-slate-900 outline-none cursor-pointer"
-                >
-                  <option value="all">All Time (Default)</option>
-                  <option value="today">Today</option>
-                  <option value="7days">Last 7 Days</option>
-                  <option value="1month">Last 1 Month</option>
-                  <option value="specific">Specific Date</option>
-                </select>
-              </div>
-
-              {reportDateFilter === 'specific' && (
-                <input
-                  type="date"
-                  value={reportSpecificDate}
-                  onChange={(e) => setReportSpecificDate(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-2xl px-3.5 py-1.5 text-xs font-bold text-slate-900 outline-none cursor-pointer shadow-2xs"
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-4">
+          <div className="space-y-4 p-5 sm:p-6">
             {filteredReports.length === 0 ? (
-              <div className="py-16 text-center text-slate-400 font-bold">
-                No submitted reports found for the selected timeframe.
-              </div>
+              <EmptyState
+                icon={Inbox}
+                title="No submitted reports"
+                hint="No submitted reports found for the selected timeframe."
+              />
             ) : (
               filteredReports.map((rep) => {
                 const hasExistingRemark = Boolean(rep.admin_remarks && rep.admin_remarks.trim().length > 0);
                 const isEditingThisRemark = editingRemarkId === rep.id;
                 const isApproved = rep.status === 'Approved' || rep.task_status === 'Approved' || rep.task_status === 'Completed';
-                const attachments = getAttachments(rep);
 
                 return (
-                  <div key={rep.id} className="p-6 rounded-3xl bg-white border border-slate-200/80 shadow-xs space-y-4 hover:border-slate-300 transition-all">
+                  <article key={rep.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
 
                     {/* Header */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 text-xs">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <strong className="text-slate-950 font-black text-sm">{rep.task_title || 'General Task Report'}</strong>
+                    <div className="flex flex-col justify-between gap-2 border-b border-slate-100 bg-[#F8FAFC] px-4 py-3 sm:flex-row sm:items-start sm:px-5">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-display text-[14px] font-bold text-[#0B1B3A]">{rep.task_title || 'General Task Report'}</h3>
                           {renderStatusBadge(rep.status || rep.task_status || 'Under Review')}
                         </div>
-                        <span className="text-[11px] font-bold text-slate-500 mt-0.5 block">
-                          Submitted by: <strong className="text-slate-800">{rep.employee_name || rep.user_full_name || 'Member'}</strong> ({rep.employee_role || 'Staff'})
+                        <span className="mt-0.5 block text-[11px] text-slate-500">
+                          Submitted by <span className="font-semibold text-slate-700">{rep.employee_name || rep.user_full_name || 'Member'}</span> ({rep.employee_role || 'Staff'})
                         </span>
                       </div>
-                      <span className="font-mono text-slate-400 text-[11px] font-semibold">
+                      <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-slate-500">
+                        <Clock size={12} aria-hidden="true" />
                         {new Date(rep.created_at).toLocaleString()}
                       </span>
                     </div>
 
-                    {/* Report Text Description */}
-                    <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap font-medium">{rep.report_text}</p>
+                    <div className="space-y-4 px-4 py-4 sm:px-5">
+                      {/* Report text */}
+                      <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700">{rep.report_text}</p>
 
-                    {/* ========================================================= */}
-                    {/* ATTACHED DOCUMENTS DISPLAY (View / Download) */}
-                    {/* ========================================================= */}
-                    <div className="pt-2">
-                      {attachments.length > 0 ? (
-                        <div className="space-y-1.5">
-                          <span className="text-[11px] font-black text-slate-600 flex items-center gap-1.5">
-                            <Paperclip size={13} className="text-blue-600" />
-                            <span>Uploaded Deliverable Documents ({attachments.length}):</span>
-                          </span>
-                          <div className="flex flex-wrap gap-2 w-full">
-                            {attachments.map((fileUrl, idx) => {
-                              const rawName = fileUrl.split('/').pop() || `Document_${idx + 1}`;
-                              const cleanDisplayName = rawName.replace(/^task-\d+-/, '');
-                              return (
-                                <div
-                                  key={idx}
-                                  className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold transition-all shadow-2xs w-full max-w-full sm:w-auto sm:inline-flex"
-                                >
-                                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                                    <FileText size={14} className="text-blue-600 shrink-0" />
-                                    <span className="truncate text-xs font-bold text-slate-800" title={cleanDisplayName}>
-                                      {cleanDisplayName}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0 border-l border-slate-200 pl-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => viewProtectedFile(fileUrl, cleanDisplayName)}
-                                      className="px-1.5 py-0.5 text-[10px] sm:text-[11px] text-blue-600 hover:text-blue-800 hover:bg-blue-50/80 rounded font-bold cursor-pointer transition-colors"
-                                      title="View Deliverable"
-                                    >
-                                      View
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => downloadProtectedFile(fileUrl, cleanDisplayName)}
-                                      className="px-1.5 py-0.5 text-[10px] sm:text-[11px] text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50/80 rounded font-bold cursor-pointer flex items-center gap-0.5 transition-colors"
-                                      title="Download Deliverable"
-                                    >
-                                      <Download size={10} className="shrink-0" />
-                                      <span>Download</span>
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
+                      {/* Remark: display vs edit */}
+                      {hasExistingRemark && !isEditingThisRemark ? (
+                        <div className="flex flex-col justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50/60 px-4 py-3 text-xs sm:flex-row sm:items-start">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1A56B7]">
+                              <MessageSquare size={13} aria-hidden="true" />
+                              <span>Remark by {rep.remarked_by_name || 'HR/Admin'}</span>
+                            </div>
+                            <p className="leading-relaxed text-slate-700">{rep.admin_remarks}</p>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingRemarkId(rep.id);
+                              setRemarkDrafts(prev => ({ ...prev, [rep.id]: rep.admin_remarks }));
+                            }}
+                            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#246BDE]"
+                            title="Edit this remark"
+                          >
+                            <Pencil size={12} aria-hidden="true" />
+                            <span>Edit</span>
+                          </button>
                         </div>
                       ) : (
-                        <div className="text-[11px] text-slate-400 font-medium italic flex items-center gap-1.5">
-                          <FileText size={12} className="text-slate-300" />
-                          <span>No document uploaded</span>
+                        <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+                          <label htmlFor={`remark-${rep.id}`} className="sr-only">Remark for {rep.task_title || 'report'}</label>
+                          <input
+                            id={`remark-${rep.id}`}
+                            type="text"
+                            maxLength={1000}
+                            placeholder={hasExistingRemark ? "Update supervisory feedback or appraisal remark..." : "Add formal supervisory feedback or appraisal remarks..."}
+                            value={remarkDrafts[rep.id] !== undefined ? remarkDrafts[rep.id] : (rep.admin_remarks || '')}
+                            onChange={(e) => setRemarkDrafts(prev => ({ ...prev, [rep.id]: e.target.value }))}
+                            className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
+                          />
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={actionLoadingId === `remark-${rep.id}` || !(remarkDrafts[rep.id] !== undefined ? remarkDrafts[rep.id].trim() : rep.admin_remarks?.trim())}
+                              onClick={() => handleSaveRemark(rep.id)}
+                              className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
+                            >
+                              {actionLoadingId === `remark-${rep.id}` ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
+                              <span>{hasExistingRemark ? 'Save update' : 'Save remark'}</span>
+                            </button>
+                            {hasExistingRemark && isEditingThisRemark && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingRemarkId(null)}
+                                className="inline-flex h-10 cursor-pointer items-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#246BDE]"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
 
-                    {/* ========================================================= */}
-                    {/* REMARK SECTION: Display Mode vs Edit / Create Mode */}
-                    {/* ========================================================= */}
-                    {hasExistingRemark && !isEditingThisRemark ? (
-                      /* Display Mode with Edit Button */
-                      <div className="p-4 rounded-2xl bg-sky-50/80 border border-sky-200 text-xs text-sky-950 flex flex-col sm:flex-row sm:items-start justify-between gap-3 shadow-2xs">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 font-black text-sky-800 text-[11px]">
-                            <MessageSquare size={14} />
-                            <span>Saved Supervisory Remark (by {rep.remarked_by_name || 'HR/Admin'}):</span>
-                          </div>
-                          <p className="italic font-medium leading-relaxed text-slate-800">{rep.admin_remarks}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingRemarkId(rep.id);
-                            setRemarkDrafts(prev => ({ ...prev, [rep.id]: rep.admin_remarks }));
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-white hover:bg-sky-100 border border-sky-300 text-sky-900 font-bold text-xs flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer self-start shrink-0 hover:scale-102"
-                          title="Edit this remark"
-                        >
-                          <Pencil size={12} />
-                          <span>Edit</span>
-                        </button>
-                      </div>
-                    ) : (
-                      /* Create or Edit Mode Input */
-                      <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                        <input
-                          type="text"
-                          maxLength={1000}
-                          placeholder={hasExistingRemark ? "Update supervisory feedback or appraisal remark..." : "Add formal supervisory feedback or appraisal remarks..."}
-                          value={remarkDrafts[rep.id] !== undefined ? remarkDrafts[rep.id] : (rep.admin_remarks || '')}
-                          onChange={(e) => setRemarkDrafts(prev => ({ ...prev, [rep.id]: e.target.value }))}
-                          className="flex-1 p-3 bg-slate-50 border border-slate-200 focus:border-blue-600 focus:bg-white rounded-2xl outline-none text-xs font-semibold text-slate-900 shadow-2xs transition-all"
-                        />
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={actionLoadingId === `remark-${rep.id}` || !(remarkDrafts[rep.id] !== undefined ? remarkDrafts[rep.id].trim() : rep.admin_remarks?.trim())}
-                            onClick={() => handleSaveRemark(rep.id)}
-                            className="px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50 transition-all hover:scale-102 active:scale-98"
-                          >
-                            {actionLoadingId === `remark-${rep.id}` ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                            <span>{hasExistingRemark ? 'Save Update' : 'Save Remark'}</span>
-                          </button>
-                          {hasExistingRemark && isEditingThisRemark && (
-                            <button
-                              type="button"
-                              onClick={() => setEditingRemarkId(null)}
-                              className="px-3.5 py-2.5 rounded-2xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-xs cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* ========================================================= */}
-                    {/* TASK & REPORT STATUS ACTION CONTROLS (Approve Only) */}
-                    {/* ========================================================= */}
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap">
-                      <div className="text-[11px] font-bold text-slate-500 flex items-center gap-1.5">
-                        <span>Submission Status:</span>
+                    {/* Footer: status + approve */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-[#F8FAFC] px-4 py-3 sm:px-5">
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                        <span>Submission status:</span>
                         {renderStatusBadge(rep.status || rep.task_status || 'Under Review')}
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        {/* Approve Deliverable Action Button (Hidden if already Approved) */}
+                      <div className="flex w-full items-center gap-2 sm:w-auto">
                         {!isApproved ? (
                           <button
                             type="button"
                             disabled={actionLoadingId === `approve-${rep.id}`}
                             onClick={() => handleApproveTask(rep)}
-                            className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50 transition-all hover:scale-102 active:scale-98"
+                            className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                             title="Approve deliverable and change status to Approved"
                           >
-                            {actionLoadingId === `approve-${rep.id}` ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
-                            <span>Approve Deliverable</span>
+                            {actionLoadingId === `approve-${rep.id}` ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
+                            <span>Approve deliverable</span>
                           </button>
                         ) : (
-                          <span className="px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-black flex items-center gap-1">
-                            <CheckCircle2 size={13} className="text-emerald-600" />
-                            <span>Approved & Verified</span>
+                          <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700">
+                            <CheckCircle2 size={14} className="text-emerald-600" aria-hidden="true" />
+                            <span>Approved and verified</span>
                           </span>
                         )}
                       </div>
                     </div>
 
-                  </div>
+                  </article>
                 );
               })
             )}
           </div>
-        </div>
+        </section>
       )}
 
     </div>

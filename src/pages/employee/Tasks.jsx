@@ -9,7 +9,6 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
-import { downloadProtectedFile, viewProtectedFile } from '../../utils/fileClient';
 
 export default function Tasks() {
   const { user } = useAuth();
@@ -29,7 +28,6 @@ export default function Tasks() {
   // Submit Report / Deliverable Modal State
   const [selectedTaskForReport, setSelectedTaskForReport] = useState(null);
   const [reportText, setReportText] = useState('');
-  const [reportFiles, setReportFiles] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
   const [draftSavedTime, setDraftSavedTime] = useState(null);
@@ -84,20 +82,7 @@ export default function Tasks() {
     setTimeout(() => setMessage({ type: '', text: '' }), 6000);
   };
 
-  // Helper to extract attachments safely from JSON string or Array
-  const getAttachments = (rep) => {
-    if (!rep || !rep.attachment_urls) return [];
-    if (Array.isArray(rep.attachment_urls)) return rep.attachment_urls;
-    if (typeof rep.attachment_urls === 'string') {
-      try {
-        const parsed = JSON.parse(rep.attachment_urls);
-        return Array.isArray(parsed) ? parsed : [parsed];
-      } catch {
-        return [rep.attachment_urls];
-      }
-    }
-    return [];
-  };
+
 
   // -------------------------------------------------------------
   // Draft Storage Helpers (keyed by user.id and taskId)
@@ -176,7 +161,6 @@ export default function Tasks() {
       setDraftSavedTime(null);
     }
 
-    setReportFiles([]);
     setSelectedTaskForReport({
       id: taskId,
       title: task?.title ? `Submission Console: ${task.title}` : 'General Standup / Milestone Report',
@@ -208,13 +192,7 @@ export default function Tasks() {
     const taskId = selectedTaskForReport?.id || 'general';
 
     try {
-      const formData = new FormData();
-      formData.append('reportText', reportText.trim());
-      for (const f of reportFiles) {
-        formData.append('attachments', f);
-      }
-
-      const res = await api.upload(`/tasks/${taskId}/report`, formData);
+      const res = await api.post(`/tasks/${taskId}/report`, { reportText: reportText.trim() });
 
       // Clear persistent draft upon verified backend success
       clearDraft(taskId);
@@ -222,7 +200,6 @@ export default function Tasks() {
       showMsg('success', res.message || 'Deliverable submitted successfully! Task is now Under Review.');
       setSelectedTaskForReport(null);
       setReportText('');
-      setReportFiles([]);
 
       // Refresh tasks & reports from backend to ensure synchronized status
       await fetchTasks();
@@ -588,64 +565,6 @@ export default function Tasks() {
 
                   <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap font-medium">{rep.report_text}</p>
 
-                  {/* Uploaded Attachments Display */}
-                  {(() => {
-                    const attachments = getAttachments(rep);
-                    if (attachments.length > 0) {
-                      return (
-                        <div className="pt-2">
-                          <span className="text-[11px] font-black text-slate-600 flex items-center gap-1.5 mb-1.5">
-                            <Paperclip size={13} className="text-blue-600" />
-                            <span>Uploaded Documents & Proof ({attachments.length}):</span>
-                          </span>
-                          <div className="flex flex-wrap gap-2 w-full">
-                            {attachments.map((fileUrl, idx) => {
-                              const rawName = fileUrl.split('/').pop() || `Document_${idx + 1}`;
-                              const cleanDisplayName = rawName.replace(/^task[-_]\d+[-_]/, '');
-                              return (
-                                <div
-                                  key={idx}
-                                  className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold transition-all shadow-2xs w-full max-w-full sm:w-auto sm:inline-flex"
-                                >
-                                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                                    <FileText size={14} className="text-blue-600 shrink-0" />
-                                    <span className="truncate text-xs font-bold text-slate-800" title={cleanDisplayName}>
-                                      {cleanDisplayName}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0 border-l border-slate-200 pl-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => viewProtectedFile(fileUrl, cleanDisplayName)}
-                                      className="px-1.5 py-0.5 text-[10px] sm:text-[11px] text-blue-600 hover:text-blue-800 hover:bg-blue-50/80 rounded font-bold cursor-pointer transition-colors"
-                                      title="View Document"
-                                    >
-                                      View
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => downloadProtectedFile(fileUrl, cleanDisplayName)}
-                                      className="px-1.5 py-0.5 text-[10px] sm:text-[11px] text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50/80 rounded font-bold cursor-pointer flex items-center gap-0.5 transition-colors"
-                                      title="Download Document"
-                                    >
-                                      <Download size={10} className="shrink-0" />
-                                      <span>Download</span>
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    }
-                    return (
-                      <div className="pt-1 text-[11px] text-slate-400 font-medium italic flex items-center gap-1">
-                        <FileText size={12} className="text-slate-300" />
-                        <span>No document uploaded</span>
-                      </div>
-                    );
-                  })()}
 
                   {/* Supervisory Remarks & Approval Status Banner */}
                   {rep.admin_remarks ? (
@@ -742,18 +661,6 @@ export default function Tasks() {
                   className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none resize-none font-medium focus:border-blue-600 focus:bg-white transition-all text-slate-900 leading-relaxed"
                 />
               </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Supporting Proof / File Upload (optional)</label>
-                <input
-                  type="file"
-                  multiple
-                  onChange={(e) => setReportFiles(Array.from(e.target.files))}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-2xl cursor-pointer text-slate-700"
-                />
-                <p className="text-[10px] text-slate-400 mt-1 font-medium">Attach screenshots, PDFs, logs, or zipped work packages (Up to 3 files).</p>
-              </div>
-
               <div className="pt-3 flex items-center justify-between border-t border-slate-100">
                 <div className="text-[11px] text-slate-400 font-medium">
                   Status after submit &rarr; <strong className="text-purple-700">Under Review</strong>

@@ -319,7 +319,6 @@ CREATE TABLE IF NOT EXISTS task_reports (
   task_id         INT UNSIGNED NOT NULL,
   user_id         VARCHAR(36)  NOT NULL,
   report_text     TEXT         NOT NULL,
-  attachment_urls JSON         DEFAULT NULL,
   status          VARCHAR(30)  NOT NULL DEFAULT 'Under Review',
   admin_remarks   TEXT         DEFAULT NULL,
   remarked_by     VARCHAR(36)  DEFAULT NULL,

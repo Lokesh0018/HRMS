@@ -1,5 +1,4 @@
 import express from 'express';
-import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -14,15 +13,21 @@ import { emitToUser, emitToRoles } from '../services/websocketService.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
-
 const router = express.Router();
 
-const memoryStorage = multer.memoryStorage();
-const upload = multer({ 
-  storage: memoryStorage, 
-  limits: { fileSize: 10 * 1024 * 1024, files: 3 }
-});
+
+// Task reports no longer carry file attachments: drop the column if it still exists (idempotent)
+(async () => {
+  try {
+    const [cols] = await pool.query("SHOW COLUMNS FROM task_reports LIKE 'attachment_urls'");
+    if (cols.length) {
+      await pool.query('ALTER TABLE task_reports DROP COLUMN attachment_urls');
+      console.log('[tasks] Dropped task_reports.attachment_urls (report attachments removed)');
+    }
+  } catch (err) {
+    console.error('[tasks] Could not drop task_reports.attachment_urls:', err.message);
+  }
+})();
 
 // Ensure DB column supports all state transitions
 (async () => {
@@ -37,20 +42,6 @@ const upload = multer({
   }
 })();
 
-// Helper to normalize attachment URLs from report record
-function parseAttachments(attachmentField) {
-  if (!attachmentField) return [];
-  if (Array.isArray(attachmentField)) return attachmentField;
-  if (typeof attachmentField === 'string') {
-    try {
-      const parsed = JSON.parse(attachmentField);
-      return Array.isArray(parsed) ? parsed : [parsed];
-    } catch {
-      return [attachmentField];
-    }
-  }
-  return [];
-}
 
 // Helper function to update overdue tasks to 'Pending'
 async function syncOverdueTasks(userId = null) {
@@ -109,8 +100,7 @@ router.get('/my', authenticateToken, async (req, res) => {
     const reports = rawReports.map(r => ({
       ...r,
       status: r.status || r.report_status || r.task_status || 'Under Review',
-      task_status: r.task_status || r.status || 'Under Review',
-      attachment_urls: parseAttachments(r.attachment_urls)
+      task_status: r.task_status || r.status || 'Under Review'
     }));
 
     res.json({ tasks, reports });
@@ -174,8 +164,7 @@ router.get('/all', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
     const reports = rawReports.map(r => ({
       ...r,
       status: r.status || r.report_status || r.task_status || 'Under Review',
-      task_status: r.task_status || r.status || 'Under Review',
-      attachment_urls: parseAttachments(r.attachment_urls)
+      task_status: r.task_status || r.status || 'Under Review'
     }));
 
     res.json({ tasks, reports });
@@ -314,7 +303,7 @@ router.put('/:id/status', authenticateToken, async (req, res) => {
 // 5. POST /api/tasks/:id/report
 // Submit task report -> Sets status to 'Under Review' (NO performance points added!)
 // ----------------------------------------------------------------
-router.post('/:id/report', authenticateToken, upload.array('attachments', 3), async (req, res) => {
+router.post('/:id/report', authenticateToken, async (req, res) => {
   const taskId = req.params.id;
   const { reportText } = req.body;
   const userId = req.user.id;
@@ -329,23 +318,10 @@ router.post('/:id/report', authenticateToken, upload.array('attachments', 3), as
   }
 
   try {
-    const fileUrls = [];
-    const uploadedFiles = req.files || [];
-    for (const file of uploadedFiles) {
-      const secureFile = await processAndStoreSecureUpload({
-        fileBuffer: file.buffer,
-        originalFilename: file.originalname,
-        declaredMime: file.mimetype,
-        prefix: 'task',
-        allowedTypes: ['pdf', 'doc', 'docx', 'jpg', 'png']
-      });
-      fileUrls.push(secureFile.fileUrl);
-    }
-
     const [insertResult] = await pool.query(
-      `INSERT INTO task_reports (task_id, user_id, report_text, attachment_urls, status)
-       VALUES (?, ?, ?, ?, 'Under Review')`,
-      [taskId === 'general' ? null : taskId, userId, reportText.trim(), JSON.stringify(fileUrls)]
+      `INSERT INTO task_reports (task_id, user_id, report_text, status)
+       VALUES (?, ?, ?, 'Under Review')`,
+      [taskId === 'general' ? null : taskId, userId, reportText.trim()]
     );
 
     let taskTitle = 'General Deliverable Report';
@@ -404,8 +380,7 @@ router.post('/:id/report', authenticateToken, upload.array('attachments', 3), as
     res.status(201).json({
       message: 'Task report submitted successfully! Status updated to Under Review.',
       reportId: insertResult.insertId,
-      status: 'Under Review',
-      attachment_urls: fileUrls
+      status: 'Under Review'
     });
   } catch (err) {
     console.error('Error submitting report:', err);
