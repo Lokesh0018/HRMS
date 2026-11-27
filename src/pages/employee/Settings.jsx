@@ -6,13 +6,27 @@ import {
 } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
 import { api } from '../../api/client';
 import FaceEnrollmentModal from '../../components/modals/FaceEnrollmentModal';
 
+// Presentation-only helpers
+const pwInputBase = 'h-10 w-full rounded-lg border bg-[#F8FAFC] pl-3 pr-10 text-[13px] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:bg-white focus:ring-2';
+const eyeBtn = 'absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-[#246BDE]';
+
+function Requirement({ met, children }) {
+  return (
+    <li className={`flex items-center gap-2 ${met ? 'font-medium text-emerald-700' : 'text-slate-500'}`}>
+      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${met ? 'bg-emerald-500 text-white' : 'border border-slate-300 bg-white'}`} aria-hidden="true">
+        {met && <Check size={10} className="stroke-[3]" />}
+      </span>
+      <span>{children}</span>
+      <span className="sr-only">{met ? '(met)' : '(not met)'}</span>
+    </li>
+  );
+}
+
 export default function Settings() {
   const { user, refreshUser } = useAuth();
-  const { themeConfig } = useTheme();
   const hasBiometrics = ['Staff', 'Intern', 'Accountant', 'HR'].includes(user?.role);
 
   // Password Form State
@@ -137,67 +151,71 @@ export default function Settings() {
   };
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 max-w-5xl mx-auto pb-12">
+    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-6 sm:p-8 rounded-3xl border border-slate-100 shadow-sm">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <div className="p-2 rounded-xl" style={{ backgroundColor: themeConfig.light, color: themeConfig.primary }}>
-              <SettingsIcon size={20} />
+      {/* ================= Banner ================= */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
+        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
+        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
+
+        <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="max-w-2xl space-y-1.5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+              <SettingsIcon size={12} className="text-blue-300" aria-hidden="true" />
+              My account
             </div>
-            <span className="text-xs font-bold uppercase tracking-widest" style={{ color: themeConfig.primary }}>
-              System Preferences & Security
+            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Settings</h1>
+            <p className="text-xs text-slate-300 lg:text-sm">Change your password and review your security settings.</p>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            <span className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
+              {user?.role} access
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Workspace Settings
-          </h1>
-          <p className="text-slate-500 text-xs sm:text-sm mt-1">
-            Reset your account password and review your security settings.
-          </p>
         </div>
+      </section>
 
-        <div className="flex items-center gap-2 px-4 py-2 bg-slate-50 rounded-2xl border border-slate-200">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span className="text-xs font-bold text-slate-700">{user?.role} Access</span>
-        </div>
-      </div>
+      {/* ================= Content grid ================= */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
 
-      {/* 2-Column Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-
-        {/* Left Column: Biometrics (7 Cols) — not shown for Admin */}
+        {/* Left column: biometrics — not shown for Admin */}
         {hasBiometrics && (
-        <div className="lg:col-span-7 space-y-8">
+        <div className="flex flex-col gap-6 lg:col-span-7">
 
-          {/* SECTION 2: BIOMETRIC SECURITY & HARDWARE BINDING (Staff, Intern, Accountant & HR) */}
+          {/* Biometric security & hardware binding (Staff, Intern, Accountant & HR) */}
           {(user?.role === 'Staff' || user?.role === 'Intern' || user?.role === 'Accountant' || user?.role === 'HR') && (
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <ScanFace size={18} style={{ color: themeConfig.primary }} />
-                <h2 className="text-base font-bold text-slate-900">{user?.role === 'HR' ? 'Biometrics & Security' : 'Biometrics & Hardware Binding'}</h2>
+          <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 sm:p-5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <ScanFace size={18} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{user?.role === 'HR' ? 'Biometrics & Security' : 'Biometrics & Hardware Binding'}</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">Face ID and device security</p>
+                </div>
               </div>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${user?.is_face_enrolled ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
-                }`}>
-                {user?.is_face_enrolled ? 'Face ID Active' : 'Face ID Pending'}
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${user?.is_face_enrolled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${user?.is_face_enrolled ? 'bg-emerald-500' : 'bg-amber-500'}`} aria-hidden="true" />
+                {user?.is_face_enrolled ? 'Face ID active' : 'Face ID pending'}
               </span>
             </div>
 
-            <p className="text-xs text-slate-500 leading-relaxed">
-              {user?.role === 'HR'
-                ? 'Your registered biometric facial scan is required for secure daily punch-in, punch-out, and attendance verification.'
-                : 'Your registered biometric facial scan is required to authorize replacement hardware and unlock your account during dual-device session conflicts.'}
-            </p>
+            <div className="space-y-4 p-4 sm:p-5">
+              <p className="text-xs leading-relaxed text-slate-500">
+                {user?.role === 'HR'
+                  ? 'Your registered biometric facial scan is required for secure daily punch-in, punch-out, and attendance verification.'
+                  : 'Your registered biometric facial scan is required to authorize replacement hardware and unlock your account during dual-device session conflicts.'}
+              </p>
 
-            <div className="space-y-3 text-xs">
-              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <ScanFace size={16} className="text-cyan-600" />
-                  <div>
-                    <span className="font-bold text-slate-900 block">Face ID Biometric Profile</span>
-                    <span className="text-[11px] text-slate-500 font-mono">
+              <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-[#F8FAFC] p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-blue-50 text-[#246BDE]">
+                    <ScanFace size={19} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block text-[13px] font-semibold text-[#0F172A]">Face ID biometric profile</span>
+                    <span className="block text-[11px] text-slate-500">
                       {user?.is_face_enrolled
                         ? `Registered on ${user?.face_enrolled_at ? new Date(user.face_enrolled_at).toLocaleDateString() : 'Active'}`
                         : 'Not yet enrolled'}
@@ -208,195 +226,211 @@ export default function Settings() {
                 <button
                   type="button"
                   onClick={() => setShowFaceModal(true)}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-cyan-300 rounded-xl text-xs font-bold cursor-pointer transition-colors shadow-xs"
+                  aria-haspopup="dialog"
+                  className="inline-flex h-10 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE] sm:w-auto"
                 >
-                  {user?.is_face_enrolled ? 'Re-Scan Face' : 'Enroll Now'}
+                  {user?.is_face_enrolled ? <RefreshCw size={15} aria-hidden="true" /> : <ScanFace size={15} aria-hidden="true" />}
+                  {user?.is_face_enrolled ? 'Re-scan face' : 'Enroll now'}
                 </button>
               </div>
 
               {user?.role === 'HR' ? (
-                <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100">
-                  <div className="flex items-center gap-2 text-slate-500 text-[10px] font-bold uppercase tracking-wider mb-1">
-                    <Cpu size={13} />
-                    <span>Hardware / Device Binding</span>
+                <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-4">
+                  <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <Cpu size={13} aria-hidden="true" />
+                    <span>Hardware / device binding</span>
                   </div>
-                  <span className="font-bold text-slate-800 text-xs block">
-                    Not Required for HR
+                  <span className="block text-[13px] font-semibold text-[#0F172A]">
+                    Not required for HR
                   </span>
-                  <span className="text-[10px] text-slate-500 block mt-0.5">
+                  <span className="mt-0.5 block text-[11px] text-slate-500">
                     HR attendance is secured via Face Recognition and Geofence validation across all authorized devices.
                   </span>
                 </div>
               ) : (
-                <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100">
-                  <div className="flex items-center gap-2 text-slate-500 text-[10px] font-bold uppercase tracking-wider mb-1">
-                    <Cpu size={13} />
-                    <span>Bound Machine Fingerprint</span>
+                <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-4">
+                  <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <Cpu size={13} aria-hidden="true" />
+                    <span>Bound machine fingerprint</span>
                   </div>
-                  <span className="font-mono text-slate-800 font-bold text-[11px] break-all block">
+                  <span className="block break-all font-mono text-[12px] font-semibold text-[#0F172A]">
                     {user?.bound_device_fingerprint || 'Auto-Bound on Sign-in'}
                   </span>
                 </div>
               )}
             </div>
-          </div>
+          </section>
           )}
 
         </div>
         )}
 
-        {/* Right Column: Change Password (5 Cols; wider when it stands alone) */}
+        {/* Right column: change password (wider when it stands alone) */}
         <div id="change-password" className={`scroll-mt-24 ${hasBiometrics ? 'lg:col-span-5' : 'lg:col-span-8 xl:col-span-7'}`}>
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm space-y-5 sticky top-20">
-            <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-              <KeyRound size={18} style={{ color: themeConfig.primary }} />
-              <h2 className="text-base font-bold text-slate-900">Change Account Password</h2>
+          <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:sticky lg:top-20">
+            <div className="flex items-center gap-2.5 border-b border-slate-100 p-4 sm:p-5">
+              <KeyRound size={18} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
+              <div className="min-w-0">
+                <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">Change password</h2>
+                <p className="mt-0.5 text-xs text-slate-500">Your new password will be used for all future sign-ins.</p>
+              </div>
             </div>
 
-            <p className="text-xs text-slate-500">
-              Update your permanent login password. Once changed, your new password will be active on all subsequent sign-ins.
-            </p>
-
-            {passwordFeedback.text && (
-              <div className={`p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2 ${passwordFeedback.type === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                }`}>
-                {passwordFeedback.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle size={16} />}
-                <span>{passwordFeedback.text}</span>
-              </div>
-            )}
-
-            <form onSubmit={handlePasswordSubmit} className="space-y-4 text-xs">
-
-              {/* Current Password */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Current Password *</label>
-                <div className="relative">
-                  <input
-                    type={showCurrent ? 'text' : 'password'}
-                    required
-                    value={currentPassword}
-                    onChange={(e) => {
-                      setCurrentPassword(e.target.value);
-                      if (passwordFeedback.text) setPasswordFeedback({ type: '', text: '' });
-                    }}
-                    placeholder="Enter current password..."
-                    className={`w-full p-3 pr-10 bg-slate-50 border rounded-xl outline-none font-semibold text-slate-900 focus:bg-white transition-all ${
-                      currentStatus === 'valid'
-                        ? 'border-emerald-500 focus:border-emerald-600 bg-emerald-50/20'
-                        : currentStatus === 'invalid'
-                        ? 'border-red-400 focus:border-red-500 bg-red-50/20'
-                        : 'border-slate-200 focus:border-blue-600'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrent(!showCurrent)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showCurrent ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
+            <div className="space-y-4 p-4 sm:p-5">
+              {passwordFeedback.text && (
+                <div
+                  role={passwordFeedback.type === 'error' ? 'alert' : 'status'}
+                  className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${passwordFeedback.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}
+                >
+                  {passwordFeedback.type === 'error'
+                    ? <AlertCircle size={16} className="shrink-0 text-rose-600" aria-hidden="true" />
+                    : <CheckCircle size={16} className="shrink-0 text-emerald-600" aria-hidden="true" />}
+                  <span>{passwordFeedback.text}</span>
                 </div>
+              )}
 
-                {/* Live Current Password Verification Feedback */}
-                {currentStatus === 'checking' && (
-                  <div className="flex items-center gap-1.5 text-slate-400 font-semibold text-[11px] mt-1.5 animate-in fade-in">
-                    <Loader2 size={12} className="animate-spin text-slate-400 shrink-0" />
-                    <span>Checking current password...</span>
+              <form onSubmit={handlePasswordSubmit} className="space-y-4">
+
+                {/* Current password */}
+                <div>
+                  <label htmlFor="settings-current-password" className="mb-1.5 flex items-center gap-1 text-xs font-medium text-slate-700">
+                    Current password<span className="text-rose-500" aria-hidden="true">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="settings-current-password"
+                      type={showCurrent ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => {
+                        setCurrentPassword(e.target.value);
+                        if (passwordFeedback.text) setPasswordFeedback({ type: '', text: '' });
+                      }}
+                      placeholder="Enter current password"
+                      className={`${pwInputBase} ${
+                        currentStatus === 'valid'
+                          ? 'border-emerald-400 focus:border-emerald-500 focus:ring-emerald-500/15'
+                          : currentStatus === 'invalid'
+                          ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-500/15'
+                          : 'border-slate-200 focus:border-[#246BDE] focus:ring-[#246BDE]/15'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrent(!showCurrent)}
+                      aria-label={showCurrent ? 'Hide current password' : 'Show current password'}
+                      className={eyeBtn}
+                    >
+                      {showCurrent ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                    </button>
                   </div>
-                )}
-                {currentStatus === 'valid' && (
-                  <div className="flex items-center gap-1.5 text-emerald-600 font-bold text-[11px] mt-1.5 animate-in fade-in">
-                    <Check size={13} className="text-emerald-500 stroke-[3] shrink-0" />
-                    <span>✓ Current password is correct</span>
+
+                  {/* Live current password verification feedback */}
+                  <div aria-live="polite">
+                    {currentStatus === 'checking' && (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                        <Loader2 size={12} className="shrink-0 animate-spin" aria-hidden="true" />
+                        <span>Checking current password...</span>
+                      </div>
+                    )}
+                    {currentStatus === 'valid' && (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
+                        <Check size={13} className="shrink-0 stroke-[3] text-emerald-600" aria-hidden="true" />
+                        <span>Current password is correct</span>
+                      </div>
+                    )}
+                    {currentStatus === 'invalid' && (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-rose-700">
+                        <X size={13} className="shrink-0 stroke-[3] text-rose-600" aria-hidden="true" />
+                        <span>Current password is incorrect</span>
+                      </div>
+                    )}
                   </div>
-                )}
-                {currentStatus === 'invalid' && (
-                  <div className="flex items-center gap-1.5 text-red-600 font-bold text-[11px] mt-1.5 animate-in fade-in">
-                    <X size={13} className="text-red-500 stroke-[3] shrink-0" />
-                    <span>✕ Current password is incorrect</span>
+                </div>
+
+                {/* New password */}
+                <div>
+                  <label htmlFor="settings-new-password" className="mb-1.5 flex items-center gap-1 text-xs font-medium text-slate-700">
+                    New password<span className="text-rose-500" aria-hidden="true">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="settings-new-password"
+                      type={showNew ? 'text' : 'password'}
+                      required
+                      autoComplete="new-password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Enter a strong new password"
+                      className={`${pwInputBase} border-slate-200 focus:border-[#246BDE] focus:ring-[#246BDE]/15`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNew(!showNew)}
+                      aria-label={showNew ? 'Hide new password' : 'Show new password'}
+                      className={eyeBtn}
+                    >
+                      {showNew ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                    </button>
                   </div>
-                )}
-              </div>
+                </div>
 
-              {/* New Password */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">New Password *</label>
-                <div className="relative">
-                  <input
-                    type={showNew ? 'text' : 'password'}
-                    required
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Enter strong new password..."
-                    className="w-full p-3 pr-10 bg-slate-50 border border-slate-200 rounded-xl outline-none font-semibold text-slate-900 focus:bg-white focus:border-blue-600 transition-all"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNew(!showNew)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showNew ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
+                {/* Password requirements checklist */}
+                <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3.5">
+                  <span className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <ShieldCheck size={13} className="text-[#246BDE]" aria-hidden="true" />
+                    Password requirements
+                  </span>
+                  <ul className="grid grid-cols-1 gap-1.5 text-[12px] sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                    <Requirement met={hasMinLength}>Minimum 8 characters</Requirement>
+                    <Requirement met={hasUppercase}>At least 1 uppercase letter (A-Z)</Requirement>
+                    <Requirement met={hasNumber}>At least 1 number (0-9)</Requirement>
+                    <Requirement met={hasSpecial}>At least 1 special character (!@#$%^&amp;*)</Requirement>
+                  </ul>
                 </div>
-              </div>
 
-              {/* Password Requirements Checklist */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1.5 text-[11px]">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Security Criteria:</span>
-                <div className={`flex items-center gap-1.5 ${hasMinLength ? 'text-emerald-700 font-bold' : 'text-slate-400'}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${hasMinLength ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
-                  <span>Minimum 8 characters</span>
+                {/* Confirm password */}
+                <div>
+                  <label htmlFor="settings-confirm-password" className="mb-1.5 flex items-center gap-1 text-xs font-medium text-slate-700">
+                    Confirm new password<span className="text-rose-500" aria-hidden="true">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="settings-confirm-password"
+                      type={showConfirm ? 'text' : 'password'}
+                      required
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter new password"
+                      className={`${pwInputBase} ${confirmPassword && !isMatch ? 'border-rose-300 focus:border-rose-400 focus:ring-rose-500/15' : 'border-slate-200 focus:border-[#246BDE] focus:ring-[#246BDE]/15'}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirm(!showConfirm)}
+                      aria-label={showConfirm ? 'Hide password confirmation' : 'Show password confirmation'}
+                      className={eyeBtn}
+                    >
+                      {showConfirm ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                    </button>
+                  </div>
+                  {confirmPassword && !isMatch && (
+                    <span className="mt-1.5 block text-[11px] font-semibold text-rose-600">Passwords do not match</span>
+                  )}
                 </div>
-                <div className={`flex items-center gap-1.5 ${hasUppercase ? 'text-emerald-700 font-bold' : 'text-slate-400'}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${hasUppercase ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
-                  <span>At least 1 uppercase letter (A-Z)</span>
-                </div>
-                <div className={`flex items-center gap-1.5 ${hasNumber ? 'text-emerald-700 font-bold' : 'text-slate-400'}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${hasNumber ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
-                  <span>At least 1 number (0-9)</span>
-                </div>
-                <div className={`flex items-center gap-1.5 ${hasSpecial ? 'text-emerald-700 font-bold' : 'text-slate-400'}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${hasSpecial ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
-                  <span>At least 1 special character (!@#$%^&*)</span>
-                </div>
-              </div>
 
-              {/* Confirm Password */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Confirm New Password *</label>
-                <div className="relative">
-                  <input
-                    type={showConfirm ? 'text' : 'password'}
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter new password..."
-                    className="w-full p-3 pr-10 bg-slate-50 border border-slate-200 rounded-xl outline-none font-semibold text-slate-900 focus:bg-white focus:border-blue-600 transition-all"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirm(!showConfirm)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showConfirm ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                </div>
-                {confirmPassword && !isMatch && (
-                  <span className="text-[10px] text-red-500 font-bold mt-1 block">Passwords do not match</span>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                disabled={passwordLoading || currentStatus !== 'valid' || !isPasswordValid || !isMatch}
-                className="w-full py-3.5 text-white font-bold rounded-2xl shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
-                style={{ backgroundColor: themeConfig.primary }}
-              >
-                {passwordLoading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                <span>Update Password</span>
-              </button>
-            </form>
-          </div>
+                <button
+                  type="submit"
+                  disabled={passwordLoading || currentStatus !== 'valid' || !isPasswordValid || !isMatch}
+                  className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-[#246BDE]"
+                >
+                  {passwordLoading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
+                  <span>Update password</span>
+                </button>
+              </form>
+            </div>
+          </section>
         </div>
 
       </div>
