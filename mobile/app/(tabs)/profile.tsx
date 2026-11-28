@@ -49,6 +49,9 @@ export default function Profile() {
           <Row label="Designation" value={user?.designation} />
           <Row label="Reward points" value={user?.reward_points ?? 0} />
           <Row label="Face enrolled" value={user?.is_face_enrolled ? 'Yes' : 'No'} />
+          {!user?.is_face_enrolled && (
+            <Button title="Enroll my face" variant="outline" onPress={() => router.push('/enroll')} style={{ marginTop: 12 }} />
+          )}
         </Card>
 
         <Card>

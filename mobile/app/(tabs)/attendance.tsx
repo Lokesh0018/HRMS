@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, RefreshControl, Alert, Modal, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import { useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,6 +12,7 @@ import { Card, H1, Muted, Button, Row, Pill } from '../../components/ui';
 import { THEME } from '../../lib/config';
 
 export default function Attendance() {
+  const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
   const [today, setToday] = useState<any>(null);
   const [perm, requestPerm] = useCameraPermissions();
@@ -65,10 +67,15 @@ export default function Attendance() {
       const msg = e instanceof ApiError ? e.message : 'Could not complete. Try again.';
       const gpsRetry = e instanceof ApiError && e.data?.gpsRetry;
       const enroll = e instanceof ApiError && e.data?.requiresEnrollment;
-      Alert.alert(
-        gpsRetry ? 'GPS not precise' : enroll ? 'Face not enrolled' : 'Could not punch',
-        enroll ? 'Please enroll your face on the web portal (Profile/Settings) before punching in.' : msg
-      );
+      if (enroll) {
+        setCamOpen(false);
+        Alert.alert('Face not enrolled', 'Enroll your face once, then you can punch in and out.', [
+          { text: 'Later', style: 'cancel' },
+          { text: 'Enroll now', onPress: () => router.push('/enroll') },
+        ]);
+      } else {
+        Alert.alert(gpsRetry ? 'GPS not precise' : 'Could not punch', msg);
+      }
     } finally {
       setBusy(false);
     }
