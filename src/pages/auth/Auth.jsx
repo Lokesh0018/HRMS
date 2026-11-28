@@ -343,8 +343,8 @@ function HrLink({ className = '', children = 'Contact HR' }) {
 
 function LogoMark({ size = 40 }) {
   return (
-    <span className="inline-flex shrink-0 rounded-full bg-white p-[2px]" style={{ width: size, height: size }}>
-      <img src="/logo.webp" alt="SHM Technologies logo" width={size} height={size} className="h-full w-full rounded-full object-contain" />
+    <span className="inline-flex shrink-0 rounded-full bg-white" style={{ width: size, height: size }}>
+      <img src="/logo.webp" alt="SHM HRMS logo" width={size} height={size} className="h-full w-full rounded-full object-contain" />
     </span>
   );
 }

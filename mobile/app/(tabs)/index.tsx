@@ -35,6 +35,7 @@ export default function Home() {
 
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
+  const isAdminHr = user?.role === 'Admin' || user?.role === 'HR';
   const name = (user?.full_name || user?.fullName || 'there').split(' ')[0];
   const checkedIn = today?.checkInTime || today?.check_in_time;
   const checkedOut = today?.checkOutTime || today?.check_out_time;
@@ -80,6 +81,14 @@ export default function Home() {
           <StatCard icon="trophy" label="Reward points" value={user?.reward_points ?? 0} onPress={() => router.push('/(tabs)/profile')} />
           <StatCard icon="cash" label="Payslips" value="View" onPress={() => router.push('/(tabs)/pay')} />
         </View>
+
+        {isAdminHr && (
+          <TouchableOpacity style={styles.adminBtn} onPress={() => router.push('/admin')} activeOpacity={0.85}>
+            <Ionicons name="shield-checkmark" size={22} color="#fff" />
+            <Text style={styles.adminText}>Admin tools</Text>
+            <Ionicons name="arrow-forward" size={18} color="#fff" />
+          </TouchableOpacity>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -115,4 +124,6 @@ const styles = StyleSheet.create({
   stat: { flex: 1, backgroundColor: THEME.card, borderRadius: 16, borderWidth: 1, borderColor: THEME.border, padding: 16, marginBottom: 12 },
   statValue: { fontSize: 22, fontWeight: '800', color: THEME.text, marginTop: 8 },
   statLabel: { fontSize: 12, color: THEME.textMuted, marginTop: 2 },
+  adminBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: THEME.navy, borderRadius: 16, padding: 16, marginTop: 2 },
+  adminText: { color: '#fff', fontWeight: '800', fontSize: 15, flex: 1 },
 });

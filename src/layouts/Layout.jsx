@@ -281,8 +281,8 @@ export default function Layout() {
             aria-label={isCollapsed ? 'Expand sidebar' : undefined}
             aria-expanded={isCollapsed ? false : undefined}
           >
-            <span className="shm-brand-logo inline-flex h-10 w-10 shrink-0 rounded-full bg-white p-0.5">
-              <img src="/logo.webp" alt="SHM Technologies logo" className="h-full w-full rounded-full object-contain" />
+            <span className="shm-brand-logo inline-flex h-10 w-10 shrink-0 rounded-full bg-white">
+              <img src="/logo.webp" alt="SHM HRMS logo" className="h-full w-full rounded-full object-contain" />
             </span>
             <span className="shm-fade-label min-w-0 leading-tight">
               <span className="block truncate text-[14.5px] font-semibold tracking-tight text-white">SHM Technologies</span>

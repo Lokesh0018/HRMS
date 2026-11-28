@@ -21,7 +21,7 @@ export function generateOfficialPayslipPDF({ employee, payslip, monthYear }) {
   const renderHeader = () => {
     // Left: Logo
     try {
-      doc.addImage('/logo.png', 'PNG', 12, 6, 24, 18);
+      doc.addImage('/logo.png', 'PNG', 16, 5, 19, 19); // circular logo, square
     } catch (e) {
       console.warn('Logo render warning:', e);
     }
