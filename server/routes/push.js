@@ -4,11 +4,35 @@ import { authenticateToken } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/security.js';
 import {
   getVapidPublicKey, pushConfigured, saveSubscription, removeSubscription,
-  countDevices, isDeviceRegistered, notifyUsers
+  countDevices, isDeviceRegistered, notifyUsers,
+  saveExpoDevice, removeExpoDevice, countExpoDevices
 } from '../services/pushService.js';
 
 const router = express.Router();
 const limiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40, keyGenerator: (req) => `push:${req.user?.id || req.ip}` });
+
+// Register a native mobile device (Expo push token) for the logged-in user
+router.post('/register-device', authenticateToken, limiter, async (req, res) => {
+  try {
+    await saveExpoDevice(req.user.id, req.body?.token, { platform: req.body?.platform, deviceName: req.body?.deviceName });
+    res.json({ message: 'Notifications enabled on this device.', devices: await countExpoDevices(req.user.id) });
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
+    console.error('[PUSH] register-device failed:', err.message);
+    res.status(500).json({ error: 'Could not enable notifications.' });
+  }
+});
+
+// Remove a native mobile device (only the caller's own token)
+router.post('/unregister-device', authenticateToken, async (req, res) => {
+  try {
+    await removeExpoDevice(req.user.id, req.body?.token);
+    res.json({ message: 'Notifications turned off on this device.', devices: await countExpoDevices(req.user.id) });
+  } catch (err) {
+    console.error('[PUSH] unregister-device failed:', err.message);
+    res.status(500).json({ error: 'Could not turn off notifications.' });
+  }
+});
 
 // Public key the browser needs to create a subscription (public by design)
 router.get('/vapid-public-key', (_req, res) => {

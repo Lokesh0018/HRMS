@@ -1,0 +1,78 @@
+{
+  "expo": {
+    "name": "SHM HRMS",
+    "slug": "shm-hrms",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "shmhrms",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.shmtechnologies.hrms",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSCameraUsageDescription": "The camera is used for face verification when you punch in and out of attendance.",
+        "NSLocationWhenInUseUsageDescription": "Your location is checked against the office geofence when you punch in or raise a field-visit request.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.shmtechnologies.hrms",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "CAMERA",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "The camera is used for face verification when you punch in and out of attendance."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Your location is checked against the office geofence when you punch in or raise a field-visit request."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#246BDE"
+        }
+      ]
+    ],
+    "extra": {
+      "apiBaseUrl": "https://hrms.shmtechnologies.com",
+      "eas": {
+        "projectId": ""
+      }
+    }
+  }
+}

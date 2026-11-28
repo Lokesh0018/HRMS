@@ -256,6 +256,9 @@ router.post('/login', authRateLimiter, async (req, res) => {
   }
 
   const cleanIdentifier = String(identifier).trim();
+  // Native mobile clients can't read the httpOnly session cookie, so when they
+  // identify themselves we also return the JWT in the body for Bearer-token auth.
+  const isMobileClient = req.headers['x-client'] === 'mobile';
 
   try {
     const [rows] = await pool.query(
@@ -398,6 +401,7 @@ router.post('/login', authRateLimiter, async (req, res) => {
       setSessionCookie(res, token);
 
       return res.json({
+        ...(isMobileClient ? { token } : {}),
         user: {
           id: user.id,
           username: user.username,
@@ -439,6 +443,7 @@ router.post('/login', authRateLimiter, async (req, res) => {
       setSessionCookie(res, token);
 
       return res.json({
+        ...(isMobileClient ? { token } : {}),
         user: {
           id: user.id,
           username: user.username,
@@ -539,6 +544,7 @@ router.post('/login', authRateLimiter, async (req, res) => {
     setSessionCookie(res, token);
 
     return res.json({
+      ...(isMobileClient ? { token } : {}),
       user: {
         id: user.id,
         username: user.username,

@@ -96,6 +96,96 @@ export async function isDeviceRegistered(userId, endpoint) {
   return Boolean(r);
 }
 
+// ---------------- Expo push devices (native mobile app) ----------------
+// Separate from web push: the mobile app registers an Expo push token instead of
+// a Web Push subscription. Delivery goes through Expo's push service (FCM/APNs).
+let expoTableReady = null;
+export function ensureExpoTable() {
+  if (!expoTableReady) {
+    expoTableReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS expo_push_devices (
+        id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        user_id     VARCHAR(36)  NOT NULL,
+        token       VARCHAR(255) NOT NULL,
+        platform    VARCHAR(20)  DEFAULT NULL,
+        device_name VARCHAR(120) DEFAULT NULL,
+        is_active   TINYINT(1)   NOT NULL DEFAULT 1,
+        created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_expo_token (token),
+        KEY idx_expo_user (user_id, is_active),
+        CONSTRAINT fk_expo_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`).catch((e) => { expoTableReady = null; throw e; });
+  }
+  return expoTableReady;
+}
+
+const isExpoToken = (t) => typeof t === 'string' && /^ExponentPushToken\[.+\]$/.test(t.trim());
+
+/** Register (or move) an Expo push token to `userId`. One row per token, so a shared
+ *  device moves to the latest user and never shows the previous user's alerts. */
+export async function saveExpoDevice(userId, token, meta = {}) {
+  if (!isExpoToken(token)) { const e = new Error('Invalid Expo push token'); e.status = 400; throw e; }
+  await ensureExpoTable();
+  await pool.query(
+    `INSERT INTO expo_push_devices (user_id, token, platform, device_name, is_active)
+       VALUES (?, ?, ?, ?, 1)
+     ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), platform = COALESCE(VALUES(platform), platform),
+       device_name = COALESCE(VALUES(device_name), device_name), is_active = 1`,
+    [userId, token.trim(), meta.platform || null, meta.deviceName || null]
+  );
+}
+
+export async function removeExpoDevice(userId, token) {
+  if (!token) return;
+  await ensureExpoTable();
+  await pool.query('DELETE FROM expo_push_devices WHERE token = ? AND user_id = ?', [String(token).trim(), userId]);
+}
+
+export async function countExpoDevices(userId) {
+  await ensureExpoTable();
+  const [[r]] = await pool.query('SELECT COUNT(*) n FROM expo_push_devices WHERE user_id = ? AND is_active = 1', [userId]);
+  return r?.n || 0;
+}
+
+/** Send one message to every registered Expo device of the given users. */
+async function sendExpoToUsers(userIds, msg) {
+  try {
+    await ensureExpoTable();
+    const [rows] = await pool.query('SELECT id, token FROM expo_push_devices WHERE is_active = 1 AND user_id IN (?)', [userIds]);
+    if (!rows.length) return;
+    const messages = rows.map((row) => ({
+      to: row.token,
+      title: msg.title,
+      body: msg.body,
+      sound: 'default',
+      priority: 'high',
+      channelId: 'default',
+      data: { url: msg.url, type: msg.type, ts: Date.now() },
+    }));
+    // Expo accepts up to 100 messages per request.
+    for (let i = 0; i < messages.length; i += 100) {
+      const batch = messages.slice(i, i + 100);
+      const res = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(batch),
+      });
+      const json = await res.json().catch(() => ({}));
+      const tickets = Array.isArray(json?.data) ? json.data : [];
+      tickets.forEach((t, idx) => {
+        if (t?.status === 'error' && t?.details?.error === 'DeviceNotRegistered') {
+          const dead = rows[i + idx];
+          if (dead) pool.query('DELETE FROM expo_push_devices WHERE id = ?', [dead.id]).catch(() => {});
+        }
+      });
+    }
+  } catch (err) {
+    console.warn('[PUSH] Expo delivery failed:', err.message);
+  }
+}
+
 // ---------------- delivery ----------------
 const recent = new Map(); // `${userId}|${tag}` -> timestamp (in-memory de-duplication only)
 const DEDUPE_MS = 30 * 1000;
@@ -147,7 +237,9 @@ export function notifyUsers(userIds, message, { excludeUserId = null } = {}) {
       if (!targets.length) return;
       // (b) live toast for anyone with the app open
       for (const id of targets) { try { emitToUser(id, 'notify:toast', msg); } catch { /* best-effort */ } }
-      // (a) web push to every registered device
+      // (c) native mobile app push via Expo
+      sendExpoToUsers(targets, msg);
+      // (a) web push to every registered browser device
       if (!pushConfigured) return;
       await ensurePushTable();
       const [rows] = await pool.query('SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE is_active = 1 AND user_id IN (?)', [targets]);
