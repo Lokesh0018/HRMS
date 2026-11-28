@@ -7,6 +7,26 @@ import { emitToUser, emitToRoles, emitToAll } from '../services/websocketService
 import { notifyUsers } from '../services/pushService.js';
 const router = express.Router();
 
+// Upper bound for a single award (guards against typos like 99,999,999)
+const MAX_POINTS_PER_AWARD = 1000;
+
+// ---- Task-linked awards: rewards.task_id + one award per task (idempotent) ----
+let rewardTaskSchemaReady = null;
+function ensureRewardTaskColumn() {
+  if (!rewardTaskSchemaReady) {
+    rewardTaskSchemaReady = (async () => {
+      const [cols] = await pool.query("SHOW COLUMNS FROM rewards LIKE 'task_id'");
+      if (!cols.length) await pool.query('ALTER TABLE rewards ADD COLUMN task_id int unsigned DEFAULT NULL AFTER awarded_by');
+      const [idx] = await pool.query("SHOW INDEX FROM rewards WHERE Key_name = 'uniq_rewards_task'");
+      if (!idx.length) await pool.query('ALTER TABLE rewards ADD UNIQUE KEY uniq_rewards_task (task_id)');
+      const [fk] = await pool.query("SELECT 1 FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'fk_rewards_task'");
+      if (!fk.length) await pool.query('ALTER TABLE rewards ADD CONSTRAINT fk_rewards_task FOREIGN KEY (task_id) REFERENCES tasks (id) ON DELETE SET NULL');
+    })().catch((e) => { rewardTaskSchemaReady = null; throw e; });
+  }
+  return rewardTaskSchemaReady;
+}
+ensureRewardTaskColumn().catch((e) => console.error('[REWARDS] task_id column:', e.message));
+
 // ----------------------------------------------------------------
 // 1. GET /api/rewards/summary
 // Get points and badges for logged-in user
@@ -53,30 +73,69 @@ router.post('/award', authenticateToken, requireRoles(['Admin', 'HR']), async (r
     return res.status(400).json({ error: 'User ID and Evaluation Points are required.' });
   }
 
-  const pts = parseInt(points);
-  if (isNaN(pts) || pts <= 0) {
+  const pts = Number(points);
+  if (!Number.isInteger(pts) || pts <= 0) {
     return res.status(400).json({ error: 'Points must be a positive integer.' });
+  }
+  if (pts > MAX_POINTS_PER_AWARD) {
+    return res.status(400).json({ error: `A single award cannot exceed ${MAX_POINTS_PER_AWARD} points.` });
+  }
+
+  if (userId === req.user.id) {
+    return res.status(403).json({ error: 'You cannot award performance points to yourself.' });
   }
 
   try {
     const week = parseInt(weekNumber) || 1;
 
+    const [uRows] = await pool.query('SELECT id FROM users WHERE id = ?', [userId]);
+    if (uRows.length === 0) {
+      return res.status(404).json({ error: 'Employee not found.' });
+    }
+
     let taskContext = '';
     if (taskId) {
-      const [tRows] = await pool.query('SELECT title FROM tasks WHERE id = ?', [taskId]);
-      if (tRows.length > 0) {
-        taskContext = ` [Task: ${tRows[0].title}]`;
+      await ensureRewardTaskColumn();
+      const [tRows] = await pool.query('SELECT title, user_id, status FROM tasks WHERE id = ?', [taskId]);
+      if (tRows.length === 0) {
+        return res.status(404).json({ error: 'Task not found.' });
       }
+      if (tRows[0].user_id !== userId) {
+        return res.status(400).json({ error: 'This task is not assigned to the selected employee.' });
+      }
+      if (tRows[0].status !== 'Approved' && tRows[0].status !== 'Completed') {
+        return res.status(400).json({ error: 'Points can only be awarded for approved tasks.' });
+      }
+      const [already] = await pool.query('SELECT id FROM rewards WHERE task_id = ? LIMIT 1', [taskId]);
+      if (already.length) {
+        return res.status(409).json({ error: 'Points have already been awarded for this task.' });
+      }
+      taskContext = ` [Task: ${tRows[0].title}]`;
     }
 
     const finalReason = `${(reason || 'Performance recognition').trim()}${taskContext}`;
     const evaluationBadge = badgeName || (taskId ? 'Task Completion & Quality' : `Sprint Week ${week} Assessment`);
 
-    await pool.query(
-      `INSERT INTO rewards (user_id, awarded_by, points, badge_name, reason)
-       VALUES (?, ?, ?, ?, ?)`,
-      [userId, req.user.id, pts, evaluationBadge, finalReason]
-    );
+    if (taskId) {
+      try {
+        await pool.query(
+          `INSERT INTO rewards (user_id, awarded_by, task_id, points, badge_name, reason)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [userId, req.user.id, taskId, pts, evaluationBadge, finalReason]
+        );
+      } catch (insErr) {
+        if (insErr.code === 'ER_DUP_ENTRY') {
+          return res.status(409).json({ error: 'Points have already been awarded for this task.' });
+        }
+        throw insErr;
+      }
+    } else {
+      await pool.query(
+        `INSERT INTO rewards (user_id, awarded_by, points, badge_name, reason)
+         VALUES (?, ?, ?, ?, ?)`,
+        [userId, req.user.id, pts, evaluationBadge, finalReason]
+      );
+    }
 
     await pool.query('UPDATE users SET reward_points = reward_points + ? WHERE id = ?', [pts, userId]);
 
@@ -124,6 +183,32 @@ router.post('/award', authenticateToken, requireRoles(['Admin', 'HR']), async (r
 });
 
 // ----------------------------------------------------------------
+// 2b. GET /api/rewards/awardable-tasks?userId=
+// Admin/HR: approved tasks of an employee that have not received an award yet
+// ----------------------------------------------------------------
+router.get('/awardable-tasks', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  const { userId } = req.query;
+  if (!userId) {
+    return res.status(400).json({ error: 'User ID is required.' });
+  }
+  try {
+    await ensureRewardTaskColumn();
+    const [tasks] = await pool.query(
+      `SELECT t.id, t.title, t.status, t.priority, t.due_date, t.updated_at
+       FROM tasks t
+       WHERE t.user_id = ? AND t.status IN ('Approved', 'Completed')
+         AND NOT EXISTS (SELECT 1 FROM rewards r WHERE r.task_id = t.id)
+       ORDER BY t.updated_at DESC`,
+      [userId]
+    );
+    res.json({ tasks });
+  } catch (err) {
+    console.error('Error fetching awardable tasks:', err);
+    res.status(500).json({ error: 'Error fetching awardable tasks.' });
+  }
+});
+
+// ----------------------------------------------------------------
 // 3. GET /api/rewards/leaderboard/global
 // Global Community Leaderboard (Rankings across Staff & Interns)
 // ----------------------------------------------------------------
@@ -135,7 +220,7 @@ router.get('/leaderboard/global', authenticateToken, async (req, res) => {
               COUNT(DISTINCT t.id) as completed_tasks,
               COUNT(DISTINCT a.id) as attendance_count
        FROM users u
-       LEFT JOIN tasks t ON u.id = t.user_id AND t.status = 'Completed'
+       LEFT JOIN tasks t ON u.id = t.user_id AND t.status IN ('Approved', 'Completed')
        LEFT JOIN attendance a ON u.id = a.user_id AND a.status = 'Present'
        WHERE LOWER(TRIM(u.role)) IN ('staff', 'intern')
          AND (u.status != 'Terminated' OR u.status IS NULL)
@@ -170,7 +255,7 @@ router.get('/leaderboard/intern', authenticateToken, async (req, res) => {
               COUNT(DISTINCT t.id) as completed_tasks,
               COUNT(DISTINCT a.id) as attendance_count
        FROM users u
-       LEFT JOIN tasks t ON u.id = t.user_id AND t.status = 'Completed'
+       LEFT JOIN tasks t ON u.id = t.user_id AND t.status IN ('Approved', 'Completed')
        LEFT JOIN attendance a ON u.id = a.user_id AND a.status = 'Present'
        WHERE LOWER(TRIM(u.role)) = 'intern'
          AND (u.status != 'Terminated' OR u.status IS NULL)
@@ -205,7 +290,7 @@ router.get('/leaderboard/staff', authenticateToken, async (req, res) => {
               COUNT(DISTINCT t.id) as completed_tasks,
               COUNT(DISTINCT a.id) as attendance_count
        FROM users u
-       LEFT JOIN tasks t ON u.id = t.user_id AND t.status = 'Completed'
+       LEFT JOIN tasks t ON u.id = t.user_id AND t.status IN ('Approved', 'Completed')
        LEFT JOIN attendance a ON u.id = a.user_id AND a.status = 'Present'
        WHERE LOWER(TRIM(u.role)) = 'staff'
          AND (u.status != 'Terminated' OR u.status IS NULL)
@@ -276,32 +361,32 @@ function getPeriodConfig(period = 'today', specificDate) {
     };
   }
 
-  if (period === 'last_week') {
-    // Mon -> Sat only (Sunday excluded)
-    const istNow = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
-    const currentDay = istNow.getDay(); // 0 is Sun, 1 is Mon, ... 6 is Sat
-    const diffToMonday = currentDay === 0 ? -6 : 1 - currentDay;
-    const monday = new Date(istNow);
-    monday.setDate(istNow.getDate() + diffToMonday);
+  // Calendar arithmetic on the IST date only (single IST conversion via getISTDateStr)
+  const [ty, tm, td] = todayStr.split('-').map(Number);
+  const utcDay = (y, m, d) => new Date(Date.UTC(y, m - 1, d));
+  const ymd = (d) => d.toISOString().slice(0, 10);
+  const label = (d, opts) => d.toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
 
+  if (period === 'last_week') {
+    // Previous calendar week, Monday -> Sunday (IST)
+    const today = utcDay(ty, tm, td);
+    const daysSinceMonday = (today.getUTCDay() + 6) % 7; // Mon = 0 ... Sun = 6
+    const lastMonday = utcDay(ty, tm, td - daysSinceMonday - 7);
+
+    const weekLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const weekDays = [];
-    const weekLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const dateStrings = [];
 
-    for (let i = 0; i < 6; i++) {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + i);
-      const yyyymmdd = getISTDateStr(d);
-      dateStrings.push(yyyymmdd);
-      const dayNum = d.getDate();
-      const monthStr = d.toLocaleString('en-US', { month: 'short' });
-      weekDays.push(`${weekLabels[i]} (${dayNum} ${monthStr})`);
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(lastMonday.getTime() + i * 86400000);
+      dateStrings.push(ymd(d));
+      weekDays.push(`${weekLabels[i]} (${d.getUTCDate()} ${label(d, { month: 'short' })})`);
     }
 
     return {
       period: 'last_week',
-      title: 'Last Week Points (Mon - Sat)',
-      dateRangeStr: `${dateStrings[0]} to ${dateStrings[5]}`,
+      title: 'Last Week Points (Mon - Sun)',
+      dateRangeStr: `${dateStrings[0]} to ${dateStrings[6]}`,
       timeLabels: weekDays,
       type: 'days',
       dateStrings
@@ -309,32 +394,31 @@ function getPeriodConfig(period = 'today', specificDate) {
   }
 
   if (period === 'last_month') {
-    const istNow = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+    // Previous calendar month (IST), sampled at ~5-day intervals ending on the month's last day
+    const first = utcDay(ty, tm - 1, 1);
+    const last = utcDay(ty, tm, 0);
+    const lastDay = last.getUTCDate();
     const dateStrings = [];
     const timeLabels = [];
 
-    const stepDays = [25, 20, 15, 10, 5, 0];
-    stepDays.forEach(offset => {
-      const d = new Date(istNow);
-      d.setDate(istNow.getDate() - offset);
-      const yyyymmdd = getISTDateStr(d);
-      dateStrings.push(yyyymmdd);
-      timeLabels.push(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+    [5, 10, 15, 20, 25, lastDay].forEach((day) => {
+      const d = utcDay(first.getUTCFullYear(), first.getUTCMonth() + 1, day);
+      dateStrings.push(ymd(d));
+      timeLabels.push(label(d, { month: 'short', day: 'numeric' }));
     });
 
-    const startDate = new Date(istNow);
-    startDate.setDate(istNow.getDate() - 30);
-    const startDateStr = getISTDateStr(startDate);
+    const startDateStr = ymd(first);
+    const endDateStr = ymd(last);
 
     return {
       period: 'last_month',
-      title: 'Last One Month Performance Points',
-      dateRangeStr: `${startDateStr} to ${todayStr}`,
+      title: `Last Month Performance Points (${label(first, { month: 'long', year: 'numeric' })})`,
+      dateRangeStr: `${startDateStr} to ${endDateStr}`,
       timeLabels,
       type: 'month_intervals',
       dateStrings,
       startDateStr,
-      endDateStr: todayStr
+      endDateStr
     };
   }
 
@@ -377,7 +461,7 @@ router.get('/admin/all', authenticateToken, requireRoles(['Admin', 'HR']), async
                 DATE_FORMAT(created_at, '%Y-%m-%d') as reward_date
          FROM rewards
          WHERE DATE(created_at) BETWEEN ? AND ?`,
-        [periodConfig.dateStrings[0], periodConfig.dateStrings[5]]
+        [periodConfig.dateStrings[0], periodConfig.dateStrings[periodConfig.dateStrings.length - 1]]
       );
       periodRewards = rRows;
     } else if (periodConfig.type === 'month_intervals') {
@@ -406,7 +490,7 @@ router.get('/admin/all', authenticateToken, requireRoles(['Admin', 'HR']), async
           return matching.reduce((sum, r) => sum + (Number(r.points) || 0), 0);
         });
       } else if (periodConfig.type === 'days') {
-        // Compute cumulative points through Mon -> Sat
+        // Compute cumulative points through Mon -> Sun
         let runningTotal = 0;
         seriesData = periodConfig.dateStrings.map((dayStr) => {
           const dayPoints = empRewards

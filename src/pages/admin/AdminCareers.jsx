@@ -251,7 +251,7 @@ export default function AdminCareers() {
     required: false,
     options: '',
     allowedFormats: 'pdf, doc, docx',
-    maxSizeMB: 15
+    maxSizeMB: 10
   });
 
   // Candidate Applications Filters & State
@@ -418,8 +418,8 @@ export default function AdminCareers() {
         { id: 'full_name', label: 'Full Name', type: 'text', required: true },
         { id: 'email', label: 'Email Address', type: 'email', required: true },
         { id: 'phone', label: 'Phone Number', type: 'phone', required: true },
-        { id: 'resume', label: 'Resume / CV', type: 'file', allowedFormats: ['pdf', 'doc', 'docx'], maxSizeMB: 15, required: true },
-        { id: 'photo', label: 'Candidate Photo', type: 'image', allowedFormats: ['jpg', 'jpeg', 'png', 'webp'], maxSizeMB: 5, required: false }
+        { id: 'resume', label: 'Resume / CV', type: 'file', allowedFormats: ['pdf', 'doc', 'docx'], maxSizeMB: 10, required: true },
+        { id: 'photo', label: 'Candidate Photo', type: 'image', allowedFormats: ['jpg', 'jpeg', 'png'], maxSizeMB: 5, required: false }
       ];
     }
 
@@ -431,7 +431,7 @@ export default function AdminCareers() {
       required: false,
       options: '',
       allowedFormats: 'pdf, doc, docx',
-      maxSizeMB: 15
+      maxSizeMB: 10
     });
     setActiveView('form-config');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -460,8 +460,8 @@ export default function AdminCareers() {
     if (['file', 'image', 'document'].includes(newField.type)) {
       fieldObj.allowedFormats = newField.allowedFormats
         ? newField.allowedFormats.split(',').map(f => f.trim().toLowerCase().replace(/^\./, '')).filter(Boolean)
-        : (newField.type === 'image' ? ['jpg', 'jpeg', 'png', 'webp'] : ['pdf', 'doc', 'docx']);
-      fieldObj.maxSizeMB = parseInt(newField.maxSizeMB) || 15;
+        : (newField.type === 'image' ? ['jpg', 'jpeg', 'png'] : ['pdf', 'doc', 'docx']);
+      fieldObj.maxSizeMB = Math.min(10, parseInt(newField.maxSizeMB) || 10); // server upload limit is 10MB
     }
 
     setConfiguredFields([...configuredFields, fieldObj]);
@@ -471,7 +471,7 @@ export default function AdminCareers() {
       required: false,
       options: '',
       allowedFormats: 'pdf, doc, docx',
-      maxSizeMB: 15
+      maxSizeMB: 10
     });
     showMsg('success', `Field "${fieldObj.label}" added.`);
   };
@@ -791,7 +791,7 @@ export default function AdminCareers() {
                           )}
                           {field.allowedFormats && (
                             <span className="mt-0.5 block text-[11px] text-slate-500">
-                              Formats: {Array.isArray(field.allowedFormats) ? field.allowedFormats.join(', ') : field.allowedFormats} (Max {field.maxSizeMB || 15}MB)
+                              Formats: {Array.isArray(field.allowedFormats) ? field.allowedFormats.join(', ') : field.allowedFormats} (Max {field.maxSizeMB || 10}MB)
                             </span>
                           )}
                         </div>

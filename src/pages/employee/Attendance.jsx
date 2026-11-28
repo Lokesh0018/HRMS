@@ -115,7 +115,7 @@ export default function Attendance() {
   const [requestModal, setRequestModal] = useState({
     isOpen: false,
     type: 'Late Punch-In', // 'Late Punch-In' | 'Early Check-Out'
-    date: new Date().toISOString().slice(0, 10),
+    date: getIndianTodayStr(),
     requestedTime: '',
     reason: ''
   });
@@ -612,6 +612,7 @@ export default function Attendance() {
       const res = await api.post('/attendance/check-in', {
         latitude: pos.latitude,
         longitude: pos.longitude,
+        accuracy: pos.accuracy,
         deviceFingerprint: deviceFp,
         image: biometricData?.image,
         images: biometricData?.images,
@@ -626,6 +627,8 @@ export default function Attendance() {
     } catch (err) {
       if (err.status === 423) {
         setMessage({ type: 'error', text: 'Security Lockout Triggered: ' + (err.data?.reason || err.message) });
+      } else if (err.data?.gpsRetry) {
+        setMessage({ type: 'error', text: err.data?.error || 'Your GPS fix is not precise enough. Move to an open area and try again.' });
       } else if (err.data?.requiresLateRequest) {
         setMessage({ type: 'error', text: err.data?.error || 'Punch-in after shift cutoff requires Admin approval.' });
         openRequestModal('Late Punch-In');
@@ -661,6 +664,7 @@ export default function Attendance() {
       const res = await api.post('/attendance/check-out', {
         latitude: pos.latitude,
         longitude: pos.longitude,
+        accuracy: pos.accuracy,
         deviceFingerprint: deviceFp,
         image: biometricData?.image,
         images: biometricData?.images,
@@ -674,6 +678,8 @@ export default function Attendance() {
     } catch (err) {
       if (err.status === 423) {
         setMessage({ type: 'error', text: 'Security Lockout Triggered: ' + (err.data?.reason || err.message) });
+      } else if (err.data?.gpsRetry) {
+        setMessage({ type: 'error', text: err.data?.error || 'Your GPS fix is not precise enough. Move to an open area and try again.' });
       } else if (err.data?.requiresEarlyRequest) {
         setMessage({ type: 'error', text: err.data?.error || 'Check-out before shift completion requires Admin approval.' });
         openRequestModal('Early Check-Out');

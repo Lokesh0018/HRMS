@@ -347,27 +347,21 @@ export async function getActiveShiftForUser(userId, dateStr = null) {
 
     let shift = rows.length > 0 ? rows[0] : null;
 
-    // 2. If no assignment for that specific date, check if user has any active assignment
+    // 2. No assignment covers targetDate. Never fall back to an ended (unassigned) or
+    // future-dated assignment. If the user had an assignment that started on/before
+    // targetDate and has since ended, they were explicitly unassigned: no shift.
+    // Users with no assignment history up to targetDate use the company default below.
     if (!shift) {
-      const [latestRows] = await pool.query(
-        `SELECT s.id, s.name, s.start_time, s.end_time, 
-                s.on_time_cutoff, s.late_cutoff, s.out_of_time_cutoff,
-                s.status,
-                sa.id AS assignment_id, sa.effective_from, sa.effective_to
-         FROM shift_assignments sa
-         JOIN shifts s ON sa.shift_id = s.id
-         WHERE sa.user_id = ?
-           AND s.status = 'Active'
-         ORDER BY sa.effective_from DESC, sa.id DESC
-         LIMIT 1`,
-        [userId]
+      const [historyRows] = await pool.query(
+        `SELECT 1 FROM shift_assignments WHERE user_id = ? AND effective_from <= ? LIMIT 1`,
+        [userId, targetDate]
       );
-      if (latestRows.length > 0) {
-        shift = latestRows[0];
+      if (historyRows.length > 0) {
+        return null;
       }
     }
 
-    // 3. Fallback to company default active shift if user has no shift assignment
+    // 3. Fallback to company default active shift if user had no shift assignment up to targetDate
     if (!shift) {
       const [defaultShifts] = await pool.query(
         `SELECT id, name, start_time, end_time,

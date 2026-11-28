@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS `users` (
   `active_session_token` text COLLATE utf8mb4_unicode_ci,
   `override_code` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `override_code_expires_at` datetime DEFAULT NULL,
+  `override_failed_attempts` tinyint unsigned NOT NULL DEFAULT '0',
+  `override_attempts_ref` char(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `override_code_sent_at` datetime DEFAULT NULL,
+  `override_resend_count` tinyint unsigned NOT NULL DEFAULT '0',
   `is_face_enrolled` tinyint(1) NOT NULL DEFAULT '0',
   `face_enrolled_at` datetime DEFAULT NULL,
   `termination_reason` text COLLATE utf8mb4_unicode_ci,
@@ -566,6 +570,7 @@ CREATE TABLE IF NOT EXISTS `rewards` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `user_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `awarded_by` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `task_id` int unsigned DEFAULT NULL,
   `points` int NOT NULL DEFAULT '0',
   `badge_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `reason` text COLLATE utf8mb4_unicode_ci,
@@ -573,8 +578,10 @@ CREATE TABLE IF NOT EXISTS `rewards` (
   PRIMARY KEY (`id`),
   KEY `idx_rewards_user_created` (`user_id`,`created_at`),
   KEY `idx_rewards_created` (`created_at`),
+  UNIQUE KEY `uniq_rewards_task` (`task_id`),
   KEY `fk_rewards_awarder` (`awarded_by`),
   CONSTRAINT `fk_rewards_awarder` FOREIGN KEY (`awarded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rewards_task` FOREIGN KEY (`task_id`) REFERENCES `tasks` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_rewards_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -689,7 +696,7 @@ CREATE TABLE IF NOT EXISTS `tasks` (
 -- task_reports
 CREATE TABLE IF NOT EXISTS `task_reports` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
-  `task_id` int unsigned NOT NULL,
+  `task_id` int unsigned DEFAULT NULL,
   `user_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `report_text` text COLLATE utf8mb4_unicode_ci NOT NULL,
   `status` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Under Review',

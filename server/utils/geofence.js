@@ -23,11 +23,15 @@ export function isUserWorkFromHome(workMode) {
  */
 export async function checkGeofence(userId, lat, lng, todayStr) {
   const [geoRows] = await pool.query(
-    'SELECT name, CAST(latitude AS CHAR) latitude, CAST(longitude AS CHAR) longitude, radius_meters FROM geo_config WHERE id = 1 LIMIT 1');
+    'SELECT name, CAST(latitude AS CHAR) latitude, CAST(longitude AS CHAR) longitude, radius_meters, is_active FROM geo_config WHERE id = 1 LIMIT 1');
   const office = geoRows[0] || { name: 'Shm Technologies HQ', latitude: '17.81514200', longitude: '83.35707400', radius_meters: 200 };
   const radius = Number(office.radius_meters) || 500;
   const distance = calculateDistanceInMeters(lat, lng, parseFloat(office.latitude), parseFloat(office.longitude));
   if (distance <= radius) return { inside: true, distance, radius, place: office.name, via: 'office' };
+  // Geofence disabled by Admin/HR (is_active = 0): don't enforce, but still report the measured distance
+  if (office.is_active !== undefined && office.is_active !== null && Number(office.is_active) !== 1) {
+    return { inside: true, distance, radius, place: office.name, via: 'disabled' };
+  }
 
   const [visits] = await pool.query(
     "SELECT client_name, latitude, longitude, location_accuracy FROM field_visit_requests WHERE user_id = ? AND date = ? AND status = 'Approved'",

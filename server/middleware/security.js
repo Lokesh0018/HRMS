@@ -86,6 +86,10 @@ export const clearAllRateLimits = () => {
   rateLimitMap.clear();
 };
 
+// Rate-limit key IP. Never read X-Forwarded-For directly: its first entry is client-controlled and would let
+// anyone rotate keys at will. req.ip honours app.set('trust proxy', ...) in index.js (one trusted hop).
+const rateLimitIp = (req) => req.ip || req.socket?.remoteAddress || '127.0.0.1';
+
 export const createRateLimiter = ({
   windowMs = 15 * 60 * 1000,
   max = 50,
@@ -94,7 +98,7 @@ export const createRateLimiter = ({
   isAuthLimiter = false
 }) => {
   return (req, res, next) => {
-    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || req.ip || '127.0.0.1';
+    const ip = rateLimitIp(req);
 
     let key;
     if (typeof keyGenerator === 'function') {
@@ -173,7 +177,7 @@ export const authRateLimiter = createRateLimiter({
 // Layer 1: Max 3 requests per IP per hour
 // Layer 2: Max 5 requests per email/identifier per 24 hours
 export const forgotPasswordRateLimiter = (req, res, next) => {
-  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || req.ip || '127.0.0.1';
+  const ip = rateLimitIp(req);
   const email = String(req.body?.email || '').trim().toLowerCase();
 
   const ipKey = `fp:ip:${ip}`;

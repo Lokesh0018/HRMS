@@ -604,6 +604,8 @@ function SplitBar({ segments, total }) {
 export default function AdminOverview() {
   const { user } = useAuth();
   const { isConnected } = useWebSocket();
+  // Field-visit queue endpoint is Admin-only on the server; never call it for other roles
+  const isAdmin = user?.role === 'Admin';
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -652,7 +654,9 @@ export default function AdminOverview() {
       run('attendance', api.get('/attendance/today-punch-ins'), (d) => { setTodayHoliday(d.holiday || null); setTodayPunchIns(d.isHoliday ? [] : (d.punchIns || [])); }),
       run('leaves', api.get('/requests/admin/active'), (d) => setLeaveRequests(d.activeRequests || [])),
       run('attendanceRequests', api.get('/requests/attendance/admin/active'), (d) => setAttendanceRequests(d.activeRequests || [])),
-      run('fieldVisits', api.get('/requests/field-visit/admin/active'), (d) => setFieldVisitRequests(d.activeRequests || [])),
+      isAdmin
+        ? run('fieldVisits', api.get('/requests/field-visit/admin/active'), (d) => setFieldVisitRequests(d.activeRequests || []))
+        : Promise.resolve(setFieldVisitRequests([])),
       run('tasks', api.get('/tasks/all'), (d) => setTasks(d.tasks || [])),
       run('payroll', api.get('/payroll/employees'), (d) => {
         const list = d.employees || [];
@@ -687,7 +691,7 @@ export default function AdminOverview() {
     setNow(new Date());
     setLoading(false);
     setRefreshing(false);
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     fetchDashboardData();

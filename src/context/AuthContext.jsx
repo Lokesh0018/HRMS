@@ -5,6 +5,21 @@ import { disablePush } from '../utils/push';
 
 const AuthContext = createContext(null);
 
+// Device-rebinding request id survives a page reload (the server also falls back to the latest open request)
+const REBIND_REQUEST_KEY = 'shm_rebind_request_id';
+const readStoredRebindRequestId = () => {
+  try { return sessionStorage.getItem(REBIND_REQUEST_KEY) || null; } catch { return null; }
+};
+const storeRebindRequestId = (id) => {
+  try {
+    if (id) sessionStorage.setItem(REBIND_REQUEST_KEY, String(id));
+    else sessionStorage.removeItem(REBIND_REQUEST_KEY);
+  } catch { /* best-effort; failure is non-fatal */ }
+};
+
+const TERMINATED_NOTICE = 'Your account has been terminated and your access has been revoked. Please contact HR for details.';
+const isTerminatedError = (err) => err?.status === 403 && (err.data?.code === 'ACCOUNT_TERMINATED' || err.data?.isTerminated);
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -18,7 +33,11 @@ export function AuthProvider({ children }) {
     isFaceEnrolled: false,
     isConcurrentKick: false
   });
-  const [rebindingRequestId, setRebindingRequestId] = useState(null);
+  const [rebindingRequestId, setRebindingRequestIdState] = useState(readStoredRebindRequestId);
+  const setRebindingRequestId = (id) => {
+    storeRebindRequestId(id);
+    setRebindingRequestIdState(id);
+  };
   const heartbeatIntervalRef = useRef(null);
 
   // Derived session state for backwards compatibility
@@ -130,6 +149,18 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('shm:session_expired', handleSessionExpired);
   }, []);
 
+  // Terminated account: sign out locally and show the reason on the login page
+  const handleTerminated = (message) => {
+    setUser(null);
+    setLockout({ isLocked: false, reason: '', eventType: '', userId: null, fullName: null, isDeviceMismatch: false, isFaceEnrolled: false, isConcurrentKick: false });
+    try {
+      sessionStorage.setItem('shm_session_notice', message || TERMINATED_NOTICE);
+    } catch { /* best-effort; failure is non-fatal */ }
+    if (window.location.pathname !== '/auth') {
+      window.location.href = '/auth?notice=terminated';
+    }
+  };
+
   // Initial session restoration via HttpOnly cookie
   useEffect(() => {
     async function loadUser() {
@@ -153,6 +184,8 @@ export function AuthProvider({ children }) {
       } catch (err) {
         if (err.status === 423) {
           // Handled by client event
+        } else if (isTerminatedError(err)) {
+          handleTerminated();
         } else if (err.status === 401) {
           // Expected unauthenticated session state — silently proceed to login view
           setUser(null);
@@ -206,6 +239,8 @@ export function AuthProvider({ children }) {
             isFaceEnrolled: Boolean(err.data?.isFaceEnrolled),
             isConcurrentKick: Boolean(err.data?.isConcurrentKick)
           });
+        } else if (isTerminatedError(err)) {
+          handleTerminated();
         } else if (err.status === 401) {
           if (err.data?.code === 'SESSION_EXPIRED' || err.data?.isSessionExpired) {
             window.dispatchEvent(new CustomEvent('shm:session_expired', {
@@ -384,6 +419,7 @@ export function AuthProvider({ children }) {
       } catch { /* best-effort; failure is non-fatal */ }
       setUser(null);
       setLockout({ isLocked: false, reason: '', eventType: '', userId: null });
+      setRebindingRequestId(null);
     }
   };
 
@@ -399,7 +435,9 @@ export function AuthProvider({ children }) {
         setUser(data.user);
       }
     } catch (err) {
-      if (err.status === 401) {
+      if (isTerminatedError(err)) {
+        handleTerminated();
+      } else if (err.status === 401) {
         // Session expired or invalidated - reset user state silently
         setUser(null);
       } else if (err.status !== 423) {
@@ -440,6 +478,7 @@ export function AuthProvider({ children }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- the hook intentionally lives next to its provider
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {

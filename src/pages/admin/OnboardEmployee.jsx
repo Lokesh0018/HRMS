@@ -3,18 +3,21 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   FolderPlus, Upload, Plus, Trash2, AlertTriangle, Loader2, Mail, Copy, Check,
   FileText, Users, Clock, CheckCircle2, Search, UserPlus, X, Eye, EyeOff, KeyRound,
-  ShieldCheck, ArrowRight, Paperclip, RefreshCw
+  ShieldCheck, ArrowRight, Paperclip, RefreshCw, RotateCcw
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { ProtectedAvatar } from '../../utils/fileClient';
+import { useAuth } from '../../context/AuthContext';
 
 /* ------------------------------------------------------------------ */
-/* Upload rules (mirror server: middleware/security.js + multer limits) */
+/* Upload rules (mirror server: services/fileSecurityService.js ALLOWED_SPECS — onboarding allows pdf/doc/docx/jpg/png) */
 /* ------------------------------------------------------------------ */
 
-const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = 10 * 1024 * 1024;       // PDF / Word
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;  // JPG / PNG
 const MAX_FILES = 20;
-const ALLOWED_EXT = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.doc', '.docx', '.xls', '.xlsx', '.csv', '.txt'];
+const IMAGE_EXT = ['.png', '.jpg', '.jpeg'];
+const ALLOWED_EXT = ['.pdf', '.doc', '.docx', ...IMAGE_EXT];
 const ACCEPT = ALLOWED_EXT.join(',');
 
 const DEFAULT_SLOTS = [
@@ -35,7 +38,8 @@ const isPending = (e) => e.status === 'Pending' || e.status === 'Registered';
 const ROLE_TONE = {
   Staff: 'bg-blue-50 text-[#1A56B7] border-blue-100',
   Intern: 'bg-sky-50 text-sky-700 border-sky-100',
-  Accountant: 'bg-teal-50 text-teal-700 border-teal-100'
+  Accountant: 'bg-teal-50 text-teal-700 border-teal-100',
+  HR: 'bg-violet-50 text-violet-700 border-violet-100'
 };
 
 function Avatar({ emp, size = 'h-9 w-9' }) {
@@ -142,6 +146,9 @@ function DocSlot({ slot, onRename, onFile, onRemove, removable }) {
 
 export default function OnboardEmployee() {
   const [searchParams] = useSearchParams();
+  const { user } = useAuth();
+  // HR hires can be onboarded by Admin only (server enforces the same role rules)
+  const onboardableRoles = user?.role === 'Admin' ? ['Staff', 'Intern', 'Accountant', 'HR'] : ['Staff', 'Intern', 'Accountant'];
   const [activeTab, setActiveTab] = useState('pending'); // 'pending' | 'onboarded'
 
   const [allEmployees, setAllEmployees] = useState([]);
@@ -162,7 +169,7 @@ export default function OnboardEmployee() {
     setLoading(true);
     try {
       const data = await api.get('/employees?tab=active');
-      const list = (data.employees || []).filter((e) => e.role === 'Staff' || e.role === 'Intern' || e.role === 'Accountant');
+      const list = (data.employees || []).filter((e) => onboardableRoles.includes(e.role));
       setAllEmployees(list);
 
       const pendingList = list.filter(isPending);
@@ -200,12 +207,23 @@ export default function OnboardEmployee() {
   const patchSlot = (id, patch) => setDocSlots((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)));
   const handleRename = (id, name) => patchSlot(id, { name });
   const handleRemoveSlot = (id) => setDocSlots((list) => list.filter((s) => s.id !== id));
+  // Standard slots that were deleted can be put back (keeps their Required/Optional flag)
+  const removedDefaults = DEFAULT_SLOTS.filter((d) => !docSlots.some((s) => s.id === d.id));
+  const removedRequired = removedDefaults.filter((d) => !d.optional);
+  const handleRestoreSlots = () => setDocSlots((list) => {
+    const current = new Map(list.map((s) => [s.id, s]));
+    const restored = DEFAULT_SLOTS.map((d) => current.get(d.id) || { ...d, file: null, error: '' });
+    return [...restored, ...list.filter((s) => !DEFAULT_SLOTS.some((d) => d.id === s.id))];
+  });
   const handleAddSlot = () => setDocSlots((list) => [...list, { id: Date.now(), name: '', file: null, optional: true, custom: true, error: '' }]);
   const handleFile = (id, file) => {
     setFeedback({ type: '', text: '' });
     if (!file) { patchSlot(id, { file: null, error: '' }); return; }
-    if (!ALLOWED_EXT.includes(extOf(file.name))) { patchSlot(id, { file: null, error: `${extOf(file.name) || 'This file type'} isn’t allowed. Use PDF, image, Word, Excel, CSV or TXT.` }); return; }
-    if (file.size > MAX_BYTES) { patchSlot(id, { file: null, error: `File is ${fmtSize(file.size)} — the limit is 10 MB.` }); return; }
+    const ext = extOf(file.name);
+    if (!ALLOWED_EXT.includes(ext)) { patchSlot(id, { file: null, error: `${ext || 'This file type'} isn’t allowed. Use PDF, Word (DOC/DOCX), JPG or PNG.` }); return; }
+    const isImage = IMAGE_EXT.includes(ext);
+    const limit = isImage ? MAX_IMAGE_BYTES : MAX_BYTES;
+    if (file.size > limit) { patchSlot(id, { file: null, error: `File is ${fmtSize(file.size)} — the limit is ${isImage ? '5 MB for images' : '10 MB'}.` }); return; }
     patchSlot(id, { file, error: '' });
   };
 
@@ -428,11 +446,23 @@ export default function OnboardEmployee() {
               <div className="p-4 sm:p-5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="flex items-center gap-2 font-display text-[15px] font-bold text-[#0B1B3A]"><Paperclip size={16} className="text-[#246BDE]" aria-hidden="true" /> Document package</h2>
-                  <p className="text-[11px] text-slate-500">PDF, image, Word, Excel, CSV or TXT · max 10 MB each</p>
+                  <p className="text-[11px] text-slate-500">PDF or Word · max 10 MB · JPG/PNG · max 5 MB</p>
                 </div>
+                {removedDefaults.length > 0 && (
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                    <span>
+                      {removedRequired.length > 0
+                        ? <>Skipping {removedRequired.length} required document{removedRequired.length === 1 ? '' : 's'}: {removedRequired.map((d) => d.name).join(', ')}.</>
+                        : <>{removedDefaults.length} optional document{removedDefaults.length === 1 ? '' : 's'} removed.</>}
+                    </span>
+                    <button type="button" onClick={handleRestoreSlots} className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 font-semibold text-amber-900 hover:bg-amber-100">
+                      <RotateCcw size={12} aria-hidden="true" /> Restore
+                    </button>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {docSlots.map((slot) => (
-                    <DocSlot key={slot.id} slot={slot} onRename={handleRename} onFile={handleFile} onRemove={handleRemoveSlot} removable={slot.optional || slot.custom} />
+                    <DocSlot key={slot.id} slot={slot} onRename={handleRename} onFile={handleFile} onRemove={handleRemoveSlot} removable />
                   ))}
                   <button
                     type="button"
@@ -448,7 +478,9 @@ export default function OnboardEmployee() {
               <div className="mt-auto flex flex-col gap-3 rounded-b-xl border-t border-slate-100 bg-[#F8FAFC] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                 <p className="text-xs text-slate-500">
                   {ready
-                    ? <><strong className="font-semibold text-emerald-700">Ready.</strong> {attached} document{attached === 1 ? '' : 's'} will be saved and login details emailed to {selected?.email}.</>
+                    ? attached === 0
+                      ? <><strong className="font-semibold text-emerald-700">Ready.</strong> Onboarding directly without documents — login details will be emailed to {selected?.email}.</>
+                      : <><strong className="font-semibold text-emerald-700">Ready.</strong> {attached} document{attached === 1 ? '' : 's'} will be saved and login details emailed to {selected?.email}.</>
                     : selected
                       ? <>{required.length - requiredDone} required document{required.length - requiredDone === 1 ? '' : 's'} still needed.</>
                       : 'Pick a candidate first.'}

@@ -1069,6 +1069,9 @@ router.put('/attendance/:id/decision', authenticateToken, requireRoles(['Admin',
     }
 
     const current = reqRows[0];
+    if (current.status !== 'Pending') {
+      return res.status(409).json({ error: `This request is already ${String(current.status).toLowerCase()}.` });
+    }
     const requesterRole = current.employee_role;
     const approverRole = req.user.role;
     const approverId = req.user.id;
@@ -1113,15 +1116,19 @@ router.put('/attendance/:id/decision', authenticateToken, requireRoles(['Admin',
       }
     }
 
-    await pool.query(
+    // Atomic compare-and-set: only a still-Pending request can be decided (concurrent reviewers get 409)
+    const [decideResult] = await pool.query(
       `UPDATE attendance_requests
        SET status = ?,
            admin_remarks = ?,
            reviewed_by = ?,
            reviewed_at = NOW()
-       WHERE id = ?`,
+       WHERE id = ? AND status = 'Pending'`,
       [status, finalRemark, approverId, requestId]
     );
+    if (decideResult.affectedRows === 0) {
+      return res.status(409).json({ error: 'This request has already been decided by another reviewer.' });
+    }
 
     // Notify employee via concise decision email
     if (current.employee_email) {
@@ -1551,18 +1558,24 @@ router.put('/field-visit/:id/decision', authenticateToken, requireRoles(['Admin'
     }
 
     const current = reqRows[0];
+    if (current.status !== 'Pending') {
+      return res.status(409).json({ error: `This request is already ${String(current.status).toLowerCase()}.` });
+    }
     const remark = adminRemarks ? adminRemarks.trim() : null;
 
-    // Update database record
-    await pool.query(
+    // Update database record — atomic compare-and-set so concurrent decisions cannot both apply
+    const [decideResult] = await pool.query(
       `UPDATE field_visit_requests
        SET status = ?,
            admin_remarks = ?,
            reviewed_by = ?,
            reviewed_at = NOW()
-       WHERE id = ?`,
+       WHERE id = ? AND status = 'Pending'`,
       [status, remark, req.user.id, requestId]
     );
+    if (decideResult.affectedRows === 0) {
+      return res.status(409).json({ error: 'This request has already been decided by another reviewer.' });
+    }
 
     const dateStr = typeof current.date === 'string' ? current.date : new Date(current.date).toISOString().slice(0, 10);
 

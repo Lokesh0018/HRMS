@@ -10,7 +10,7 @@ import { testConnection } from './config/db.js';
 import secureFilesRoutes from './routes/secureFiles.js';
 
 // Route imports
-import authRoutes from './routes/auth.js';
+import authRoutes, { initAuthTables } from './routes/auth.js';
 import employeeRoutes from './routes/employees.js';
 import attendanceRoutes from './routes/attendance.js';
 import taskRoutes from './routes/tasks.js';
@@ -58,8 +58,12 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const HOST = process.env.HOST || '0.0.0.0';
 
-// Enable Reverse Proxy Trust (Required for Hostinger, Nginx, Apache Passenger, Cloudflare)
-app.set('trust proxy', 1);
+// Enable Reverse Proxy Trust (Required for Hostinger, Nginx, Apache Passenger, Cloudflare).
+// Trust exactly ONE proxy hop (Hostinger's front proxy), so req.ip is the address that proxy saw rather than
+// the client-controlled first X-Forwarded-For entry. Rate limiting and IP logging rely on req.ip.
+// Override with TRUST_PROXY (hop count, or a list such as "loopback") if the hosting topology differs.
+const trustProxyEnv = (process.env.TRUST_PROXY || '').trim();
+app.set('trust proxy', trustProxyEnv ? (/^\d+$/.test(trustProxyEnv) ? Number(trustProxyEnv) : trustProxyEnv) : 1);
 
 // Security Headers Middleware (OWASP A02 & A05)
 app.use(securityHeaders);
@@ -218,9 +222,18 @@ app.use('/api/biometrics', biometricsRoutes);
 app.use('/api/shifts', shiftRoutes);
 
 // Global Error Handler (Multer limits, upload errors, uncaught errors)
+const MULTER_ERROR_MESSAGES = {
+  LIMIT_FILE_SIZE: 'File size exceeds maximum allowed limit (PDF/DOC: max 10MB, Images: max 5MB).',
+  LIMIT_FILE_COUNT: 'Too many files in one upload.',
+  LIMIT_UNEXPECTED_FILE: 'Unexpected upload field.',
+  LIMIT_PART_COUNT: 'Too many parts in the upload form.',
+  LIMIT_FIELD_KEY: 'An upload form field name is too long.',
+  LIMIT_FIELD_VALUE: 'An upload form field value is too long.',
+  LIMIT_FIELD_COUNT: 'Too many fields in the upload form.'
+};
 app.use((err, req, res, next) => {
   if (err.name === 'MulterError' || err.code === 'LIMIT_FILE_SIZE') {
-    return res.status(400).json({ error: 'File size exceeds maximum allowed limit (PDF/DOC: max 10MB, Images: max 5MB).' });
+    return res.status(400).json({ error: MULTER_ERROR_MESSAGES[err.code] || `Upload error: ${err.message || 'invalid upload.'}` });
   }
   if (err) {
     return res.status(err.status || 400).json({ error: err.message || 'Request error' });
@@ -252,7 +265,8 @@ if (resolvedDistDir) {
 }
 
 
-// Global Error Handler (Sanitized for OWASP A10)
+// Global Error Handler (Sanitized for OWASP A10) — Express needs all 4 parameters to treat it as an error handler
+// eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   console.error('Server error event:', err.message || err);
   const status = err.status || 500;
@@ -274,6 +288,20 @@ const server = app.listen(PORT, HOST, async () => {
   }
 
   await testConnection();
+
+  // Auth tables/columns (device_rebinding_requests, password_reset_otps, override-attempt columns) are created
+  // only once the DB is reachable; retry with backoff instead of failing once at import time.
+  (async function initAuthTablesWithRetry(attempt = 1) {
+    try {
+      await initAuthTables();
+      if (attempt > 1) console.log(`✅ [AUTH] Auth tables initialized (attempt ${attempt})`);
+    } catch (authInitErr) {
+      const delayMs = Math.min(60000, 5000 * attempt);
+      console.error(`Error initializing auth tables (attempt ${attempt}): ${authInitErr.message}. Retrying in ${delayMs / 1000}s`);
+      if (attempt < 10) setTimeout(() => initAuthTablesWithRetry(attempt + 1), delayMs);
+    }
+  })();
+
   await initDailyPunchTable();
   await ensureShiftTablesExist();
 

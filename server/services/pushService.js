@@ -72,7 +72,7 @@ export async function saveSubscription(userId, sub, meta = {}) {
     `INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth, device_name, browser, is_active)
      VALUES (?, ?, ?, ?, ?, ?, ?, 1)
      ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), p256dh = VALUES(p256dh), auth = VALUES(auth),
-       device_name = VALUES(device_name), browser = VALUES(browser), is_active = 1`,
+       device_name = COALESCE(VALUES(device_name), device_name), browser = COALESCE(VALUES(browser), browser), is_active = 1`,
     [userId, endpoint, hash, p256dh, auth, String(meta.deviceName || '').slice(0, 120) || null, String(meta.browser || '').slice(0, 60) || null]);
   return { ok: true };
 }

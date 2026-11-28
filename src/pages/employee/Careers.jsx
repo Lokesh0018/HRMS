@@ -11,7 +11,7 @@ const RELATIONSHIPS = ['Friend', 'Former colleague', 'Family', 'Classmate', 'Pro
 const JOB_TYPES = ['Full-Time', 'Part-Time', 'Contract', 'Internship'];
 const STANDARD_FIELD_IDS = new Set(['full_name', 'email', 'phone', 'resume', 'photo']);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const RESUME_MAX = 20 * 1024 * 1024;
+const RESUME_MAX = 10 * 1024 * 1024;
 const PHOTO_MAX = 5 * 1024 * 1024;
 const NOTE_MIN = 20;
 const NOTE_MAX = 1000;
@@ -276,7 +276,7 @@ function ReferModal({ job, onClose, onSubmitted, onViewReferrals }) {
       return;
     }
     if (file.size > RESUME_MAX) {
-      setErrors((e) => ({ ...e, resume: 'Resume must be 20MB or smaller.' }));
+      setErrors((e) => ({ ...e, resume: 'Resume must be 10MB or smaller.' }));
       return;
     }
     setErrors((e) => ({ ...e, resume: undefined }));
@@ -309,6 +309,8 @@ function ReferModal({ job, onClose, onSubmitted, onViewReferrals }) {
     if (note.length < NOTE_MIN) e.referralNote = `Write at least ${NOTE_MIN} characters.`;
     else if (note.length > NOTE_MAX) e.referralNote = `Keep it under ${NOTE_MAX} characters.`;
     if (!resumeFile) e.resume = 'Resume is required.';
+    const exp = String(form.experienceYears || '').trim();
+    if (exp && (!/^\d+(\.\d+)?$/.test(exp) || Number(exp) > 60)) e.experienceYears = 'Enter years of experience as a number between 0 and 60.';
     customFields.forEach((f) => {
       if (f.required && !String(form.customResponses[f.id] || '').trim()) e[`custom_${f.id}`] = 'This field is required.';
     });
@@ -413,8 +415,9 @@ function ReferModal({ job, onClose, onSubmitted, onViewReferrals }) {
               <input id="ref-phone" type="tel" className={INPUT} value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="+91 98765 43210" />
             </div>
             <div>
-              <label htmlFor="ref-exp" className={LABEL}>Experience</label>
-              <input id="ref-exp" className={INPUT} value={form.experienceYears} onChange={(e) => set('experienceYears', e.target.value)} placeholder="e.g. 3 years" />
+              <label htmlFor="ref-exp" className={LABEL}>Experience (years)</label>
+              <input id="ref-exp" type="number" inputMode="decimal" min="0" max="60" step="any" className={INPUT} value={form.experienceYears} onChange={(e) => set('experienceYears', e.target.value)} placeholder="e.g. 3" />
+              {err('experienceYears')}
             </div>
             <div>
               <label htmlFor="ref-company" className={LABEL}>Current company</label>
@@ -457,7 +460,7 @@ function ReferModal({ job, onClose, onSubmitted, onViewReferrals }) {
           <legend className="mb-3 font-display text-[14px] font-bold text-[#0B1B3A]">Documents</legend>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div>
-              <FileDrop id="ref-resume" label="Resume" required hint="PDF, DOC or DOCX · up to 20MB" accept=".pdf,.doc,.docx" file={resumeFile} onFile={pickResume} onRemove={() => setResumeFile(null)} icon={<FileText size={18} />} />
+              <FileDrop id="ref-resume" label="Resume" required hint="PDF, DOC or DOCX · up to 10MB" accept=".pdf,.doc,.docx" file={resumeFile} onFile={pickResume} onRemove={() => setResumeFile(null)} icon={<FileText size={18} />} />
               {err('resume')}
             </div>
             <div>

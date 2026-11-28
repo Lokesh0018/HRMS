@@ -364,12 +364,12 @@ export async function validateApplication({ userId, leaveType, fromDate, toDate 
   }
 
   const summary = await getBalanceSummary(userId);
+  // Pending regular requests are not deducted yet, but they can't be double-booked against the same balance
+  const [[pend]] = await pool.query(
+    "SELECT COALESCE(SUM(leave_days),0) d FROM leave_requests WHERE user_id = ? AND status = 'Pending' AND leave_type = 'Regular' AND balance_policy = 'v1'",
+    [userId]);
+  const free = Math.max(0, summary.available - Number(pend.d || 0));
   if (leaveType === 'Regular') {
-    // Pending regular requests are not deducted yet, but they can't be double-booked against the same balance
-    const [[pend]] = await pool.query(
-      "SELECT COALESCE(SUM(leave_days),0) d FROM leave_requests WHERE user_id = ? AND status = 'Pending' AND leave_type = 'Regular' AND balance_policy = 'v1'",
-      [userId]);
-    const free = summary.available - Number(pend.d || 0);
     if (days > free) {
       return {
         ok: false,
@@ -379,8 +379,9 @@ export async function validateApplication({ userId, leaveType, fromDate, toDate 
     }
   } else if (leaveType === 'Unpaid') {
     // Unpaid leave: always allowed (needs approval), never touches the paid balance
-  } else if (summary.available > 0) {
-    return { ok: false, error: `Emergency leave is only available once your paid leave is used up. You still have ${summary.available} paid leave${summary.available === 1 ? '' : 's'} — please apply for regular leave.`, days, summary };
+  } else if (free > 0) {
+    // Emergency: allowed once the paid balance is used up OR fully reserved by pending regular requests
+    return { ok: false, error: `Emergency leave is only available once your paid leave is used up. You still have ${free} unreserved paid leave${free === 1 ? '' : 's'} — please apply for regular leave.`, days, summary };
   }
   return { ok: true, days, dates, summary };
 }
@@ -410,6 +411,21 @@ async function decideLeaveOnce({ requestId, status, actor, remark, finalFrom, fi
     const fromStr = from.length === 10 ? from : ymd(new Date(reqRow.final_from_date));
     const toStr = to.length === 10 ? to : ymd(new Date(reqRow.final_to_date));
     if (fromStr > toStr) { await conn.rollback(); return { error: 'Final From Date cannot be after Final To Date.', code: 400 }; }
+
+    // Final dates may be edited on approval: they must not overlap the employee's other Pending/Approved leave
+    if (status === 'Approved') {
+      const [overlap] = await conn.query(
+        `SELECT id, DATE_FORMAT(final_from_date,'%Y-%m-%d') f, DATE_FORMAT(final_to_date,'%Y-%m-%d') t, status FROM leave_requests
+         WHERE user_id = ? AND id != ? AND status IN ('Pending','Approved')
+           AND final_from_date <= ? AND final_to_date >= ? LIMIT 1`,
+        [reqRow.user_id, reqRow.id, toStr, fromStr]
+      );
+      if (overlap.length) {
+        const o = overlap[0];
+        await conn.rollback();
+        return { error: `These dates overlap the employee's ${o.status.toLowerCase()} leave (${o.f} to ${o.t}).`, code: 409 };
+      }
+    }
 
     const { days } = await countLeaveDays(fromStr, toStr);
     const isV1 = reqRow.balance_policy === 'v1' || reqRow.leave_type !== 'Regular';

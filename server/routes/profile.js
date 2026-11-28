@@ -15,7 +15,7 @@ import {
 } from '../middleware/validation.js';
 
 import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
-import { emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
+import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -163,7 +163,7 @@ router.delete('/documents/:id', authenticateToken, async (req, res) => {
 // Update user profile & avatar
 // ----------------------------------------------------------------
 router.put('/', authenticateToken, upload.single('avatar'), async (req, res) => {
-  const { fullName, phone, currentAddress, permanentAddress, bankAccountNo, ifscCode, bankBranch, designation } = req.body;
+  const { fullName, phone, countryCode, currentAddress, permanentAddress, bankAccountNo, ifscCode, bankBranch, designation } = req.body;
   const userId = req.user.id;
 
   try {
@@ -203,14 +203,24 @@ router.put('/', authenticateToken, upload.single('avatar'), async (req, res) => 
     }
 
     // 3. Phone Number (User editable)
+    // Stored as "+CC 9876543210" — same format the admin employee edit saves
     let newPhone = currentProfile.phone;
     if (phone !== undefined) {
       if (phone && String(phone).trim()) {
-        const pCheck = validatePhone(phone);
+        const rawPhone = String(phone).trim();
+        // Accept either a bare local number (+ separate countryCode) or an already formatted "+CC NNNNNNNNNN"
+        const embedded = rawPhone.match(/^(\+\d{1,4})\s+(.+)$/);
+        const storedCc = String(currentProfile.phone || '').trim().match(/^(\+\d{1,4})\s/)?.[1];
+        const cc = (countryCode && String(countryCode).trim()) || embedded?.[1] || storedCc || '+91';
+        const localPart = (embedded ? embedded[2] : rawPhone).replace(/[\s-]/g, '');
+        if (!/^\+\d{1,4}$/.test(cc)) {
+          return res.status(400).json({ error: 'Invalid country code.' });
+        }
+        const pCheck = validatePhone(localPart);
         if (!pCheck.valid) {
           return res.status(400).json({ error: pCheck.error });
         }
-        newPhone = String(phone).trim();
+        newPhone = `${cc} ${localPart}`;
       } else {
         newPhone = null;
       }
@@ -339,9 +349,9 @@ router.put('/', authenticateToken, upload.single('avatar'), async (req, res) => 
     );
 
     try {
+      // Only the owner and Admin/HR receive the record (it contains bank details); never broadcast to every socket
       emitToUser(userId, 'profile:updated', { user: updatedUser[0], userId });
       emitToRoles(['Admin', 'HR'], 'employee:updated', { employee: updatedUser[0], userId });
-      emitToAll('employee:updated', { employee: updatedUser[0], userId });
     } catch (wsErr) {
       console.error('[WEBSOCKET] Profile update emission error:', wsErr.message);
     }

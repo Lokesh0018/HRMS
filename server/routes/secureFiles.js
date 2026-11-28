@@ -1,8 +1,7 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import jwt from 'jsonwebtoken';
-import { JWT_SECRET } from '../config/index.js';
+import { resolveSessionUser } from '../middleware/auth.js';
 import {
   UPLOAD_STORAGE_DIR,
   decryptFileBuffer,
@@ -89,17 +88,18 @@ export async function handleSecureFileRequest(req, res) {
     return res.status(401).json({ error: 'Authentication required to access protected files.' });
   }
 
-  // 3. Verify JWT authenticity
+  // 3. Validate the session like authenticateToken: signature, not a temp token, token === users.active_session_token,
+  //    not terminated — and take the CURRENT role from the DB (never the role baked into the JWT)
   let user = null;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    user = {
-      id: decoded.userId || decoded.id,
-      role: decoded.role,
-      email: decoded.email
-    };
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired authorization token.' });
+    const session = await resolveSessionUser(token);
+    if (!session.user) {
+      return res.status(session.status || 401).json({ error: session.error || 'Invalid or expired authorization token.', ...(session.code ? { code: session.code } : {}) });
+    }
+    user = session.user;
+  } catch (sessErr) {
+    console.error('Secure file session check error:', sessErr.message);
+    return res.status(500).json({ error: 'Error validating session.' });
   }
 
   // 4. Verify Authorization / Permissions (IDOR Protection)

@@ -48,10 +48,51 @@ self.addEventListener('notificationclick', (event) => {
   })());
 });
 
-// Browser rotated the subscription: tell an open tab to re-register it with the server
+// Device credential the API requires on authenticated requests (written by the app in
+// src/utils/deviceFingerprint.js). Read-only: never creates the database if it doesn't exist.
+function readDeviceCredential() {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open('shm_device_security');
+      req.onupgradeneeded = () => { try { req.transaction.abort(); } catch { /* ignore */ } };
+      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          if (!db.objectStoreNames.contains('device_binding')) { db.close(); resolve(null); return; }
+          const get = db.transaction('device_binding', 'readonly').objectStore('device_binding').get('credential');
+          get.onsuccess = () => { db.close(); const v = get.result; resolve(typeof v === 'string' && v.startsWith('DEV-') && v.length >= 16 ? v : null); };
+          get.onerror = () => { db.close(); resolve(null); };
+        } catch { db.close(); resolve(null); }
+      };
+    } catch { resolve(null); }
+  });
+}
+
+// Browser rotated the subscription: let an open tab re-register it; with no tab open,
+// register the new subscription directly (session cookie + the same headers the app sends).
 self.addEventListener('pushsubscriptionchange', (event) => {
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    wins.forEach((c) => c.postMessage({ type: 'shm-resubscribe' }));
+    if (wins.length) {
+      wins.forEach((c) => c.postMessage({ type: 'shm-resubscribe' }));
+      return;
+    }
+    try {
+      let sub = event.newSubscription || await self.registration.pushManager.getSubscription();
+      const key = event.oldSubscription?.options?.applicationServerKey;
+      if (!sub && key) sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      if (!sub) return;
+      // Without the device credential the server would treat this as an unknown device: skip and
+      // let the app re-register on next open instead.
+      const fp = await readDeviceCredential();
+      if (!fp) return;
+      await fetch('/api/push/subscribe', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'x-requested-with': 'XMLHttpRequest', 'x-device-fingerprint': fp },
+        body: JSON.stringify({ subscription: sub.toJSON(), oldEndpoint: event.oldSubscription?.endpoint || null })
+      });
+    } catch { /* best-effort: the app re-registers the device on next open */ }
   })());
 });

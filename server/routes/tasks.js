@@ -41,6 +41,38 @@ const router = express.Router();
   }
 })();
 
+// General (task-less) work reports store task_id = NULL: make the column nullable on existing installs (idempotent)
+(async () => {
+  try {
+    const [cols] = await pool.query("SHOW COLUMNS FROM task_reports LIKE 'task_id'");
+    if (cols.length && cols[0].Null === 'NO') {
+      await pool.query('ALTER TABLE task_reports MODIFY COLUMN task_id int unsigned NULL');
+      console.log('[tasks] task_reports.task_id is now nullable (general reports)');
+    }
+  } catch (err) {
+    console.error('[tasks] Could not make task_reports.task_id nullable:', err.message);
+  }
+})();
+
+// Moves the pending ('Under Review') reports of a task out of the approval queue when the task leaves review
+async function closePendingReports(taskId, reviewerId = null) {
+  await pool.query(
+    `UPDATE task_reports SET status = 'Rejected', remarked_by = COALESCE(?, remarked_by), remarked_at = NOW()
+     WHERE task_id = ? AND status = 'Under Review'`,
+    [reviewerId, taskId]
+  );
+}
+
+// Updates only the most recent report of a task (historical reports keep their own status)
+async function updateLatestReport(taskId, fields, params) {
+  const [latest] = await pool.query(
+    'SELECT id FROM task_reports WHERE task_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
+    [taskId]
+  );
+  if (latest.length === 0) return null;
+  await pool.query(`UPDATE task_reports SET ${fields} WHERE id = ?`, [...params, latest[0].id]);
+  return latest[0].id;
+}
 
 // Helper function to update overdue tasks to 'Pending'
 async function syncOverdueTasks(userId = null) {
@@ -197,6 +229,11 @@ router.post('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, r
   }
 
   try {
+    const [assignee] = await pool.query('SELECT id FROM users WHERE id = ?', [userId]);
+    if (assignee.length === 0) {
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+
     const [result] = await pool.query(
       `INSERT INTO tasks (user_id, assigned_by, title, description, due_date, priority, status)
        VALUES (?, ?, ?, ?, ?, ?, 'Assigned')`,
@@ -271,18 +308,31 @@ router.put('/:id/status', authenticateToken, async (req, res) => {
       if (existing[0].user_id !== req.user.id) {
         return res.status(403).json({ error: 'Unauthorized to update this task' });
       }
-      // Staff/Interns can transition Assigned/Pending -> In Progress
-      if (status !== 'In Progress' && status !== 'Under Review') {
-        return res.status(403).json({ error: 'Employees may only set status to In Progress or submit for review' });
+      // Staff/Interns can only start work (Assigned/Pending -> In Progress).
+      // 'Under Review' is set by submitting a report; reviewed tasks are locked for employees.
+      if (status !== 'In Progress') {
+        return res.status(403).json({ error: 'Employees may only set status to In Progress. Submit a work report to send a task for review.' });
+      }
+      if (['Approved', 'Completed', 'Under Review'].includes(existing[0].status)) {
+        return res.status(403).json({ error: `This task is ${existing[0].status.toLowerCase()} and can no longer be changed.` });
+      }
+    }
+
+    if (status === 'Under Review') {
+      const [[{ cnt }]] = await pool.query('SELECT COUNT(*) AS cnt FROM task_reports WHERE task_id = ?', [taskId]);
+      if (!cnt) {
+        return res.status(400).json({ error: 'A work report must be submitted before the task can be put under review.' });
       }
     }
 
     await pool.query('UPDATE tasks SET status = ? WHERE id = ?', [status, taskId]);
 
-    // Also update associated task_reports status
-    if (status === 'Approved' || status === 'Under Review' || status === 'Rejected') {
-      const reportStatus = status === 'Approved' ? 'Approved' : (status === 'Rejected' ? 'Rejected' : 'Under Review');
-      await pool.query('UPDATE task_reports SET status = ? WHERE task_id = ?', [reportStatus, taskId]);
+    // Keep associated task_reports in sync: only the latest report follows review outcomes,
+    // and leaving review takes pending reports out of the approval queue.
+    if (status === 'Approved' || status === 'Completed' || status === 'Under Review') {
+      await updateLatestReport(taskId, 'status = ?', [status === 'Under Review' ? 'Under Review' : 'Approved']);
+    } else if (existing[0].status === 'Under Review') {
+      await closePendingReports(taskId, req.user.role === 'Admin' || req.user.role === 'HR' ? req.user.id : null);
     }
 
     {
@@ -329,15 +379,13 @@ router.post('/:id/report', authenticateToken, async (req, res) => {
   }
 
   try {
-    const [insertResult] = await pool.query(
-      `INSERT INTO task_reports (task_id, user_id, report_text, status)
-       VALUES (?, ?, ?, 'Under Review')`,
-      [taskId === 'general' ? null : taskId, userId, reportText.trim()]
-    );
-
+    // Validate the target task (existence + ownership) BEFORE storing anything
     let taskTitle = 'General Deliverable Report';
     if (taskId !== 'general') {
-      const [tRows] = await pool.query('SELECT user_id, title FROM tasks WHERE id = ?', [taskId]);
+      if (!/^\d+$/.test(String(taskId))) {
+        return res.status(404).json({ error: 'Target task not found.' });
+      }
+      const [tRows] = await pool.query('SELECT user_id, title, status FROM tasks WHERE id = ?', [taskId]);
       if (tRows.length === 0) {
         return res.status(404).json({ error: 'Target task not found.' });
       }
@@ -345,8 +393,20 @@ router.post('/:id/report', authenticateToken, async (req, res) => {
       if (req.user.role !== 'Admin' && req.user.role !== 'HR' && task.user_id !== userId) {
         return res.status(403).json({ error: 'Access denied: You cannot submit deliverables for another employee\'s task.' });
       }
-      await pool.query("UPDATE tasks SET status = 'Under Review' WHERE id = ?", [taskId]);
+      if (task.status === 'Approved' || task.status === 'Completed') {
+        return res.status(409).json({ error: 'This task has already been approved.' });
+      }
       taskTitle = task.title;
+    }
+
+    const [insertResult] = await pool.query(
+      `INSERT INTO task_reports (task_id, user_id, report_text, status)
+       VALUES (?, ?, ?, 'Under Review')`,
+      [taskId === 'general' ? null : taskId, userId, reportText.trim()]
+    );
+
+    if (taskId !== 'general') {
+      await pool.query("UPDATE tasks SET status = 'Under Review' WHERE id = ?", [taskId]);
     }
 
     // Fetch HR and Admin emails to dispatch review notification (strictly excluding requester)
@@ -416,6 +476,10 @@ router.put('/reports/:reportId/approve', authenticateToken, requireRoles(['Admin
     }
     const report = reports[0];
 
+    if (report.status === 'Rejected') {
+      return res.status(409).json({ error: 'This report is no longer pending review.' });
+    }
+
     if (remark && remark.trim() !== '') {
       await pool.query(
         `UPDATE task_reports 
@@ -432,6 +496,7 @@ router.put('/reports/:reportId/approve', authenticateToken, requireRoles(['Admin
       );
     }
 
+    // General reports (task_id NULL) have no task to update
     if (report.task_id) {
       await pool.query("UPDATE tasks SET status = 'Approved' WHERE id = ?", [report.task_id]);
     }
@@ -575,36 +640,35 @@ router.put('/:id/review', authenticateToken, requireRoles(['Admin', 'HR']), asyn
   }
 
   try {
-    const [tRows] = await pool.query('SELECT user_id FROM tasks WHERE id = ?', [taskId]);
+    const [tRows] = await pool.query('SELECT user_id, status FROM tasks WHERE id = ?', [taskId]);
     if (tRows.length === 0) {
       return res.status(404).json({ error: 'Task not found' });
     }
     const targetUserId = tRows[0].user_id;
 
+    if (status === 'Under Review') {
+      const [[{ cnt }]] = await pool.query('SELECT COUNT(*) AS cnt FROM task_reports WHERE task_id = ?', [taskId]);
+      if (!cnt) {
+        return res.status(400).json({ error: 'A work report must be submitted before the task can be put under review.' });
+      }
+    }
+
     await pool.query('UPDATE tasks SET status = ? WHERE id = ?', [status, taskId]);
 
-    const reportStatus = status === 'Approved' ? 'Approved' : (status === 'Rejected' ? 'Rejected' : 'Under Review');
-
-    if (remarks && remarks.trim() !== '') {
-      const [reports] = await pool.query(
-        'SELECT id FROM task_reports WHERE task_id = ? ORDER BY created_at DESC LIMIT 1',
-        [taskId]
-      );
-      if (reports.length > 0) {
-        await pool.query(
-          `UPDATE task_reports 
-           SET status = ?, admin_remarks = ?, remarked_by = ?, remarked_at = NOW() 
-           WHERE id = ?`,
-          [reportStatus, remarks.trim(), req.user.id, reports[0].id]
-        );
+    const hasRemark = Boolean(remarks && remarks.trim() !== '');
+    if (status === 'Approved' || status === 'Under Review') {
+      // Only the latest report reflects the review outcome
+      if (hasRemark) {
+        await updateLatestReport(taskId, 'status = ?, admin_remarks = ?, remarked_by = ?, remarked_at = NOW()', [status, remarks.trim(), req.user.id]);
+      } else {
+        await updateLatestReport(taskId, 'status = ?, remarked_by = ?, remarked_at = NOW()', [status, req.user.id]);
       }
     } else {
-      await pool.query(
-        `UPDATE task_reports 
-         SET status = ?, remarked_by = ?, remarked_at = NOW() 
-         WHERE task_id = ?`,
-        [reportStatus, req.user.id, taskId]
-      );
+      // Task sent back (In Progress / Pending / Assigned): pending reports leave the approval queue
+      if (hasRemark) {
+        await updateLatestReport(taskId, 'admin_remarks = ?, remarked_by = ?, remarked_at = NOW()', [remarks.trim(), req.user.id]);
+      }
+      await closePendingReports(taskId, req.user.id);
     }
 
     notifyUsers([targetUserId], { title: `Task ${status}`, body: `Your task submission was ${String(status).toLowerCase()}.`, url: '/tasks', tag: `task-review-${taskId}-${status}`, type: status === 'Approved' ? 'success' : status === 'Rejected' ? 'error' : 'info' }, { excludeUserId: req.user.id });

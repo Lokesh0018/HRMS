@@ -284,7 +284,7 @@ export function generateOfficialPayslipPDF({ employee, payslip, monthYear }) {
       ],
       [
         `Role: ${emp.role || 'Staff'}`,
-        `Attendance: ${p.present_days || 30} Days Present / ${p.working_days || 30} Working Days`
+        `Attendance: ${p.present_days ?? '-'} Days Present / ${p.working_days ?? '-'} Working Days`
       ]
     ]
   });
@@ -292,26 +292,36 @@ export function generateOfficialPayslipPDF({ employee, payslip, monthYear }) {
   // -------------------------------------------------------------
   // 5. EARNINGS & DEDUCTIONS BREAKDOWN TABLE
   // -------------------------------------------------------------
-  const customItems = Array.isArray(p.custom_components)
-    ? p.custom_components
-    : (typeof p.custom_breakdown === 'string' ? JSON.parse(p.custom_breakdown || '[]') : []);
+  // mysql2 returns JSON columns already parsed (array/object); older rows may still be JSON strings
+  const customItems = (() => {
+    if (Array.isArray(p.custom_components)) return p.custom_components;
+    if (Array.isArray(p.custom_breakdown)) return p.custom_breakdown;
+    if (typeof p.custom_breakdown === 'string') {
+      try {
+        const parsed = JSON.parse(p.custom_breakdown || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  })();
 
   const earningsRows = [
-    ['Basic Pay', `INR ${Number(p.basic_pay || 0).toLocaleString()}`],
-    ['House Rent Allowance (HRA)', `INR ${Number(p.hra || 0).toLocaleString()}`],
-    ['Other Standard Allowances', `INR ${Number(p.other_allowances || 0).toLocaleString()}`]
+    ['Basic Pay', `INR ${Number(p.basic_pay || 0).toLocaleString('en-IN')}`],
+    ['House Rent Allowance (HRA)', `INR ${Number(p.hra || 0).toLocaleString('en-IN')}`],
+    ['Other Standard Allowances', `INR ${Number(p.other_allowances || 0).toLocaleString('en-IN')}`]
   ];
 
   const deductionRows = [
-    ['Provident Fund (PF)', `INR ${Number(p.pf || 0).toLocaleString()}`],
-    ['Professional Tax / Deductions', 'INR 0']
-  ];
+    ['Provident Fund (PF)', `INR ${Number(p.pf || 0).toLocaleString('en-IN')}`]
+  ]; // Professional Tax and other statutory deductions come through customItems with their real values
 
   customItems.forEach(c => {
     if (c.type === 'allowance') {
-      earningsRows.push([c.name, `INR ${Number(c.amount || 0).toLocaleString()}`]);
+      earningsRows.push([c.name, `INR ${Number(c.amount || 0).toLocaleString('en-IN')}`]);
     } else {
-      deductionRows.push([c.name, `INR ${Number(c.amount || 0).toLocaleString()}`]);
+      deductionRows.push([c.name, `INR ${Number(c.amount || 0).toLocaleString('en-IN')}`]);
     }
   });
 
@@ -325,9 +335,9 @@ export function generateOfficialPayslipPDF({ employee, payslip, monthYear }) {
 
   combinedBody.push([
     'Gross Earnings (A)',
-    `INR ${Number(p.gross_salary || 0).toLocaleString()}`,
+    `INR ${Number(p.gross_salary || 0).toLocaleString('en-IN')}`,
     'Total Deductions (B)',
-    `INR ${Number(p.total_deductions || 0).toLocaleString()}`
+    `INR ${Number(p.total_deductions || 0).toLocaleString('en-IN')}`
   ]);
 
   const lastY = doc.lastAutoTable.finalY + 6;
@@ -364,7 +374,7 @@ export function generateOfficialPayslipPDF({ employee, payslip, monthYear }) {
   doc.setFontSize(14);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(5, 150, 105);
-  doc.text(`INR ${Number(p.net_salary || 0).toLocaleString()}`, 115, finalTableY + 11.5);
+  doc.text(`INR ${Number(p.net_salary || 0).toLocaleString('en-IN')}`, 115, finalTableY + 11.5);
 
   // Disclaimer / Note
   doc.setFontSize(7.5);

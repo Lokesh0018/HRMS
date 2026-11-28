@@ -141,7 +141,8 @@ export const ALLOWED_SPECS = {
 /**
  * Detects and validates actual file signature from binary buffer
  */
-export function validateFileMagicBytes(buffer, filename, declaredMime) {
+// The client-declared MIME type is intentionally not trusted: only the real file signature counts.
+export function validateFileMagicBytes(buffer, filename) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     return { valid: false, reason: 'File is empty or zero-byte.' };
   }
@@ -290,8 +291,9 @@ export function sanitizeOriginalFilename(rawName) {
   if (!rawName || typeof rawName !== 'string') return 'document';
   
   return rawName
-    .replace(/[\/\\]/g, '_')                // Remove path separators
+    .replace(/[/\\]/g, '_')                 // Remove path separators
     .replace(/\.\.+/g, '.')                 // Remove path traversal '..'
+    // eslint-disable-next-line no-control-regex -- intentionally strips null bytes & control characters
     .replace(/[\x00-\x1f\x7f-\x9f]/g, '')   // Remove null bytes & control chars
     .replace(/[<>:"|?*]/g, '_')             // Remove illegal filesystem chars
     .trim()
@@ -312,29 +314,59 @@ export function generateSecureStorageFilename(originalName, prefix = 'doc') {
 // ----------------------------------------------------------------
 // 6. PROCESS & STORE SECURE UPLOAD
 // ----------------------------------------------------------------
+// Errors raised for a rejected file are the client's fault: tag them so routes answer 400, not 500
+const uploadRejection = (message) => {
+  const err = new Error(message);
+  err.status = 400;
+  err.isUploadRejection = true;
+  return err;
+};
+
 /**
- * Validates, encrypts with AES-256-GCM, and saves a file buffer to disk
+ * Validates a file buffer without storing it. Throws a 400-tagged error (err.isUploadRejection) when rejected.
+ * Use it to check every file of a multi-file upload before writing any of them to disk.
+ */
+export function validateSecureUpload({
+  fileBuffer,
+  originalFilename,
+  allowedTypes = ['pdf', 'doc', 'docx', 'jpg', 'png']
+}) {
+  if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length === 0) {
+    throw uploadRejection('Upload rejected: File is empty or missing.');
+  }
+
+  const validation = validateFileMagicBytes(fileBuffer, originalFilename);
+  if (!validation.valid) {
+    throw uploadRejection(validation.reason || 'File security validation failed.');
+  }
+
+  if (!allowedTypes.includes(validation.detectedType)) {
+    throw uploadRejection(`Upload rejected: File type "${validation.detectedType}" is not allowed in this upload context.`);
+  }
+  return validation;
+}
+
+/**
+ * Best-effort removal of files written by processAndStoreSecureUpload (e.g. when a later step fails)
+ */
+export async function removeStoredUploads(storedList = []) {
+  await Promise.all(storedList.map((st) => (st?.physicalPath
+    ? fs.promises.unlink(st.physicalPath).catch(() => { /* already gone */ })
+    : null)));
+}
+
+/**
+ * Validates, encrypts with AES-256-GCM, and saves a file buffer to disk.
+ * Callers may still pass `declaredMime`; it is ignored (the file signature is authoritative).
  */
 export async function processAndStoreSecureUpload({
   fileBuffer,
   originalFilename,
-  declaredMime,
   prefix = 'doc',
   allowedTypes = ['pdf', 'doc', 'docx', 'jpg', 'png']
 }) {
-  if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length === 0) {
-    throw new Error('Upload rejected: File is empty or missing.');
-  }
-
   // 1. Deep Signature Validation
-  const validation = validateFileMagicBytes(fileBuffer, originalFilename, declaredMime);
-  if (!validation.valid) {
-    throw new Error(validation.reason || 'File security validation failed.');
-  }
-
-  if (!allowedTypes.includes(validation.detectedType)) {
-    throw new Error(`Upload rejected: File type "${validation.detectedType}" is not allowed in this upload context.`);
-  }
+  const validation = validateSecureUpload({ fileBuffer, originalFilename, allowedTypes });
 
   // 2. Encrypt at rest using AES-256-GCM
   const encryptedBuffer = encryptFileBuffer(fileBuffer);

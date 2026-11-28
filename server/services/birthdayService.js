@@ -46,11 +46,18 @@ export async function checkAndSendBirthdayGreetings() {
     let sentCount = 0;
     for (const person of celebrants) {
       try {
-        await sendBirthdayGreetingEmail({
+        const result = await sendBirthdayGreetingEmail({
           toEmail: person.email,
           employeeName: person.full_name,
           designation: person.designation
         });
+
+        // sendEmail never throws: only log the wish as sent when delivery actually succeeded,
+        // so a failed/unconfigured SMTP send is retried on the next run
+        if (!result?.success) {
+          console.error(`Birthday greeting not sent to ${person.email}:`, result?.error || result?.reason || 'unknown error');
+          continue;
+        }
 
         // Record log to prevent duplicate emails for the same year
         await pool.query(

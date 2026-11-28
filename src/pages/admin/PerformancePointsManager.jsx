@@ -208,6 +208,7 @@ export default function PerformancePointsManager() {
   ];
 
   const POINT_PRESETS = [5, 10, 15, 20, 25, 30, 50];
+  const MAX_POINTS_PER_AWARD = 1000; // mirrors server/routes/rewards.js
 
   useEffect(() => {
     fetchPerformanceData();
@@ -259,14 +260,11 @@ export default function PerformancePointsManager() {
   const fetchUserTasks = async (userId) => {
     setLoadingTasks(true);
     try {
-      const res = await api.get(`/tasks/all?employeeId=${userId}`);
+      // Only approved tasks that haven't been awarded yet; the admin picks one explicitly
+      const res = await api.get(`/rewards/awardable-tasks?userId=${encodeURIComponent(userId)}`);
       const list = res.tasks || [];
       setEmployeeTasks(list);
-      if (list.length > 0) {
-        setForm(prev => ({ ...prev, taskId: String(list[0].id) }));
-      } else {
-        setForm(prev => ({ ...prev, taskId: '' }));
-      }
+      setForm(prev => ({ ...prev, taskId: '' }));
     } catch (err) {
       console.error('Error fetching employee tasks:', err);
       setEmployeeTasks([]);
@@ -287,14 +285,18 @@ export default function PerformancePointsManager() {
       return;
     }
 
-    if (awardMethod === 'task' && !form.taskId && employeeTasks.length > 0) {
+    if (awardMethod === 'task' && !form.taskId) {
       showFeedback('error', 'Please select a task for this employee, or switch to Manual Performance Entry.');
       return;
     }
 
-    const pts = parseInt(form.points);
-    if (!pts || pts <= 0) {
+    const pts = Number(form.points);
+    if (!Number.isInteger(pts) || pts <= 0) {
       showFeedback('error', 'Please enter a valid positive point score.');
+      return;
+    }
+    if (pts > MAX_POINTS_PER_AWARD) {
+      showFeedback('error', `A single award cannot exceed ${MAX_POINTS_PER_AWARD} points.`);
       return;
     }
 
@@ -314,8 +316,13 @@ export default function PerformancePointsManager() {
       setForm(prev => ({
         ...prev,
         reason: '',
-        points: 15
+        points: 15,
+        taskId: ''
       }));
+      // The awarded task is no longer awardable
+      if (payload.taskId) {
+        setEmployeeTasks(prev => prev.filter(t => String(t.id) !== String(payload.taskId)));
+      }
 
       // Refresh data to update real-time graph and ranking
       fetchPerformanceData();
@@ -471,8 +478,8 @@ export default function PerformancePointsManager() {
             >
               <option value="today">Today</option>
               <option value="specific">Specific date</option>
-              <option value="last_week">Last week (Mon - Sat)</option>
-              <option value="last_month">Last one month</option>
+              <option value="last_week">Last week (Mon - Sun)</option>
+              <option value="last_month">Last month</option>
             </select>
 
             {selectedPeriod === 'specific' && (
@@ -945,7 +952,7 @@ export default function PerformancePointsManager() {
                 ) : employeeTasks.length === 0 ? (
                   <div className="flex items-start gap-2 rounded-lg border border-blue-100 bg-white px-3 py-2.5 text-xs text-slate-600">
                     <Info size={14} className="mt-0.5 shrink-0 text-[#246BDE]" aria-hidden="true" />
-                    <span>No active tasks are assigned to this employee. Switch to <strong className="font-semibold text-[#0F172A]">Manual entry</strong> to award points directly.</span>
+                    <span>No approved tasks are waiting for points for this employee. Switch to <strong className="font-semibold text-[#0F172A]">Manual entry</strong> to award points directly.</span>
                   </div>
                 ) : (
                   <select
@@ -954,6 +961,7 @@ export default function PerformancePointsManager() {
                     onChange={(e) => setForm({ ...form, taskId: e.target.value })}
                     className="h-10 w-full cursor-pointer rounded-lg border border-blue-200 bg-white px-3 text-[13px] text-slate-900 outline-none focus:border-[#246BDE] focus:ring-2 focus:ring-[#246BDE]/15"
                   >
+                    <option value="" disabled>Select an approved task…</option>
                     {employeeTasks.map(t => (
                       <option key={t.id} value={t.id}>
                         {t.title} (Status: {t.status} • Priority: {t.priority})
@@ -972,6 +980,7 @@ export default function PerformancePointsManager() {
                   id="ppm-points"
                   type="number"
                   min={1}
+                  max={MAX_POINTS_PER_AWARD}
                   required
                   value={form.points}
                   onChange={(e) => setForm({ ...form, points: e.target.value })}

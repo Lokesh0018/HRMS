@@ -19,14 +19,29 @@ import {
 } from '../middleware/validation.js';
 import { sendOnboardingEmail, sendAdminOnboardingNotificationEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
-import { emitToAll, emitToRoles, emitToUser } from '../services/websocketService.js';
+import { emitToRoles, emitToUser } from '../services/websocketService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
 
-import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
+import { processAndStoreSecureUpload, validateSecureUpload, removeStoredUploads } from '../services/fileSecurityService.js';
+
+// Same allow-list for validation and storage of onboarding documents
+const ONBOARDING_DOC_TYPES = ['pdf', 'doc', 'docx', 'jpg', 'png'];
+
+// Next free SHM-<PREFIX>-NNN number (sequential per prefix, so it never collides with an existing ID)
+async function nextEmployeeId(rolePrefix) {
+  const like = `SHM-${rolePrefix}-%`;
+  const [rows] = await pool.query(
+    `SELECT MAX(CAST(SUBSTRING_INDEX(employee_id, '-', -1) AS UNSIGNED)) AS maxNo
+     FROM users WHERE employee_id LIKE ? AND SUBSTRING_INDEX(employee_id, '-', -1) REGEXP '^[0-9]+$'`,
+    [like]
+  );
+  const next = Math.max(100, Number(rows[0]?.maxNo) || 0) + 1;
+  return `SHM-${rolePrefix}-${String(next).padStart(3, '0')}`;
+}
 
 // Multer memory storage configuration
 const memoryStorage = multer.memoryStorage();
@@ -57,6 +72,10 @@ router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async
   } = req.body;
 
   const finalRole = ['Staff', 'Intern', 'HR', 'Admin', 'Accountant'].includes(role) ? role : 'Staff';
+  // Same rule as PUT /:id — HR may not create (and so obtain) an Admin account
+  if (finalRole === 'Admin' && req.user.role !== 'Admin') {
+    return res.status(403).json({ error: 'Only Admins can assign the Admin role.' });
+  }
   const finalWorkMode = ['Work From Home', 'Onsite'].includes(workMode) ? workMode : 'Onsite';
 
   // 1. Mandatory Fields Check
@@ -128,7 +147,7 @@ router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async
 
     const userId = `usr_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     const rolePrefix = finalRole === 'Accountant' ? 'ACC' : finalRole.substring(0, 3).toUpperCase();
-    const empId = `SHM-${rolePrefix}-${Math.floor(100 + Math.random() * 900)}`;
+    let empId = await nextEmployeeId(rolePrefix);
 
     // Initial temporary placeholder password (finalized on onboarding)
     const initialTempPass = `Pass@${Math.floor(100000 + Math.random() * 900000)}`;
@@ -138,27 +157,37 @@ router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async
     const sanitizedDob = dob && String(dob).trim() ? String(dob).trim() : null;
     const sanitizedJoiningDate = joiningDate && String(joiningDate).trim() ? String(joiningDate).trim() : null;
 
-    await pool.query(
-      `INSERT INTO users (
-        id, username, email, password_hash, full_name, phone, 
-        dob, joining_date, role, designation, work_mode, status, employee_id, 
-        is_force_password_change, documents
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, 1, JSON_ARRAY())`,
-      [
-        userId,
-        finalUsername,
-        email.trim(),
-        hashedPassword,
-        fullName.trim(),
-        phone && String(phone).trim() ? String(phone).trim() : null,
-        sanitizedDob,
-        sanitizedJoiningDate,
-        finalRole,
-        designation && String(designation).trim() ? String(designation).trim() : `${finalRole} Specialist`,
-        finalWorkMode,
-        empId
-      ]
-    );
+    // Retry with the next number if a concurrent registration took the same employee ID
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await pool.query(
+          `INSERT INTO users (
+            id, username, email, password_hash, full_name, phone, 
+            dob, joining_date, role, designation, work_mode, status, employee_id, 
+            is_force_password_change, documents
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, 1, JSON_ARRAY())`,
+          [
+            userId,
+            finalUsername,
+            email.trim(),
+            hashedPassword,
+            fullName.trim(),
+            phone && String(phone).trim() ? String(phone).trim() : null,
+            sanitizedDob,
+            sanitizedJoiningDate,
+            finalRole,
+            designation && String(designation).trim() ? String(designation).trim() : `${finalRole} Specialist`,
+            finalWorkMode,
+            empId
+          ]
+        );
+        break;
+      } catch (insErr) {
+        const isEmpIdClash = insErr.code === 'ER_DUP_ENTRY' && /employee_id/i.test(insErr.message || '');
+        if (!isEmpIdClash || attempt >= 4) throw insErr;
+        empId = await nextEmployeeId(rolePrefix);
+      }
+    }
 
     // Create initial salary structure
     const basic = parseInt(basicPay) || 0;
@@ -202,6 +231,7 @@ router.post(
   async (req, res) => {
     const userId = req.params.id;
     let { docNames } = req.body;
+    const storedUploads = [];
 
     // docNames can be a JSON string, array, or single string
     let parsedDocNames = [];
@@ -225,6 +255,11 @@ router.post(
 
       const user = users[0];
 
+      // HR may not onboard (and receive credentials for) an Admin account
+      if (user.role === 'Admin' && req.user.role !== 'Admin') {
+        return res.status(403).json({ error: 'Only Admins can onboard Admin accounts.' });
+      }
+
       // Parse existing documents
       let currentDocs = [];
       if (user.documents) {
@@ -235,19 +270,37 @@ router.post(
         }
       }
 
-      // Process and securely encrypt new uploaded files with custom names
+      // Validate EVERY file before storing any, so a bad file never leaves orphans on disk
       const uploadedFiles = req.files || [];
+      for (let idx = 0; idx < uploadedFiles.length; idx++) {
+        const file = uploadedFiles[idx];
+        try {
+          validateSecureUpload({ fileBuffer: file.buffer, originalFilename: file.originalname, allowedTypes: ONBOARDING_DOC_TYPES });
+        } catch (vErr) {
+          const label = (String(parsedDocNames[idx] || '').trim()) || file.originalname || `Document ${idx + 1}`;
+          return res.status(400).json({ error: `${label}: ${vErr.message}` });
+        }
+      }
+
+      // Process and securely encrypt new uploaded files with custom names
       const newDocs = [];
       for (let idx = 0; idx < uploadedFiles.length; idx++) {
         const file = uploadedFiles[idx];
-        const customName = (parsedDocNames[idx] || '').trim() || file.originalname || `Document ${idx + 1}`;
-        const secureDoc = await processAndStoreSecureUpload({
-          fileBuffer: file.buffer,
-          originalFilename: file.originalname,
-          declaredMime: file.mimetype,
-          prefix: 'doc',
-          allowedTypes: ['pdf', 'doc', 'docx', 'jpg', 'png']
-        });
+        const customName = (String(parsedDocNames[idx] || '')).trim() || file.originalname || `Document ${idx + 1}`;
+        let secureDoc;
+        try {
+          secureDoc = await processAndStoreSecureUpload({
+            fileBuffer: file.buffer,
+            originalFilename: file.originalname,
+            declaredMime: file.mimetype,
+            prefix: 'doc',
+            allowedTypes: ONBOARDING_DOC_TYPES
+          });
+        } catch (storeErr) {
+          await removeStoredUploads(storedUploads);
+          throw storeErr;
+        }
+        storedUploads.push(secureDoc);
         newDocs.push({
           id: `doc_${Date.now()}_${idx}`,
           name: customName,
@@ -263,16 +316,21 @@ router.post(
       const tempPassword = `Pass@${Math.floor(100000 + Math.random() * 900000)}`;
       const hashedTempPassword = await bcrypt.hash(tempPassword, 10);
 
-      // Update user in DB
-      await pool.query(
-        `UPDATE users 
-         SET status = 'Active',
-             password_hash = ?,
-             documents = ?,
-             is_force_password_change = 1
-         WHERE id = ?`,
-        [hashedTempPassword, JSON.stringify(updatedDocs), userId]
-      );
+      // Update user in DB (remove the just-written files if this fails so none are orphaned)
+      try {
+        await pool.query(
+          `UPDATE users 
+           SET status = 'Active',
+               password_hash = ?,
+               documents = ?,
+               is_force_password_change = 1
+           WHERE id = ?`,
+          [hashedTempPassword, JSON.stringify(updatedDocs), userId]
+        );
+      } catch (dbErr) {
+        await removeStoredUploads(storedUploads);
+        throw dbErr;
+      }
 
       // 1. Trigger Existing Onboarding SMTP Email to Employee (Preserved exactly as-is)
       const portalLoginUrl = process.env.CLIENT_URL || 'http://localhost:5173';
@@ -320,6 +378,8 @@ router.post(
       notifyUsers([userId], { title: 'Account Verified', body: 'Your onboarding is complete and your HRMS account is active. Check your email for login details.', url: '/', tag: `emp-verified-${userId}`, type: 'success' });
       notifyRoles(['Admin', 'HR'], { title: 'Onboarding Completed', body: `${firstName(user.full_name)} has been onboarded and activated.`, url: '/admin/employees', tag: `emp-onboarded-${userId}`, type: 'success' }, { excludeUserId: req.user.id });
 
+      // tempPassword is shown once in the onboarding UI (fallback if the email is delayed); only callers
+      // allowed to onboard this role reach this point (HR is refused for Admin targets above)
       res.json({
         message: `Employee ${user.full_name} successfully onboarded with ${updatedDocs.length} custom documents! Login credentials dispatched to ${user.email}.`,
         userId,
@@ -332,6 +392,9 @@ router.post(
 
     } catch (err) {
       console.error('Onboard error:', err);
+      if (err.isUploadRejection) {
+        return res.status(400).json({ error: err.message });
+      }
       res.status(500).json({ error: 'Error onboarding employee: ' + err.message });
     }
   }
@@ -472,6 +535,17 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
        WHERE id = ?`,
       [reason.trim(), userId]
     );
+
+    // Kick the terminated user off any open screen right away and refresh Admin/HR views
+    try {
+      const notice = 'Your account has been terminated and your access has been revoked. Please contact HR for details.';
+      emitToUser(userId, 'employee:terminated', { userId, message: notice });
+      // SESSION_EXPIRED is handled globally by the client (signs out and shows `message` on the login page)
+      emitToUser(userId, 'SESSION_EXPIRED', { userId, reason: 'ACCOUNT_TERMINATED', message: notice });
+      emitToRoles(['Admin', 'HR'], 'employee:terminated', { userId });
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] Termination emission error:', wsErr.message);
+    }
 
     res.json({
       success: true,
@@ -765,8 +839,13 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
     );
     const updatedEmp = updatedRows[0];
 
-    // Real-time synchronization for Employee Directory across all open sessions
-    emitToAll('employee:updated', { employee: updatedEmp, userId, updatedFields });
+    // Real-time sync: the full record (salary/bank) goes to Admin/HR only; the employee just gets a "refresh" ping
+    try {
+      emitToRoles(['Admin', 'HR'], 'employee:updated', { employee: updatedEmp, userId, updatedFields });
+      emitToUser(userId, 'employee:updated', { userId, updatedFields });
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] Employee update emission error:', wsErr.message);
+    }
 
     res.json({
       message: `Updated ${updatedFields.length} field${updatedFields.length === 1 ? '' : 's'} for ${updatedEmp.full_name}.`,

@@ -16,6 +16,9 @@ if (!fs.existsSync(DAILY_PUNCH_DIR)) {
   fs.mkdirSync(DAILY_PUNCH_DIR, { recursive: true });
 }
 
+// Punch-in photos are kept for this many days per employee (past-date photos are shown in the Attendance Log)
+const PUNCH_PHOTO_RETENTION_DAYS = 30;
+
 // Active Admin SSE client connections for real-time live updates
 const adminSSEClients = new Set();
 
@@ -139,13 +142,13 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
 
     const newPhotoId = userRows.length > 0 ? userRows[0].photo_id : null;
 
-    // 6. Rolling Retention: Safely remove previous photo files & DB rows for this employee
+    // 6. Rolling Retention: remove this employee's photo files & DB rows older than the retention window
     if (newPhotoId) {
       try {
         const [oldPhotos] = await pool.query(
           `SELECT id, image_path FROM daily_punch_in_photos 
-           WHERE user_id = ? AND id != ?`,
-          [userId, newPhotoId]
+           WHERE user_id = ? AND id != ? AND date < DATE_SUB(?, INTERVAL ? DAY)`,
+          [userId, newPhotoId, todayDate, PUNCH_PHOTO_RETENTION_DAYS]
         );
 
         for (const old of oldPhotos) {
@@ -164,8 +167,8 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
 
         if (oldPhotos.length > 0) {
           await pool.query(
-            `DELETE FROM daily_punch_in_photos WHERE user_id = ? AND id != ?`,
-            [userId, newPhotoId]
+            `DELETE FROM daily_punch_in_photos WHERE id IN (?)`,
+            [oldPhotos.map(o => o.id)]
           );
         }
       } catch (cleanupErr) {
@@ -194,20 +197,31 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
 export async function getTodayPunchInRecords(dateStr) {
   const targetDate = dateStr || getBusinessTodayStr();
 
-  const [rows] = await pool.query(
-    `SELECT dp.id as photo_id, dp.user_id, dp.date, dp.image_path, dp.punch_in_timestamp,
+  // Driven by attendance (the source of truth for who punched in) so an employee whose
+  // photo failed to save still appears; the photo is optional.
+  const [attRows] = await pool.query(
+    `SELECT dp.id as photo_id, a.user_id, a.date, dp.image_path, dp.punch_in_timestamp,
             u.full_name, u.employee_id, u.role, u.designation, u.avatar_url,
             a.id as attendance_id, a.check_in_time, a.check_out_time, a.status as attendance_status, a.distance_from_office,
             a.status_override, a.adjusted_at, a.adjustment_note
-     FROM daily_punch_in_photos dp
-     JOIN users u ON dp.user_id = u.id
-     LEFT JOIN attendance a ON a.user_id = u.id AND a.date = dp.date
-     WHERE dp.date = ?
+     FROM attendance a
+     JOIN users u ON a.user_id = u.id
+     LEFT JOIN daily_punch_in_photos dp ON dp.user_id = a.user_id AND dp.date = a.date
+     WHERE a.date = ?
+       AND a.check_in_time IS NOT NULL
        AND u.role IN ('Staff', 'Intern', 'Accountant', 'HR')
        AND (u.status != 'Terminated' OR u.status IS NULL)
-     ORDER BY dp.punch_in_timestamp DESC`,
+     ORDER BY a.check_in_time ASC`,
     [targetDate]
   );
+
+  // Legacy duplicate attendance rows (same user/date): keep the first punch-in only
+  const seenUsers = new Set();
+  const rows = attRows.filter((r) => {
+    if (seenUsers.has(r.user_id)) return false;
+    seenUsers.add(r.user_id);
+    return true;
+  }).reverse(); // most recent punch-in first (previous ordering)
 
   const enrichedRows = await Promise.all(rows.map(async (r) => {
     const punchTime = r.check_in_time || r.punch_in_timestamp;
@@ -234,7 +248,7 @@ export async function getTodayPunchInRecords(dateStr) {
       adjusted_at: r.adjusted_at || null,
       adjustment_note: r.adjustment_note || null,
       distance_from_office: r.distance_from_office,
-      photo_url: `/api/attendance/punch-in-photo/${r.photo_id}`
+      photo_url: r.photo_id ? `/api/attendance/punch-in-photo/${r.photo_id}` : null
     };
   }));
 

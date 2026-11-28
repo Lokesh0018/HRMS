@@ -70,6 +70,9 @@ export default function LockoutModal() {
   const animFrameRef = useRef(null);
 
   const isLocked = Boolean(lockout?.isLocked || lockout?.is_locked || lockout?.status === 'Locked');
+  // Users without Face ID enrolled can never pass Step 1: they enter the code Admin/HR issues for them instead
+  const isFaceEnrolled = Boolean(lockout?.isFaceEnrolled || user?.is_face_enrolled);
+  const canEnterCode = faceVerified || !isFaceEnrolled;
   const lockoutReason = lockout?.reason;
   const targetUserId = lockout?.userId || user?.id || localStorage.getItem('shm_locked_userId');
 
@@ -259,13 +262,13 @@ export default function LockoutModal() {
       const deviceFp = await getDeviceFingerprint();
       const res = await resendSecurityCode(targetUserId, deviceFp, lockout?.punchAction);
       setSuccess(res?.message || 'Security code dispatched to Admin/HR via Email and Telegram.');
-      setResendCooldown(15);
+      setResendCooldown(30);
       if (res?.expiresInSeconds) {
         setCodeSecondsLeft(res.expiresInSeconds);
       }
     } catch (err) {
       if (err.status === 429) {
-        const remaining = err.data?.cooldownSeconds || 15;
+        const remaining = err.data?.cooldownSeconds || 30;
         setResendCooldown(remaining);
         setError(err.data?.error || `Please wait ${remaining}s before requesting code again.`);
       } else {
@@ -526,6 +529,10 @@ export default function LockoutModal() {
                       <span className="block text-[10px] text-emerald-700 font-semibold mt-0.5">
                         Biometric Verified ({faceScore}% match) • Code dispatched to Admin/HR
                       </span>
+                    ) : !isFaceEnrolled ? (
+                      <span className="block text-[10px] text-amber-700 font-semibold mt-0.5">
+                        Face ID is not enrolled for this account. Ask Admin/HR for your 4-digit code.
+                      </span>
                     ) : (
                       <span className="block text-[10px] text-slate-500 mt-0.5">
                         Strict 1:1 scan against employee profile
@@ -534,7 +541,7 @@ export default function LockoutModal() {
                   </div>
                 </div>
 
-                {!faceVerified && (
+                {!faceVerified && isFaceEnrolled && (
                   <button
                     type="button"
                     onClick={() => setViewState('face_scan')}
@@ -548,12 +555,12 @@ export default function LockoutModal() {
 
               {/* STEP 2: Enter Code */}
               <div className={`p-3.5 rounded-2xl border transition-all ${
-                faceVerified ? 'bg-slate-50 border-slate-200 text-slate-800' : 'bg-slate-50/60 border-slate-200/60 text-slate-400'
+                canEnterCode ? 'bg-slate-50 border-slate-200 text-slate-800' : 'bg-slate-50/60 border-slate-200/60 text-slate-400'
               }`}>
                 <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-2.5">
                     <span className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[11px] ${
-                      faceVerified ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'
+                      canEnterCode ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'
                     }`}>
                       2
                     </span>
@@ -586,7 +593,9 @@ export default function LockoutModal() {
                         : isGeoMismatch
                           ? 'Attendance override code sent to Admin/HR via Email & Telegram. Enter code to authorize attendance.'
                           : 'One-time security code sent to Admin/HR via Email & Telegram. Obtain code to unlock session.')
-                    : 'Complete Step 1 (Face ID) to generate and send the code to Admin/HR.'}
+                    : !isFaceEnrolled
+                      ? 'Enter the 4-digit code issued to you by Admin/HR.'
+                      : 'Complete Step 1 (Face ID) to generate and send the code to Admin/HR.'}
                 </p>
               </div>
 
@@ -599,7 +608,7 @@ export default function LockoutModal() {
                   type="text"
                   maxLength={4}
                   required
-                  disabled={!faceVerified}
+                  disabled={!canEnterCode}
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
                   placeholder="••••"
@@ -608,7 +617,7 @@ export default function LockoutModal() {
               </div>
 
               {/* FLOW A / GEOMISMATCH: Resend Code Button (with 15s rate limiting cooldown) */}
-              {!isDeviceMismatch && faceVerified && (
+              {!isDeviceMismatch && canEnterCode && (
                 <div className="flex items-center justify-between text-xs px-1 text-slate-600">
                   <span className="text-[11px]">Didn't receive the code?</span>
                   <button
@@ -663,7 +672,7 @@ export default function LockoutModal() {
 
                 <button
                   type="submit"
-                  disabled={loading || !faceVerified || code.length !== 4 || (!isDeviceMismatch && codeSecondsLeft === 0)}
+                  disabled={loading || !canEnterCode || code.length !== 4 || (!isDeviceMismatch && faceVerified && codeSecondsLeft === 0)}
                   className="w-full sm:w-1/2 py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-2xl text-xs flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {loading ? <Loader2 size={16} className="animate-spin" /> : <KeyRound size={16} />}

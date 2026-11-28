@@ -238,7 +238,7 @@ export async function computeAttendance(emp, ym, holidaysMap = null) {
   rows.forEach((r) => { if (!att[r.d]) att[r.d] = r; });
   const markers = await getLeaveMarkersForUser(emp.id, first, last);
   const [[early]] = await pool.query(
-    "SELECT COUNT(*) n FROM attendance_requests WHERE user_id = ? AND type = 'Early Check-Out' AND status = 'Approved' AND date BETWEEN ? AND ?",
+    "SELECT COUNT(*) n FROM attendance_requests WHERE user_id = ? AND type = 'Early Check-Out' AND status = 'Completed' AND date BETWEEN ? AND ?",
     [emp.id, first, last]);
 
   const s = {

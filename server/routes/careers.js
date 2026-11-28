@@ -62,9 +62,20 @@ const DEFAULT_APPLICATION_FORM_SCHEMA = [
   { id: 'full_name', label: 'Full Name', type: 'text', required: true },
   { id: 'email', label: 'Email Address', type: 'email', required: true },
   { id: 'phone', label: 'Phone Number', type: 'phone', required: true },
-  { id: 'resume', label: 'Resume / CV', type: 'file', allowedFormats: ['pdf', 'doc', 'docx'], maxSizeMB: 15, required: true },
-  { id: 'photo', label: 'Candidate Photo', type: 'image', allowedFormats: ['jpg', 'jpeg', 'png', 'webp'], maxSizeMB: 5, required: false }
+  { id: 'resume', label: 'Resume / CV', type: 'file', allowedFormats: ['pdf', 'doc', 'docx'], maxSizeMB: 10, required: true },
+  { id: 'photo', label: 'Candidate Photo', type: 'image', allowedFormats: ['jpg', 'jpeg', 'png'], maxSizeMB: 5, required: false }
 ];
+
+// experience_years is DECIMAL(4,1): accept "3", "3.5" or "3 years" (first number wins).
+// Returns { value } (null when empty) or { error }.
+function parseExperienceYears(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return { value: null };
+  const m = String(raw).match(/\d+(?:\.\d+)?/);
+  if (!m) return { error: 'Years of experience must be a number (e.g. 3).' };
+  const n = parseFloat(m[0]);
+  if (!Number.isFinite(n) || n < 0 || n > 60) return { error: 'Years of experience must be between 0 and 60.' };
+  return { value: Math.round(n * 10) / 10 };
+}
 
 // =========================================================================
 // EXTERNAL CAREERS API (For future external public careers website)
@@ -184,6 +195,10 @@ function handleApplication(req, res, referral = null) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) || email.trim().length > 255) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
+    const exp = parseExperienceYears(experienceYears);
+    if (exp.error) {
+      return res.status(400).json({ error: exp.error });
+    }
     let referralInfo = null;
     if (referral) {
       const relationship = String(req.body.relationship || '').trim();
@@ -196,12 +211,21 @@ function handleApplication(req, res, referral = null) {
     }
 
     try {
-      const [jobRows] = await pool.query('SELECT id, title, status FROM job_postings WHERE id = ?', [jobId]);
+      // Session time_zone is +05:30, so CURDATE() is today in IST: the deadline day itself is still open
+      const [jobRows] = await pool.query(
+        `SELECT id, title, status,
+                (application_deadline IS NOT NULL AND application_deadline < CURDATE()) AS deadline_passed
+         FROM job_postings WHERE id = ?`,
+        [jobId]
+      );
       if (jobRows.length === 0) {
         return res.status(404).json({ error: 'Job opening not found.' });
       }
       if (jobRows[0].status !== 'Active') {
         return res.status(400).json({ error: 'This job opening is closed and no longer accepting applications.' });
+      }
+      if (Number(jobRows[0].deadline_passed) === 1) {
+        return res.status(400).json({ error: 'The application deadline for this opening has passed.' });
       }
 
       // The same candidate can't be submitted twice for the same opening
@@ -253,7 +277,7 @@ function handleApplication(req, res, referral = null) {
           candidateName.trim(),
           email.trim(),
           phone ? phone.trim() : null,
-          experienceYears ? experienceYears.trim() : null,
+          exp.value,
           currentCompany ? currentCompany.trim() : null,
           resumeUrl,
           photoUrl,
@@ -465,34 +489,71 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
     }
   }
 
-  try {
-    const schemaJson = applicationFormSchema !== undefined ? JSON.stringify(applicationFormSchema) : undefined;
+  // undefined = not sent (keep current value); '' / null = sent empty (clear optional fields to NULL)
+  const isEmpty = (v) => v === null || (typeof v === 'string' && v.trim() === '');
+  const sets = [];
+  const params = [];
+  const textField = (column, value, { required = false, label } = {}) => {
+    if (value === undefined) return null;
+    if (isEmpty(value)) {
+      if (required) return `${label} cannot be empty.`;
+      sets.push(`${column} = NULL`);
+      return null;
+    }
+    sets.push(`${column} = ?`);
+    params.push(typeof value === 'string' ? value.trim() : value);
+    return null;
+  };
 
-    await pool.query(
-      `UPDATE job_postings 
-       SET title = COALESCE(?, title),
-           department = COALESCE(?, department),
-           location = COALESCE(?, location),
-           work_mode = COALESCE(?, work_mode),
-           experience = COALESCE(?, experience),
-           salary_range = COALESCE(?, salary_range),
-           type = COALESCE(?, type),
-           description = COALESCE(?, description),
-           responsibilities = COALESCE(?, responsibilities),
-           skills_required = COALESCE(?, skills_required),
-           eligibility = COALESCE(?, eligibility),
-           openings_count = COALESCE(?, openings_count),
-           application_deadline = COALESCE(?, application_deadline),
-           status = COALESCE(?, status),
-           application_form_schema = COALESCE(?, application_form_schema)
-       WHERE id = ?`,
-      [
-        title, department, location, workMode, experience, salaryRange, type,
-        description, responsibilities, skillsRequired, eligibility,
-        openingsCount ? parseInt(openingsCount) : null,
-        applicationDeadline, status, schemaJson, jobId
-      ]
-    );
+  const errors = [
+    textField('title', title, { required: true, label: 'Job Title' }),
+    textField('department', department),
+    textField('location', location),
+    textField('work_mode', workMode),
+    textField('experience', experience),
+    textField('salary_range', salaryRange),
+    textField('type', type),
+    textField('description', description, { required: true, label: 'Job Description' }),
+    textField('responsibilities', responsibilities),
+    textField('skills_required', skillsRequired),
+    textField('eligibility', eligibility),
+    textField('status', status, { required: true, label: 'Status' })
+  ].filter(Boolean);
+  if (errors.length) {
+    return res.status(400).json({ error: errors[0] });
+  }
+
+  if (openingsCount !== undefined && !isEmpty(openingsCount)) {
+    const n = Number(openingsCount);
+    if (!Number.isInteger(n) || n < 1 || n > 1000) {
+      return res.status(400).json({ error: 'Number of openings must be a whole number between 1 and 1000.' });
+    }
+    sets.push('openings_count = ?');
+    params.push(n);
+  }
+
+  if (applicationDeadline !== undefined) {
+    if (isEmpty(applicationDeadline)) {
+      sets.push('application_deadline = NULL');
+    } else {
+      const d = String(applicationDeadline).trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(new Date(`${d}T00:00:00Z`).getTime())) {
+        return res.status(400).json({ error: 'Application deadline must be a valid date (YYYY-MM-DD).' });
+      }
+      sets.push('application_deadline = ?');
+      params.push(d);
+    }
+  }
+
+  if (applicationFormSchema !== undefined && applicationFormSchema !== null) {
+    sets.push('application_form_schema = ?');
+    params.push(JSON.stringify(applicationFormSchema));
+  }
+
+  try {
+    if (sets.length) {
+      await pool.query(`UPDATE job_postings SET ${sets.join(', ')} WHERE id = ?`, [...params, jobId]);
+    }
 
     res.json({ message: 'Job opening updated successfully!' });
   } catch (err) {

@@ -80,7 +80,7 @@ export async function checkAndDispatchPendingOnboardingReminders() {
         });
 
         // Dispatch Email Notification
-        await sendPendingOnboardingReminderEmail({
+        const result = await sendPendingOnboardingReminderEmail({
           recipientEmails,
           employeeName: emp.full_name,
           employeeEmail: emp.email,
@@ -89,6 +89,12 @@ export async function checkAndDispatchPendingOnboardingReminders() {
           addedDateStr,
           workingDaysElapsed: workingDays
         });
+
+        // sendEmail never throws: only mark as sent on real success so failures are retried next run
+        if (!result?.success) {
+          console.error(`[ONBOARDING_MONITOR] Reminder for ${emp.full_name} not sent:`, result?.error || result?.reason || 'unknown error');
+          continue;
+        }
 
         // Mark reminder as sent to prevent duplicate notifications
         await pool.query(

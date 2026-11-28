@@ -134,6 +134,8 @@ export default function AdminPayroll() {
 
   // Real-Time WebSocket Listeners for Instant Payroll Sync
   useRealtimeEvent('payslip:created', () => fetchPayrollData());
+  useRealtimeEvent('payslip:updated', () => fetchPayrollData());
+  useRealtimeEvent('payroll:updated', (d) => { if (!d || !d.month || d.month === selectedMonth) fetchPayrollData(); });
   useRealtimeEvent('employee:updated', () => fetchPayrollData());
 
   const fetchPayrollData = async () => {
@@ -200,16 +202,17 @@ export default function AdminPayroll() {
 
   // Live Computed Gross
   const computeGross = () => {
-    const b = parseInt(structModal.basicPay) || 0;
-    const h = parseInt(structModal.hra) || 0;
-    const o = parseInt(structModal.otherAllowances) || 0;
+    const money = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+    const b = money(structModal.basicPay);
+    const h = money(structModal.hra);
+    const o = money(structModal.otherAllowances);
     let customAllowances = 0;
     structModal.customComponents.forEach(c => {
       if (c.type === 'allowance') {
-        customAllowances += parseInt(c.amount) || 0;
+        customAllowances += money(c.amount);
       }
     });
-    return b + h + o + customAllowances;
+    return Math.round((b + h + o + customAllowances) * 100) / 100;
   };
 
   // Save Salary Structure
@@ -223,7 +226,7 @@ export default function AdminPayroll() {
         hra: structModal.hra,
         pf: structModal.pf,
         otherAllowances: structModal.otherAllowances,
-        customComponents: structModal.customComponents.map(({ id, ...rest }) => rest)
+        customComponents: structModal.customComponents.map((c) => { const rest = { ...c }; delete rest.id; return rest; })
       });
       showMsg('success', `Salary structure updated for ${structModal.employee.full_name}!`);
       setStructModal({ ...structModal, isOpen: false });

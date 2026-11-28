@@ -78,6 +78,53 @@ export function getIstTimeParts(d = new Date()) {
 
 const router = express.Router();
 
+// GPS fix confidence helpers: a single coarse fix must never lock an account.
+// A fix is "confidently outside" only when its whole error circle lies beyond the perimeter.
+function parseGpsAccuracy(value) {
+  const n = parseFloat(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+function isConfidentlyOutsideGeofence(distanceMeters, accuracyMeters, radiusMeters) {
+  if (accuracyMeters === null) return false; // old clients: accuracy unknown -> reject, never lock
+  if (accuracyMeters > radiusMeters) return false;
+  return (distanceMeters - accuracyMeters) > radiusMeters;
+}
+function isGeofenceEnforced(geoRow) {
+  // geo_config.is_active = 0 disables enforcement (location is still recorded)
+  if (!geoRow || geoRow.is_active === undefined || geoRow.is_active === null) return true;
+  return Number(geoRow.is_active) === 1;
+}
+// Overnight shifts: a session punched in yesterday may legitimately still be open after midnight (IST).
+function previousDateStr(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+async function findOpenOvernightRecord(userId, todayStr, columns = 'id, check_in_time, check_out_time, status') {
+  const yesterdayStr = previousDateStr(todayStr);
+  const [rows] = await pool.query(
+    `SELECT ${columns} FROM attendance
+     WHERE user_id = ? AND date = ? AND check_in_time IS NOT NULL AND check_out_time IS NULL
+     ORDER BY check_in_time DESC LIMIT 1`,
+    [userId, yesterdayStr]
+  );
+  if (rows.length === 0) return null;
+  const shift = await getActiveShiftForUser(userId, yesterdayStr);
+  if (!shift || !shift.is_overnight) return null;
+  return { record: rows[0], dateStr: yesterdayStr, shift };
+}
+function sendGpsRetry(res, { distanceMeters, accuracyMeters, radiusMeters, punchAction }) {
+  const accText = accuracyMeters !== null ? ` (GPS accuracy ±${Math.round(accuracyMeters)}m)` : '';
+  return res.status(422).json({
+    error: `Your location could not be confirmed precisely enough${accText}: it reads ${distanceMeters}m from the office (allowed ${radiusMeters}m). Please move to an open area or near a window, wait for a better GPS signal and try again.`,
+    gpsRetry: true,
+    punchAction,
+    distanceMeters,
+    accuracy: accuracyMeters,
+    allowedRadius: radiusMeters
+  });
+}
+
 // Admin check-in corrections need a few audit columns on `attendance`
 ensureAttendanceAdjustColumns().catch((err) => console.error('[attendance] could not add adjustment columns:', err.message));
 
@@ -88,7 +135,7 @@ export { isUserWorkFromHome };
 // 1. POST /api/attendance/check-in
 // ----------------------------------------------------------------
 router.post('/check-in', authenticateToken, async (req, res) => {
-  const { latitude, longitude, deviceFingerprint, image, images } = req.body;
+  const { latitude, longitude, accuracy, deviceFingerprint, image, images } = req.body;
   const userId = req.user.id;
   const clientIp = getClientIp(req);
   const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
@@ -300,8 +347,8 @@ router.post('/check-in', authenticateToken, async (req, res) => {
     let approvedFieldVisit = null;
 
     if (!isWorkFromHome && currentUser.role !== 'Admin') {
-      const todayDateStr = new Date().toISOString().slice(0, 10);
-      const istDateStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const todayDateStr = getBusinessTodayStr();
+      const istDateStr = todayDateStr;
 
       // 1. Fetch geoConfig for Office location
       const [geoRows] = await pool.query(
@@ -380,7 +427,18 @@ router.post('/check-in', authenticateToken, async (req, res) => {
         }
       }
 
+      // Geofence disabled by Admin/HR: record the location but do not enforce the perimeter
+      if (!isInsideGeo && !isGeofenceEnforced(officeGeo)) {
+        isInsideGeo = true;
+      }
+
       if (!isInsideGeo) {
+        // Imprecise / unknown-accuracy fix: ask for a retry instead of locking the account
+        const fixAccuracy = parseGpsAccuracy(accuracy);
+        if (!isConfidentlyOutsideGeofence(distanceMeters, fixAccuracy, officeAllowedRadius)) {
+          return sendGpsRetry(res, { distanceMeters, accuracyMeters: fixAccuracy, radiusMeters: officeAllowedRadius, punchAction: 'check-in' });
+        }
+
         const geoReason = `Out-of-Perimeter Geolocation: Attempted Punch-In from ${distanceMeters}m away from authorized perimeter (${targetGeoName}). Coordinates: [${lat.toFixed(5)}, ${lng.toFixed(5)}]`;
 
         // Lock account. DO NOT GENERATE CODE (code generated only after live face verification)
@@ -498,66 +556,88 @@ router.post('/check-in', authenticateToken, async (req, res) => {
   }
 
     const todayStr = getBusinessTodayStr();
-    const [existingAttendance] = await pool.query(
-      'SELECT id, check_in_time, check_out_time FROM attendance WHERE user_id = ? AND date = ?',
-      [userId, todayStr]
-    );
-
-    if (existingAttendance.length > 0 && !existingAttendance[0].check_out_time) {
-      return res.status(400).json({ error: 'You are already checked in for today.' });
-    }
-
-    // 4. Punch-In Timing Rules (Respects Assigned Shift's configurable timing policy or default schedule)
+    const checkInLockName = `checkin_${userId}`;
+    const lockConn = await pool.getConnection();
+    let lockHeld = false;
+    let result;
     let attendanceStatus = 'Present'; // On Time
     let approvedLateReqId = null;
     let lateRequestRaisedAt = null;
-
-    if (currentUser.role !== 'Admin') {
-      const activeShift = await getActiveShiftForUser(userId, todayStr);
-      const evalResult = classifyAttendanceRecord(new Date(), activeShift, todayStr);
-
-      if (evalResult.status === 'OutOfTime') {
-        const [lateReqRows] = await pool.query(
-          `SELECT id, status, COALESCE(raised_at, created_at) AS raised_at FROM attendance_requests 
-           WHERE user_id = ? AND date = ? AND type = 'Late Punch-In' AND status = 'Approved' 
-           LIMIT 1`,
-          [userId, todayStr]
-        );
-
-        if (lateReqRows.length === 0) {
-          const shiftLabel = activeShift ? `${activeShift.name} [${activeShift.start_time} – ${activeShift.end_time}]` : 'Standard Schedule';
-          return res.status(403).json({
-            error: `Normal punch-in closed after ${evalResult.cutoffTimeStr} (${shiftLabel}). Please submit a Late Punch-In Request to Admin.`,
-            requiresLateRequest: true,
-            shiftName: activeShift?.name || 'Standard Schedule',
-            cutoffTime: evalResult.cutoffTimeStr,
-            currentTime: new Date()
-          });
-        }
-
-        attendanceStatus = 'Late';
-        approvedLateReqId = lateReqRows[0].id;
-        lateRequestRaisedAt = lateReqRows[0].raised_at; // working time counts from when the request was raised
-      } else if (evalResult.status === 'Late') {
-        attendanceStatus = 'Late';
-      } else {
-        attendanceStatus = 'Present'; // On Time
+    try {
+      const [[lockRow]] = await lockConn.query('SELECT GET_LOCK(?, 10) AS acquired', [checkInLockName]);
+      lockHeld = Number(lockRow?.acquired) === 1;
+      if (!lockHeld) {
+        return res.status(409).json({ error: 'Another punch-in for your account is already being processed. Please wait a moment and refresh.' });
       }
-    }
+      // Re-checked inside the per-user lock so concurrent/double punches cannot create duplicate rows.
+      // One attendance session per day: calendar, payroll and the punch UI all read a single row per (user, date).
+      const [existingAttendance] = await pool.query(
+        'SELECT id, check_in_time, check_out_time FROM attendance WHERE user_id = ? AND date = ? ORDER BY check_in_time DESC LIMIT 1',
+        [userId, todayStr]
+      );
 
-    const attendanceNotes = approvedFieldVisit ? `Field Visit: ${approvedFieldVisit.client_name}` : null;
+      if (existingAttendance.length > 0) {
+        return res.status(400).json({
+          error: existingAttendance[0].check_out_time
+            ? 'You have already completed attendance (punched in and out) for today.'
+            : 'You are already checked in for today.'
+        });
+      }
 
-    const [result] = await pool.query(
-      `INSERT INTO attendance 
-       (user_id, date, check_in_time, device_fingerprint, ip_address, latitude, longitude, distance_from_office, status, notes)
-       VALUES (?, ?, COALESCE(?, NOW()), ?, ?, ?, ?, ?, ?, ?)`,
-      [userId, todayStr, lateRequestRaisedAt, clientDevice, clientIp, lat, lng, distanceMeters, attendanceStatus,
-       lateRequestRaisedAt ? [attendanceNotes, 'Check-in time taken from approved late punch-in request'].filter(Boolean).join(' · ') : attendanceNotes]
-    );
+      // 4. Punch-In Timing Rules (Respects Assigned Shift's configurable timing policy or default schedule)
 
-    // If an approved late request was used, mark it Completed
-    if (approvedLateReqId) {
-      await pool.query("UPDATE attendance_requests SET status = 'Completed' WHERE id = ?", [approvedLateReqId]);
+      if (currentUser.role !== 'Admin') {
+        const activeShift = await getActiveShiftForUser(userId, todayStr);
+        const evalResult = classifyAttendanceRecord(new Date(), activeShift, todayStr);
+
+        if (evalResult.status === 'OutOfTime') {
+          const [lateReqRows] = await pool.query(
+            `SELECT id, status, COALESCE(raised_at, created_at) AS raised_at FROM attendance_requests 
+             WHERE user_id = ? AND date = ? AND type = 'Late Punch-In' AND status = 'Approved' 
+             LIMIT 1`,
+            [userId, todayStr]
+          );
+
+          if (lateReqRows.length === 0) {
+            const shiftLabel = activeShift ? `${activeShift.name} [${activeShift.start_time} – ${activeShift.end_time}]` : 'Standard Schedule';
+            return res.status(403).json({
+              error: `Normal punch-in closed after ${evalResult.cutoffTimeStr} (${shiftLabel}). Please submit a Late Punch-In Request to Admin.`,
+              requiresLateRequest: true,
+              shiftName: activeShift?.name || 'Standard Schedule',
+              cutoffTime: evalResult.cutoffTimeStr,
+              currentTime: new Date()
+            });
+          }
+
+          attendanceStatus = 'Late';
+          approvedLateReqId = lateReqRows[0].id;
+          lateRequestRaisedAt = lateReqRows[0].raised_at; // working time counts from when the request was raised
+        } else if (evalResult.status === 'Late') {
+          attendanceStatus = 'Late';
+        } else {
+          attendanceStatus = 'Present'; // On Time
+        }
+      }
+
+      const attendanceNotes = approvedFieldVisit ? `Field Visit: ${approvedFieldVisit.client_name}` : null;
+
+      [result] = await pool.query(
+        `INSERT INTO attendance 
+         (user_id, date, check_in_time, device_fingerprint, ip_address, latitude, longitude, distance_from_office, status, notes)
+         VALUES (?, ?, COALESCE(?, NOW()), ?, ?, ?, ?, ?, ?, ?)`,
+        [userId, todayStr, lateRequestRaisedAt, clientDevice, clientIp, lat, lng, distanceMeters, attendanceStatus,
+         lateRequestRaisedAt ? [attendanceNotes, 'Check-in time taken from approved late punch-in request'].filter(Boolean).join(' · ') : attendanceNotes]
+      );
+
+      // If an approved late request was used, mark it Completed
+      if (approvedLateReqId) {
+        await pool.query("UPDATE attendance_requests SET status = 'Completed' WHERE id = ?", [approvedLateReqId]);
+      }
+    } finally {
+      if (lockHeld) {
+        await lockConn.query('SELECT RELEASE_LOCK(?)', [checkInLockName]).catch(() => {});
+      }
+      lockConn.release();
     }
 
     // 5. Save/Replace Live Daily Punch-In Photo for Staff, Interns, Accountant & HR (ONLY on successful check-in)
@@ -630,7 +710,7 @@ router.post('/check-in', authenticateToken, async (req, res) => {
 // Validates Geolocation, Device Binding, Biometrics & 8-Hour Rule
 // ----------------------------------------------------------------
 router.post('/check-out', authenticateToken, async (req, res) => {
-  const { latitude, longitude, deviceFingerprint, image, images } = req.body;
+  const { latitude, longitude, accuracy, deviceFingerprint, image, images } = req.body;
   const userId = req.user.id;
   const clientIp = getClientIp(req);
   const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
@@ -697,8 +777,8 @@ router.post('/check-out', authenticateToken, async (req, res) => {
     let distanceMeters = 0;
 
     if (!isWorkFromHome && currentUser.role !== 'Admin') {
-      const todayDateStr = new Date().toISOString().slice(0, 10);
-      const istDateStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const todayDateStr = getBusinessTodayStr();
+      const istDateStr = todayDateStr;
 
       // 1. Fetch geoConfig for Office location
       const [geoRows] = await pool.query(
@@ -776,7 +856,18 @@ router.post('/check-out', authenticateToken, async (req, res) => {
         }
       }
 
+      // Geofence disabled by Admin/HR: record the location but do not enforce the perimeter
+      if (!isInsideGeo && !isGeofenceEnforced(officeGeo)) {
+        isInsideGeo = true;
+      }
+
       if (!isInsideGeo) {
+        // Imprecise / unknown-accuracy fix: ask for a retry instead of locking the account
+        const fixAccuracy = parseGpsAccuracy(accuracy);
+        if (!isConfidentlyOutsideGeofence(distanceMeters, fixAccuracy, officeAllowedRadius)) {
+          return sendGpsRetry(res, { distanceMeters, accuracyMeters: fixAccuracy, radiusMeters: officeAllowedRadius, punchAction: 'check-out' });
+        }
+
         const geoReason = `Out-of-Perimeter Geolocation on Check-Out: Attempted from ${distanceMeters}m away from authorized perimeter (${targetGeoName}). Coordinates: [${lat.toFixed(5)}, ${lng.toFixed(5)}]`;
 
         // Lock account. DO NOT GENERATE CODE (code generated only after live face verification)
@@ -965,15 +1056,25 @@ router.post('/check-out', authenticateToken, async (req, res) => {
     }
 
     const [rows] = await pool.query(
-      'SELECT id, check_in_time, check_out_time FROM attendance WHERE user_id = ? AND date = ? ORDER BY check_in_time DESC LIMIT 1',
+      'SELECT id, check_in_time, check_out_time, status FROM attendance WHERE user_id = ? AND date = ? ORDER BY check_in_time DESC LIMIT 1',
       [userId, todayStr]
     );
 
-    if (rows.length === 0) {
+    // Business date the open session belongs to (yesterday for an overnight shift checked out after midnight)
+    let attendanceDateStr = todayStr;
+    let record = rows[0] || null;
+    if (!record || record.check_out_time) {
+      const overnight = await findOpenOvernightRecord(userId, todayStr);
+      if (overnight) {
+        record = overnight.record;
+        attendanceDateStr = overnight.dateStr;
+      }
+    }
+
+    if (!record) {
       return res.status(400).json({ error: 'No active check-in record found for today.' });
     }
 
-    const record = rows[0];
     if (record.check_out_time) {
       return res.status(400).json({ error: 'You have already checked out today.' });
     }
@@ -985,7 +1086,7 @@ router.post('/check-out', authenticateToken, async (req, res) => {
     // 4. Shift Duration / Shift-Hours Rule for Employee / Intern / HR / Accountant
     let approvedEarlyReqId = null;
     if (currentUser.role !== 'Admin') {
-      const activeShift = await getActiveShiftForUser(userId, todayStr);
+      const activeShift = await getActiveShiftForUser(userId, attendanceDateStr);
       const requiredHours = activeShift ? (activeShift.duration_hours || 8) : 8;
       const eligibleCheckoutTime = new Date(checkInDate.getTime() + requiredHours * 60 * 60 * 1000);
       const isBeforeEligible = now < eligibleCheckoutTime;
@@ -995,7 +1096,7 @@ router.post('/check-out', authenticateToken, async (req, res) => {
           `SELECT id, requested_time, status FROM attendance_requests 
            WHERE user_id = ? AND date = ? AND type = 'Early Check-Out' AND status = 'Approved' 
            LIMIT 1`,
-          [userId, todayStr]
+          [userId, attendanceDateStr]
         );
 
         if (earlyReqRows.length === 0) {
@@ -1012,10 +1113,13 @@ router.post('/check-out', authenticateToken, async (req, res) => {
       }
     }
 
-    await pool.query(
-      'UPDATE attendance SET check_out_time = NOW(), working_hours = ? WHERE id = ?',
+    const [checkoutResult] = await pool.query(
+      'UPDATE attendance SET check_out_time = NOW(), working_hours = ? WHERE id = ? AND check_out_time IS NULL',
       [diffHours, record.id]
     );
+    if (checkoutResult.affectedRows === 0) {
+      return res.status(400).json({ error: 'You have already checked out today.' });
+    }
 
     if (approvedEarlyReqId) {
       await pool.query("UPDATE attendance_requests SET status = 'Completed' WHERE id = ?", [approvedEarlyReqId]);
@@ -1031,12 +1135,12 @@ router.post('/check-out', authenticateToken, async (req, res) => {
         check_out_time: now,
         working_hours: diffHours,
         status: record.status || 'Present',
-        date: todayStr
+        date: attendanceDateStr
       });
       emitToUser(userId, 'attendance:punch-out', {
         check_out_time: now,
         working_hours: diffHours,
-        date: todayStr
+        date: attendanceDateStr
       });
     } catch (wsErr) {
       console.error('[WEBSOCKET] Check-out emission notice:', wsErr.message);
@@ -1067,18 +1171,28 @@ router.get('/today', authenticateToken, async (req, res) => {
       [userId, todayStr]
     );
 
-    // Fetch today's approved/pending attendance requests
+    // Overnight shift still open from yesterday (after midnight): show that session so it can be punched out
+    let record = rows[0] || null;
+    let attendanceDateStr = todayStr;
+    if (!record) {
+      const overnight = await findOpenOvernightRecord(userId, todayStr, '*');
+      if (overnight) {
+        record = overnight.record;
+        attendanceDateStr = overnight.dateStr;
+      }
+    }
+
+    // Fetch the session date's approved/pending attendance requests
     const [reqRows] = await pool.query(
       `SELECT * FROM attendance_requests 
        WHERE user_id = ? AND date = ? 
        ORDER BY created_at DESC`,
-      [userId, todayStr]
+      [userId, attendanceDateStr]
     );
 
-    const record = rows[0] || null;
     let eligibleCheckoutTime = null;
     if (record && record.check_in_time) {
-      const activeShift = await getActiveShiftForUser(userId, todayStr);
+      const activeShift = await getActiveShiftForUser(userId, attendanceDateStr);
       const reqHours = activeShift ? (activeShift.duration_hours || 8) : 8;
       const checkInDate = new Date(record.check_in_time);
       eligibleCheckoutTime = new Date(checkInDate.getTime() + reqHours * 60 * 60 * 1000);
@@ -1089,6 +1203,8 @@ router.get('/today', authenticateToken, async (req, res) => {
 
     res.json({
       attendance: record,
+      attendanceDate: attendanceDateStr,
+      isOvernightCarryover: attendanceDateStr !== todayStr,
       serverTime: new Date(),
       eligibleCheckoutTime,
       lateRequest: lateRequest || null,
@@ -1104,9 +1220,10 @@ router.get('/today', authenticateToken, async (req, res) => {
 // 4. GET /api/attendance/calendar
 // Month summary counts for calendar format (All Staff & Interns)
 // ----------------------------------------------------------------
-router.get('/calendar', authenticateToken, async (req, res) => {
+// Admin/HR only: the only callers are AdminOverview & AttendanceLog (no employee page uses it)
+router.get('/calendar', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   const { month } = req.query; // YYYY-MM
-  const monthTarget = month || new Date().toISOString().slice(0, 7);
+  const monthTarget = month || getBusinessTodayStr().slice(0, 7);
 
   try {
     const [rows] = await pool.query(
@@ -1150,7 +1267,8 @@ router.get('/calendar', authenticateToken, async (req, res) => {
 // 5. GET /api/attendance/daily-details
 // Returns: Present employees with punch timestamps, device IDs, AND connected tasks/reports worked on; + Absent employees list (All Staff & Interns)
 // ----------------------------------------------------------------
-router.get('/daily-details', authenticateToken, async (req, res) => {
+// Admin/HR only: exposes IP, device fingerprint, coordinates and task reports for every employee
+router.get('/daily-details', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   const { date } = req.query; // YYYY-MM-DD
   const targetDate = date || getBusinessTodayStr();
 

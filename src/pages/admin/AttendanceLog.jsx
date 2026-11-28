@@ -13,7 +13,7 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import { ProtectedAvatar, ProtectedImage } from '../../utils/fileClient';
-import { IST_TIMEZONE, formatISTTime12h } from '../../utils/timezone';
+import { IST_TIMEZONE, formatISTTime12h, getIndianTodayStr } from '../../utils/timezone';
 
 function formatToIST12h(timeVal) {
   return formatISTTime12h(timeVal);
@@ -24,8 +24,8 @@ export default function AttendanceLog() {
 
   const isPrivileged = user?.role === 'Admin' || user?.role === 'HR';
 
-  const [currentMonth, setCurrentMonth] = useState(new Date().toISOString().slice(0, 7)); // YYYY-MM
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]); // YYYY-MM-DD
+  const [currentMonth, setCurrentMonth] = useState(() => getIndianTodayStr().slice(0, 7)); // YYYY-MM (IST)
+  const [selectedDate, setSelectedDate] = useState(() => getIndianTodayStr()); // YYYY-MM-DD (IST)
   const [calendarSummary, setCalendarSummary] = useState({});
   const [holidays, setHolidays] = useState({});
   const [dailyDetails, setDailyDetails] = useState({

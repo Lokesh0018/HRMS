@@ -20,6 +20,11 @@ router.post('/subscribe', authenticateToken, limiter, async (req, res) => {
   try {
     const out = await saveSubscription(req.user.id, req.body?.subscription, { deviceName: req.body?.deviceName, browser: req.body?.browser });
     if (out.error) return res.status(400).json({ error: out.error });
+    // Rotated subscription (sent by the service worker): drop the old endpoint if it was ours
+    const oldEndpoint = req.body?.oldEndpoint;
+    if (typeof oldEndpoint === 'string' && oldEndpoint && oldEndpoint !== req.body?.subscription?.endpoint) {
+      await removeSubscription(req.user.id, oldEndpoint).catch(() => {});
+    }
     res.json({ message: 'Notifications enabled on this device.', devices: await countDevices(req.user.id) });
   } catch (err) {
     console.error('[PUSH] subscribe failed:', err.message);

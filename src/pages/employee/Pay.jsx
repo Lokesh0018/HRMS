@@ -14,7 +14,8 @@ import { generateOfficialPayslipPDF } from '../../utils/payslipPdf';
 const CARD_CLS = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
 const FOCUS_CLS = 'cursor-pointer focus-visible:outline-2 focus-visible:outline-[#246BDE]';
 
-const inr = (v) => `₹${Number(v || 0).toLocaleString()}`;
+// DECIMAL columns arrive as strings ('15000.00'): coerce to Number and format with Indian grouping
+const inr = (v) => `₹${(Number(v) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
 // Same source rules as the PDF generator (custom_components array, else custom_breakdown JSON/array)
 const getCustomItems = (p) => {
@@ -200,9 +201,9 @@ export default function Pay() {
 
           {/* Stat cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:gap-5">
-            <StatCard label="Gross earnings" value={`₹${payslip.gross_salary?.toLocaleString()}`} icon={ArrowUpRight} tone="border-blue-100 bg-blue-50 text-[#246BDE]" foot="Basic + HRA + allowances" />
-            <StatCard label="Total deductions" value={`- ₹${payslip.total_deductions?.toLocaleString()}`} icon={ArrowDownRight} tone="border-rose-100 bg-rose-50 text-rose-600" valueCls="text-rose-600" foot="Provident fund & statutory" />
-            <StatCard label="Net take-home" value={`₹${payslip.net_salary?.toLocaleString()}`} icon={Banknote} tone="border-emerald-100 bg-emerald-50 text-emerald-600" valueCls="text-emerald-700" foot="Deposited to registered bank" />
+            <StatCard label="Gross earnings" value={inr(payslip.gross_salary)} icon={ArrowUpRight} tone="border-blue-100 bg-blue-50 text-[#246BDE]" foot="Basic + HRA + allowances" />
+            <StatCard label="Total deductions" value={`- ${inr(payslip.total_deductions)}`} icon={ArrowDownRight} tone="border-rose-100 bg-rose-50 text-rose-600" valueCls="text-rose-600" foot="Provident fund & statutory" />
+            <StatCard label="Net take-home" value={inr(payslip.net_salary)} icon={Banknote} tone="border-emerald-100 bg-emerald-50 text-emerald-600" valueCls="text-emerald-700" foot="Deposited to registered bank" />
           </div>
 
           {/* Breakdown */}
@@ -223,16 +224,16 @@ export default function Pay() {
               <div className="flex flex-col">
                 <p className="bg-[#F8FAFC] px-5 py-2 text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Earnings</p>
                 <div className="flex-1 divide-y divide-slate-100">
-                  <LineRow label="Basic pay" value={`₹${payslip.basic_pay?.toLocaleString()}`} tone="text-slate-900" />
-                  <LineRow label="House rent allowance (HRA)" value={`₹${payslip.hra?.toLocaleString()}`} tone="text-slate-900" />
-                  <LineRow label="Special & other allowances" value={`₹${payslip.other_allowances?.toLocaleString()}`} tone="text-slate-900" />
+                  <LineRow label="Basic pay" value={inr(payslip.basic_pay)} tone="text-slate-900" />
+                  <LineRow label="House rent allowance (HRA)" value={inr(payslip.hra)} tone="text-slate-900" />
+                  <LineRow label="Special & other allowances" value={inr(payslip.other_allowances)} tone="text-slate-900" />
                   {customEarnings.map((c, i) => (
                     <LineRow key={`e-${i}`} label={c.name} value={inr(c.amount)} tone="text-slate-900" />
                   ))}
                 </div>
                 <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-sm">
                   <span className="font-semibold text-[#0F172A]">Total gross</span>
-                  <span className="font-display font-bold tabular-nums text-emerald-700">₹{payslip.gross_salary?.toLocaleString()}</span>
+                  <span className="font-display font-bold tabular-nums text-emerald-700">{inr(payslip.gross_salary)}</span>
                 </div>
               </div>
 
@@ -240,22 +241,21 @@ export default function Pay() {
               <div className="flex flex-col border-t border-slate-100 md:border-t-0">
                 <p className="bg-[#F8FAFC] px-5 py-2 text-[11px] font-semibold uppercase tracking-wider text-rose-700">Deductions</p>
                 <div className="flex-1 divide-y divide-slate-100">
-                  <LineRow label="Provident fund (PF)" value={`₹${payslip.pf?.toLocaleString()}`} tone="text-rose-600" />
-                  <LineRow label="Professional tax & statutory" value="₹0" tone="text-rose-600" />
+                  <LineRow label="Provident fund (PF)" value={inr(payslip.pf)} tone="text-rose-600" />
                   {customDeductions.map((c, i) => (
                     <LineRow key={`d-${i}`} label={c.name} value={inr(c.amount)} tone="text-rose-600" />
                   ))}
                 </div>
                 <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-sm">
                   <span className="font-semibold text-[#0F172A]">Total deductions</span>
-                  <span className="font-display font-bold tabular-nums text-rose-600">- ₹{payslip.total_deductions?.toLocaleString()}</span>
+                  <span className="font-display font-bold tabular-nums text-rose-600">- {inr(payslip.total_deductions)}</span>
                 </div>
               </div>
             </div>
 
             <div className="flex items-center justify-between rounded-b-xl border-t border-slate-100 bg-emerald-50/60 px-5 py-3.5">
               <span className="text-sm font-semibold text-emerald-800">Net take-home</span>
-              <span className="font-display text-lg font-bold tabular-nums text-emerald-700">₹{payslip.net_salary?.toLocaleString()}</span>
+              <span className="font-display text-lg font-bold tabular-nums text-emerald-700">{inr(payslip.net_salary)}</span>
             </div>
           </div>
 

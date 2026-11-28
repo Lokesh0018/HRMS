@@ -41,7 +41,7 @@ export function formatISTDate(d, options = {}) {
 /**
  * Formats a timestamp string into Indian Standard Time (e.g., "09:42 AM IST")
  */
-export function formatISTTime(d, options = {}) {
+export function formatISTTime(d) {
   if (!d) return '—';
   try {
     const formatted12h = formatISTTime12h(d);

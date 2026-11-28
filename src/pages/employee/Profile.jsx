@@ -301,7 +301,8 @@ export default function Profile() {
       setLoading(true);
       const form = new FormData();
       form.append('fullName', formData.fullName || displayUser.full_name || '');
-      form.append('phone', formData.phone || displayUser.phone || '');
+      form.append('phone', formData.phone || parsePhoneWithCountry(displayUser.phone).phone || '');
+      form.append('countryCode', formData.countryCode || parsePhoneWithCountry(displayUser.phone).countryCode || '+91');
       form.append('currentAddress', formData.currentAddress || displayUser.current_address || '');
       form.append('permanentAddress', formData.permanentAddress || displayUser.permanent_address || '');
       form.append('designation', formData.designation || displayUser.designation || '');
@@ -393,6 +394,7 @@ export default function Profile() {
       const form = new FormData();
       form.append('fullName', formData.fullName);
       form.append('phone', formData.phone);
+      form.append('countryCode', formData.countryCode || '+91');
       form.append('currentAddress', formData.currentAddress);
       form.append('permanentAddress', formData.permanentAddress);
       form.append('designation', formData.designation);
@@ -407,10 +409,11 @@ export default function Profile() {
       showMsg('success', 'Profile updated successfully!');
       if (res.user) {
         setProfileData(res.user);
+        const savedPhone = parsePhoneWithCountry(res.user.phone);
         setFormData({
           fullName: res.user.full_name || '',
-          countryCode: formData.countryCode || '+91',
-          phone: res.user.phone || '',
+          countryCode: savedPhone.countryCode || formData.countryCode || '+91',
+          phone: savedPhone.phone || '',
           currentAddress: res.user.current_address || '',
           permanentAddress: res.user.permanent_address || '',
           designation: res.user.designation || '',
@@ -474,6 +477,18 @@ export default function Profile() {
 
   const displayUser = profileData || user;
 
+  // Escape key listener for Edit Profile modal
+  useEffect(() => {
+    if (!isEditModalOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsEditModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isEditModalOpen]);
+
   if (profileLoading && !displayUser) {
     return (
       <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8" aria-busy="true">
@@ -499,20 +514,8 @@ export default function Profile() {
   const parsedPhone = parsePhoneWithCountry(displayUser.phone);
   const activeCountryCode = parsedPhone.countryCode || '+91';
   const matchedCountry = COUNTRY_CODES.find(c => c.code === activeCountryCode) || COUNTRY_CODES[0];
-  const activeLocalPhone = parsedPhone.phone || '8367248639';
-  const displayPhoneFormatted = `${activeCountryCode} ${activeLocalPhone}`;
-
-  // Escape key listener for Edit Profile modal
-  useEffect(() => {
-    if (!isEditModalOpen) return;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        setIsEditModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isEditModalOpen]);
+  const activeLocalPhone = parsedPhone.phone || '—';
+  const displayPhoneFormatted = parsedPhone.phone ? `${activeCountryCode} ${parsedPhone.phone}` : 'not set';
 
 
   // =========================================================================

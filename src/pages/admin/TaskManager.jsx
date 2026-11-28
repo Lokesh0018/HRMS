@@ -774,7 +774,11 @@ export default function TaskManager() {
                       </div>
 
                       <div className="flex w-full items-center gap-2 sm:w-auto">
-                        {!isApproved ? (
+                        {rep.status === 'Rejected' && !isApproved ? (
+                          <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600">
+                            <span>Closed — no longer pending review</span>
+                          </span>
+                        ) : !isApproved ? (
                           <button
                             type="button"
                             disabled={actionLoadingId === `approve-${rep.id}`}

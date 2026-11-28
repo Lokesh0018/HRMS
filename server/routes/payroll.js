@@ -106,30 +106,33 @@ router.post('/structure', authenticateToken, requireRoles(['Admin', 'HR']), asyn
       return res.status(404).json({ error: 'Target user not found' });
     }
 
+    // Interns are included in payroll (stipend), so they get a salary structure like everyone else
     const targetRole = targetUsers[0].role;
-    if (targetRole === 'Intern') {
-      return res.status(400).json({ error: 'Interns do not have a salary structure.' });
-    }
 
     if (req.user.role === 'HR' && (targetRole === 'Admin' || targetUsers[0].id === req.user.id)) {
       return res.status(403).json({ error: 'HR managers cannot configure salary structure for Admin or self.' });
     }
 
-    const basic = parseInt(basicPay) || 0;
-    const h = parseInt(hra) || 0;
-    const p = parseInt(pf) || 0;
-    const o = parseInt(otherAllowances) || 0;
+    // Money keeps paise: parse as float and round to 2 decimals (DECIMAL(12,2) columns)
+    const money = (v) => {
+      const n = parseFloat(v);
+      return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+    };
+    const basic = money(basicPay);
+    const h = money(hra);
+    const p = money(pf);
+    const o = money(otherAllowances);
     const customList = Array.isArray(customComponents) ? customComponents : [];
 
     // Sum custom allowances
     let customAllowancesTotal = 0;
     customList.forEach(item => {
       if (item.type === 'allowance') {
-        customAllowancesTotal += parseInt(item.amount) || 0;
+        customAllowancesTotal += money(item.amount);
       }
     });
 
-    const gross = basic + h + o + customAllowancesTotal;
+    const gross = Math.round((basic + h + o + customAllowancesTotal) * 100) / 100;
     const customJson = JSON.stringify(customList);
 
     await pool.query(
@@ -237,6 +240,11 @@ ensurePayrollSchema().catch((e) => console.error('[PAYROLL] schema init failed:'
 
 const monthGuard = (req, res, next) => (isValidMonth(req.params.month) ? next() : res.status(400).json({ error: 'Month must be YYYY-MM.' }));
 const fail = (res, out) => res.status(out.code || 400).json({ error: out.error });
+// Same rule as /employees: HR never sees (or exports) their own salary row
+const visibleRun = (data, user) => {
+  if (!data || user.role !== 'HR') return data;
+  return { ...data, items: data.items.filter((i) => i.user_id !== user.id) };
+};
 const notifyRun = (month, extra = {}) => { try { emitToRoles(VIEW, 'payroll:updated', { month, ...extra }); } catch { /* realtime is best-effort */ } };
 // Generating before the month ends sends payslips that will change; require an explicit confirmation
 async function partialMonthGuard(req, res, month) {
@@ -267,7 +275,7 @@ router.put('/policy', authenticateToken, requireRoles(['Admin']), asyncH(async (
 }));
 
 router.get('/runs/:month', authenticateToken, requireRoles(VIEW), monthGuard, asyncH(async (req, res) => {
-  const data = await getRun(req.params.month);
+  const data = visibleRun(await getRun(req.params.month), req.user);
   res.json(data || { run: null, items: [] });
 }));
 
@@ -316,7 +324,8 @@ router.post('/runs/:month/status', authenticateToken, requireRoles(EDIT), monthG
 }));
 
 router.get('/runs/:month/audit', authenticateToken, requireRoles(VIEW), monthGuard, asyncH(async (req, res) => {
-  res.json({ audit: await getAudit(req.params.month, req.query.userId ? String(req.query.userId) : null) });
+  const audit = await getAudit(req.params.month, req.query.userId ? String(req.query.userId) : null);
+  res.json({ audit: req.user.role === 'HR' ? audit.filter((a) => a.user_id !== req.user.id) : audit });
 }));
 
 // Generated payslips -> email + live notification to each employee (best-effort, never blocks).
@@ -358,13 +367,13 @@ const sendWorkbook = async (res, wb, filename) => {
 };
 
 router.get('/runs/:month/export', authenticateToken, requireRoles(VIEW), monthGuard, asyncH(async (req, res) => {
-  const data = await getRun(req.params.month);
+  const data = visibleRun(await getRun(req.params.month), req.user);
   if (!data || !data.items.length) return res.status(404).json({ error: 'Generate payroll for this month before exporting.' });
   await sendWorkbook(res, await buildWorkbook(data), `Payroll_${req.params.month}.xlsx`);
 }));
 
 router.get('/runs/:month/items/:userId/export', authenticateToken, requireRoles(VIEW), monthGuard, asyncH(async (req, res) => {
-  const data = await getRun(req.params.month);
+  const data = visibleRun(await getRun(req.params.month), req.user);
   const item = data?.items.find((i) => i.user_id === req.params.userId);
   if (!item) return res.status(404).json({ error: 'No payroll for this employee and month.' });
   const safe = String(item.employee.employee_id || 'employee').replace(/[^A-Za-z0-9_-]/g, '_');

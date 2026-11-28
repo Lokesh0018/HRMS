@@ -6,12 +6,46 @@ import { sendSecurityAlertEmail, getAdminHrNotificationRecipients } from '../ser
 import { JWT_SECRET } from '../config/index.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
+// Client IP for logging / alerts. Never parse X-Forwarded-For by hand (the first entry is client-controlled):
+// Express derives req.ip from the trusted proxy hop configured with app.set('trust proxy', ...) in index.js.
 export const getClientIp = (req) => {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded) {
-    return forwarded.split(',')[0].trim();
+  return req.ip || req.socket?.remoteAddress || '127.0.0.1';
+};
+
+const GEO_EVENT_TYPES = new Set(['GEO_MISMATCH', 'GEOMISMATCH', 'GEOFENCE_VIOLATION']);
+export const isGeoEventType = (eventType) => GEO_EVENT_TYPES.has(String(eventType || ''));
+
+/**
+ * Validates a session token the same way authenticateToken does (signature, not a temp/activation token,
+ * equals users.active_session_token, account not terminated) WITHOUT the device-binding side effects.
+ * Returns { user } with the CURRENT role/status from the DB, or { error, status }.
+ * Used where requests cannot carry the device header (e.g. <img>/download requests for /uploads).
+ */
+export const resolveSessionUser = async (token) => {
+  if (!token) return { status: 401, error: 'Authentication session required' };
+  let decoded;
+  try {
+    decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+  } catch {
+    return { status: 401, error: 'Invalid or expired authorization token.' };
   }
-  return req.socket.remoteAddress || req.ip || '127.0.0.1';
+  if (!decoded?.userId || decoded.isTemp) {
+    return { status: 401, error: 'Invalid or expired authorization token.' };
+  }
+  const [rows] = await pool.query(
+    'SELECT id, email, role, status, active_session_token FROM users WHERE id = ?',
+    [decoded.userId]
+  );
+  const row = rows[0];
+  if (!row) return { status: 401, error: 'User account not found or removed' };
+  if (row.status === 'Terminated') return { status: 403, error: 'Account has been terminated', code: 'ACCOUNT_TERMINATED' };
+  if (!row.active_session_token || row.active_session_token !== token) {
+    return { status: 401, error: 'Session expired or logged out. Please log in again.' };
+  }
+  if (row.status === 'Locked' && row.role !== 'Admin' && row.role !== 'HR') {
+    return { status: 423, error: 'Account locked due to security policy violation' };
+  }
+  return { user: { id: row.id, role: row.role, email: row.email, status: row.status } };
 };
 
 export const authenticateToken = async (req, res, next) => {
@@ -43,6 +77,11 @@ export const authenticateToken = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+
+    // Activation (temp) tokens are only valid for /api/auth/activate, never as a session
+    if (decoded?.isTemp) {
+      return res.status(401).json({ error: 'Session expired or logged out. Please log in again.', code: 'UNAUTHENTICATED', isRevoked: true });
+    }
     
     // Fetch user from DB
     const [rows] = await pool.query(
@@ -67,21 +106,29 @@ export const authenticateToken = async (req, res, next) => {
     if (user.status === 'Terminated') {
       return res.status(403).json({ 
         error: 'Account has been terminated', 
+        code: 'ACCOUNT_TERMINATED',
+        isTerminated: true,
         reason: user.termination_reason || 'Administrative termination' 
       });
     }
 
-    // 2. Check if account is locked (Super Admin exempt)
+    // 2. Check if account is locked (Super Admin exempt; HR only for the geofence punch-in challenge)
     if (user.status === 'Locked') {
+      const [alerts] = user.role === 'Admin' ? [[]] : await pool.query(
+        'SELECT event_type, reason, created_at FROM security_alerts WHERE user_id = ? AND is_resolved = 0 ORDER BY created_at DESC LIMIT 1',
+        [user.id]
+      );
+      // HR logins already clear non-geo locks, and the HR client only shows the geofence modal,
+      // so a non-geo 423 would leave HR on a silently broken screen: auto-heal it like Admin.
+      const isHrNonGeoLock = user.role === 'HR' && !isGeoEventType(alerts[0]?.event_type);
       if (user.role === 'Admin') {
         // Auto-heal: Admin is strictly exempt from account lockouts
         pool.query('UPDATE users SET status = "Active", override_code = NULL WHERE id = ?', [user.id]).catch(() => {});
         user.status = 'Active';
+      } else if (isHrNonGeoLock) {
+        pool.query('UPDATE users SET status = "Active" WHERE id = ? AND status = "Locked"', [user.id]).catch(() => {});
+        user.status = 'Active';
       } else {
-        const [alerts] = await pool.query(
-          'SELECT event_type, reason, created_at FROM security_alerts WHERE user_id = ? AND is_resolved = 0 ORDER BY created_at DESC LIMIT 1',
-          [user.id]
-        );
         const isDeviceMismatch = Boolean(user.bound_device_fingerprint && user.bound_device_fingerprint !== clientDevice);
 
         return res.status(423).json({ 

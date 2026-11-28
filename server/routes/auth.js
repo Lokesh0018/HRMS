@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import pool from '../config/db.js';
-import { authenticateToken, getClientIp } from '../middleware/auth.js';
+import { authenticateToken, getClientIp, isGeoEventType } from '../middleware/auth.js';
 import { authRateLimiter, forgotPasswordRateLimiter, passwordResetRateLimiter, unlockOverrideRateLimiter } from '../middleware/security.js';
 import {
   sendPasswordResetOtpEmail,
@@ -59,13 +59,80 @@ export const clearSessionCookie = (res) => {
 
 const router = express.Router();
 
-// In-Memory store for failed lockout override code attempts per user (Max 5 attempts allowed)
-// Key: userId -> { count: number, lastAttempt: number }
-const failedOverrideAttempts = new Map();
+// ----------------------------------------------------------------
+// Lockout override-code brute-force protection (persistent, survives restarts / multiple instances)
+//  - users.override_failed_attempts counts wrong guesses for ONE code; users.override_attempts_ref is a keyed
+//    hash of the code those attempts were counted against, so any newly written code (from any route) starts at 0
+//  - after OVERRIDE_MAX_ATTEMPTS the code is invalidated; only a NEW code (resend / face re-verify / Admin) helps
+//  - resends have a cooldown (users.override_code_sent_at) and a cap on fresh codes (users.override_resend_count)
+// ----------------------------------------------------------------
+const OVERRIDE_MAX_ATTEMPTS = 5;
+const OVERRIDE_MAX_RESENDS = 5;
+const OVERRIDE_RESEND_COOLDOWN_SECONDS = 30;
+// One generic answer for unknown users, Admin/HR targets and accounts with no active challenge (no enumeration)
+const NO_CHALLENGE_ERROR = 'No active security challenge was found for this account.';
 
-export const clearOverrideAttempts = (userId) => {
-  if (userId) failedOverrideAttempts.delete(userId);
+const overrideAttemptRef = (userId, code) =>
+  crypto.createHmac('sha256', JWT_SECRET).update(`override:${userId}:${String(code || '').trim()}`).digest('hex');
+
+const getOverrideAttempts = (user, code) =>
+  (code && user.override_attempts_ref === overrideAttemptRef(user.id, code)) ? (Number(user.override_failed_attempts) || 0) : 0;
+
+const codesMatch = (expected, given) => {
+  const a = Buffer.from(String(expected || '').trim());
+  const b = Buffer.from(String(given || '').trim());
+  return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
 };
+
+// Atomically records one failed guess against `code`; invalidates the code once the limit is reached
+async function recordOverrideFailure(user, code) {
+  const ref = overrideAttemptRef(user.id, code);
+  await pool.query(
+    `UPDATE users
+     SET override_failed_attempts = IF(override_attempts_ref = ?, override_failed_attempts + 1, 1),
+         override_attempts_ref = ?
+     WHERE id = ?`,
+    [ref, ref, user.id]
+  );
+  const [rows] = await pool.query('SELECT override_failed_attempts FROM users WHERE id = ?', [user.id]);
+  const attempts = Number(rows[0]?.override_failed_attempts) || 0;
+  const exhausted = attempts >= OVERRIDE_MAX_ATTEMPTS;
+  if (exhausted) {
+    await invalidateOverrideCode(user.id, code);
+  }
+  return { attempts, exhausted, remaining: Math.max(0, OVERRIDE_MAX_ATTEMPTS - attempts) };
+}
+
+async function invalidateOverrideCode(userId, code) {
+  await pool.query(
+    'UPDATE users SET override_code = NULL, override_code_expires_at = NULL WHERE id = ? AND override_code = ?',
+    [userId, String(code).trim()]
+  );
+  await pool.query(
+    `UPDATE device_rebinding_requests SET override_code = NULL
+     WHERE user_id = ? AND status IN ('Pending', 'Approved') AND override_code = ?`,
+    [userId, String(code).trim()]
+  );
+}
+
+const RESET_OVERRIDE_COUNTERS_SQL =
+  'override_failed_attempts = 0, override_attempts_ref = NULL, override_resend_count = 0, override_code_sent_at = NULL';
+
+/**
+ * Lockout challenges (resend code / unlock with code) only exist for accounts that are currently Locked.
+ * Admin is never locked; HR only for the geofence punch-in challenge (HR login clears any other lock).
+ */
+async function isChallengeEligible(user, db = pool) {
+  if (!user || user.status !== 'Locked' || user.role === 'Admin') return false;
+  if (user.role === 'HR') {
+    const [alerts] = await db.query(
+      'SELECT event_type FROM security_alerts WHERE user_id = ? AND is_resolved = 0 ORDER BY created_at DESC LIMIT 1',
+      [user.id]
+    );
+    return isGeoEventType(alerts[0]?.event_type);
+  }
+  return true;
+}
 
 export const getClientDeviceFingerprint = (req) => {
   return (
@@ -75,50 +142,67 @@ export const getClientDeviceFingerprint = (req) => {
   );
 };
 
-// Auto-initialize device_rebinding_requests table & security_alerts schema
-(async () => {
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS device_rebinding_requests (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        user_id VARCHAR(100) NOT NULL,
-        current_device VARCHAR(255) NOT NULL,
-        requested_device VARCHAR(255) NOT NULL,
-        reason TEXT NOT NULL,
-        status ENUM('Pending', 'Approved', 'Rejected', 'Completed') DEFAULT 'Pending',
-        override_code VARCHAR(10) NULL,
-        code_expires_at DATETIME NULL,
-        action_by VARCHAR(100) NULL,
-        decision_at DATETIME NULL,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        INDEX idx_user_status (user_id, status)
-      )
-    `);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS password_reset_otps (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        user_id VARCHAR(36) NOT NULL,
-        otp_hash CHAR(64) NOT NULL,
-        attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
-        used TINYINT(1) NOT NULL DEFAULT 0,
-        expires_at DATETIME NOT NULL,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        INDEX idx_pro_user (user_id, used)
-      )
-    `);
-
-    try {
-      await pool.query(`ALTER TABLE security_alerts MODIFY COLUMN event_type VARCHAR(100) NOT NULL`);
-    } catch { /* best-effort; failure is non-fatal */ }
-
-    try {
-      await pool.query(`ALTER TABLE users MODIFY COLUMN active_session_token TEXT NULL`);
-    } catch { /* best-effort; failure is non-fatal */ }
-  } catch (err) {
-    console.error('Error initializing device_rebinding_requests table:', err.message);
+// Auto-initialize device_rebinding_requests table, security_alerts schema and the override-attempt columns.
+// Called from index.js after the DB connection check (with retries); routes also await ensureOverrideColumns().
+let overrideColumnsReady = null;
+export function ensureOverrideColumns() {
+  if (!overrideColumnsReady) {
+    overrideColumnsReady = (async () => {
+      const [cols] = await pool.query('SHOW COLUMNS FROM users');
+      const have = new Set(cols.map((c) => c.Field));
+      const adds = [];
+      if (!have.has('override_failed_attempts')) adds.push('ADD COLUMN override_failed_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0');
+      if (!have.has('override_attempts_ref')) adds.push('ADD COLUMN override_attempts_ref CHAR(64) DEFAULT NULL');
+      if (!have.has('override_code_sent_at')) adds.push('ADD COLUMN override_code_sent_at DATETIME DEFAULT NULL');
+      if (!have.has('override_resend_count')) adds.push('ADD COLUMN override_resend_count TINYINT UNSIGNED NOT NULL DEFAULT 0');
+      if (adds.length) await pool.query(`ALTER TABLE users ${adds.join(', ')}`);
+    })().catch((err) => { overrideColumnsReady = null; throw err; });
   }
-})();
+  return overrideColumnsReady;
+}
+
+export async function initAuthTables() {
+  // Throws while the DB is unreachable; index.js calls this after testConnection() and retries
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS device_rebinding_requests (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id VARCHAR(100) NOT NULL,
+      current_device VARCHAR(255) NOT NULL,
+      requested_device VARCHAR(255) NOT NULL,
+      reason TEXT NOT NULL,
+      status ENUM('Pending', 'Approved', 'Rejected', 'Completed') DEFAULT 'Pending',
+      override_code VARCHAR(10) NULL,
+      code_expires_at DATETIME NULL,
+      action_by VARCHAR(100) NULL,
+      decision_at DATETIME NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_user_status (user_id, status)
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS password_reset_otps (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id VARCHAR(36) NOT NULL,
+      otp_hash CHAR(64) NOT NULL,
+      attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+      used TINYINT(1) NOT NULL DEFAULT 0,
+      expires_at DATETIME NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_pro_user (user_id, used)
+    )
+  `);
+
+  try {
+    await pool.query(`ALTER TABLE security_alerts MODIFY COLUMN event_type VARCHAR(100) NOT NULL`);
+  } catch { /* best-effort; failure is non-fatal */ }
+
+  try {
+    await pool.query(`ALTER TABLE users MODIFY COLUMN active_session_token TEXT NULL`);
+  } catch { /* best-effort; failure is non-fatal */ }
+
+  await ensureOverrideColumns();
+}
 
 async function getUserEnrolledEmbedding(userId) {
   try {
@@ -260,10 +344,16 @@ router.post('/login', authRateLimiter, async (req, res) => {
       });
     }
 
+    // Device binding is checked BEFORE activation: Staff/Intern/Accountant with an already-bound device must not
+    // receive an activation token on another machine (they fall through to the device-mismatch lockout below)
+    const boundDevice = user.bound_device_fingerprint ? String(user.bound_device_fingerprint).trim() : null;
+    const isUnboundDeviceAttempt = !isPrivileged && Boolean(boundDevice && boundDevice !== String(clientDevice || '').trim());
+
     // 3. Activation Check
-    if (user.is_force_password_change || user.status === 'Onboarded' || user.status === 'Registered') {
+    if ((user.is_force_password_change || user.status === 'Onboarded' || user.status === 'Registered') && !isUnboundDeviceAttempt) {
+      // `pwh` ties the token to the current password hash, so it stops working once the password is set (single-use)
       const tempToken = jwt.sign(
-        { userId: user.id, isTemp: true, role: user.role },
+        { userId: user.id, isTemp: true, role: user.role, pwh: activationPasswordFingerprint(user.password_hash) },
         JWT_SECRET,
         { expiresIn: '1h' }
       );
@@ -472,48 +562,84 @@ router.post('/login', authRateLimiter, async (req, res) => {
   }
 });
 
+// Shared password policy (reset-password, change-password and activation)
+const PASSWORD_POLICY_REGEX = /^(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*])[A-Za-z\d!@#$%^&*]{8,}$/;
+const PASSWORD_POLICY_MESSAGE = 'Password must be at least 8 characters long and include 1 uppercase letter, 1 number, and 1 special symbol (!@#$%^&*).';
+
+// Short keyed fingerprint of the password hash, embedded in activation tokens to make them single-use
+function activationPasswordFingerprint(passwordHash) {
+  return crypto.createHmac('sha256', JWT_SECRET).update(`activate:${passwordHash || ''}`).digest('hex').slice(0, 32);
+}
+
 // ----------------------------------------------------------------
 // 2. POST /api/auth/activate
 // Employee initial password setup on first login
 // ----------------------------------------------------------------
 router.post('/activate', authRateLimiter, async (req, res) => {
   const { tempToken, newPassword, deviceFingerprint } = req.body;
-  const clientIp = getClientIp(req);
   const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
 
   if (!tempToken || !newPassword) {
     return res.status(400).json({ error: 'Temporary activation token and new password are required.' });
   }
 
-  try {
-    const decoded = jwt.verify(tempToken, JWT_SECRET);
-    if (!decoded.userId || !decoded.isTemp) {
-      return res.status(403).json({ error: 'Invalid or expired activation token.' });
-    }
+  // Same password policy as reset-password / change-password
+  if (!PASSWORD_POLICY_REGEX.test(String(newPassword))) {
+    return res.status(400).json({ error: PASSWORD_POLICY_MESSAGE });
+  }
 
+  let decoded;
+  try {
+    decoded = jwt.verify(tempToken, JWT_SECRET, { algorithms: ['HS256'] });
+  } catch {
+    return res.status(403).json({ error: 'Invalid or expired activation token.' });
+  }
+  if (!decoded.userId || !decoded.isTemp) {
+    return res.status(403).json({ error: 'Invalid or expired activation token.' });
+  }
+
+  try {
     const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [decoded.userId]);
     if (uRows.length === 0) {
       return res.status(404).json({ error: 'User not found.' });
     }
     const user = uRows[0];
 
+    // Re-check the account now (it may have changed since the token was issued)
+    if (user.status === 'Terminated') {
+      return res.status(403).json({ error: 'Account terminated', reason: user.termination_reason });
+    }
+    // Single-use: only while the account still needs activation and the password is unchanged since issue
+    const stillNeedsActivation = Boolean(user.is_force_password_change) || user.status === 'Onboarded' || user.status === 'Registered';
+    const sameCredential = !decoded.pwh || decoded.pwh === activationPasswordFingerprint(user.password_hash);
+    if (!stillNeedsActivation || !sameCredential) {
+      return res.status(403).json({ error: 'This activation session was already used or has expired. Please sign in again.' });
+    }
+    if (user.status === 'Locked' && user.role !== 'Admin' && user.role !== 'HR') {
+      return res.status(403).json({ error: 'This account is locked. Please sign in to complete the security challenge.' });
+    }
+
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     const newToken = jwt.sign(
-      { userId: user.id, role: user.role },
+      { userId: user.id, role: user.role, jti: crypto.randomBytes(16).toString('hex') },
       JWT_SECRET,
       { expiresIn: SESSION_EXPIRY }
     );
 
-    await pool.query(
+    // Conditional on the unchanged password hash so two concurrent submissions cannot both activate
+    const [actResult] = await pool.query(
       `UPDATE users 
        SET password_hash = ?, 
            is_force_password_change = 0, 
            status = 'Active', 
            bound_device_fingerprint = COALESCE(bound_device_fingerprint, ?),
            active_session_token = ? 
-       WHERE id = ?`,
-      [hashedPassword, clientDevice, newToken, user.id]
+       WHERE id = ? AND password_hash = ? AND status <> 'Terminated'`,
+      [hashedPassword, clientDevice, newToken, user.id, user.password_hash]
     );
+    if (actResult.affectedRows === 0) {
+      return res.status(403).json({ error: 'This activation session was already used or has expired. Please sign in again.' });
+    }
 
     setSessionCookie(res, newToken);
 
@@ -569,9 +695,11 @@ router.post('/verify-concurrent-face', async (req, res) => {
   }
 
   try {
+    await ensureOverrideColumns();
     const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
-    if (uRows.length === 0) {
-      return res.status(404).json({ verified: false, error: 'User account not found.' });
+    // Admin is exempt from lockouts and never needs a challenge code
+    if (uRows.length === 0 || uRows[0].role === 'Admin' || uRows[0].status === 'Terminated') {
+      return res.status(403).json({ verified: false, error: NO_CHALLENGE_ERROR });
     }
     const user = uRows[0];
 
@@ -640,9 +768,7 @@ router.post('/verify-concurrent-face', async (req, res) => {
     );
 
     // 3. Face verification SUCCEEDED
-    // Clear failed attempts counter on fresh face verification challenge
-    clearOverrideAttempts(user.id);
-
+    // Failed-attempt counters are tied to the code itself: an existing code keeps its count, a new code starts at 0
     let securityCode;
     let codeExpiresAt;
     const nowMs = Date.now();
@@ -664,7 +790,8 @@ router.post('/verify-concurrent-face', async (req, res) => {
         `UPDATE users 
          SET override_code = ?, 
              override_code_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE),
-             status = 'Locked' 
+             status = 'Locked',
+             ${RESET_OVERRIDE_COUNTERS_SQL}
          WHERE id = ? 
            AND (override_code IS NULL OR override_code_expires_at <= NOW())`,
         [securityCode, user.id]
@@ -685,6 +812,7 @@ router.post('/verify-concurrent-face', async (req, res) => {
     }
 
     const remainingSeconds = Math.max(0, Math.ceil((codeExpiresAt.getTime() - Date.now()) / 1000));
+    await pool.query('UPDATE users SET override_code_sent_at = NOW() WHERE id = ?', [user.id]);
 
     // Log security challenge
     try {
@@ -808,7 +936,7 @@ router.post('/verify-concurrent-face', async (req, res) => {
 // Deterministic Resend of Security Code for Registered Device A
 // If active: resends existing active code. If expired: generates fresh code with 30m TTL atomically.
 // ----------------------------------------------------------------
-router.post('/resend-security-code', async (req, res) => {
+router.post('/resend-security-code', unlockOverrideRateLimiter, async (req, res) => {
   const { userId, deviceFingerprint } = req.body;
   const clientIp = getClientIp(req);
   const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
@@ -819,16 +947,20 @@ router.post('/resend-security-code', async (req, res) => {
 
   let connection;
   try {
+    await ensureOverrideColumns();
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
     const [uRows] = await connection.query('SELECT * FROM users WHERE id = ? FOR UPDATE', [userId]);
-    if (uRows.length === 0) {
+    const user = uRows[0];
+
+    // Only accounts that are ALREADY in a lockout challenge (never Admin; HR only for geofence).
+    // Resend never locks an account by itself.
+    if (!(await isChallengeEligible(user, connection))) {
       await connection.rollback();
       connection.release();
-      return res.status(404).json({ error: 'User account not found.' });
+      return res.status(403).json({ error: NO_CHALLENGE_ERROR });
     }
-    const user = uRows[0];
 
     // Must be on registered device
     if (user.role !== 'Admin' && user.role !== 'HR') {
@@ -839,8 +971,15 @@ router.post('/resend-security-code', async (req, res) => {
       }
     }
 
-    // Clear failed attempts counter on resend
-    clearOverrideAttempts(user.id);
+    // Resend cooldown (failed-attempt counters are NOT reset by a resend)
+    const lastSentMs = user.override_code_sent_at ? new Date(user.override_code_sent_at).getTime() : 0;
+    const sinceLastSent = Math.floor((Date.now() - lastSentMs) / 1000);
+    if (lastSentMs && sinceLastSent < OVERRIDE_RESEND_COOLDOWN_SECONDS) {
+      await connection.rollback();
+      connection.release();
+      const remaining = OVERRIDE_RESEND_COOLDOWN_SECONDS - sinceLastSent;
+      return res.status(429).json({ error: `Please wait ${remaining} seconds before requesting the code again.`, cooldownSeconds: remaining });
+    }
 
     const nowMs = Date.now();
     const expiresMs = user.override_code_expires_at ? new Date(user.override_code_expires_at).getTime() : 0;
@@ -853,19 +992,32 @@ router.post('/resend-security-code', async (req, res) => {
       // RESEND THE SAME ACTIVE CODE. DO NOT invalidate it. DO NOT generate a different code.
       activeSecurityCode = String(user.override_code).trim();
       codeExpiresAt = new Date(user.override_code_expires_at);
+      await connection.query('UPDATE users SET override_code_sent_at = NOW() WHERE id = ?', [user.id]);
       await connection.commit();
       connection.release();
       connection = null;
     } else {
-      // If previous code is genuinely expired or missing: Generate fresh code atomically with 30-min TTL
+      // Previous code expired, used up (too many wrong guesses) or missing: issue a NEW code, up to a cap
+      if ((Number(user.override_resend_count) || 0) >= OVERRIDE_MAX_RESENDS) {
+        await connection.rollback();
+        connection.release();
+        connection = null;
+        return res.status(429).json({
+          error: 'Too many security codes were requested. Please verify your Face ID again or ask Admin/HR to issue a code.',
+          resendLimitReached: true
+        });
+      }
       activeSecurityCode = crypto.randomInt(1000, 10000).toString();
 
       await connection.query(
         `UPDATE users 
          SET override_code = ?, 
              override_code_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE),
-             status = 'Locked'
-         WHERE id = ?`,
+             override_code_sent_at = NOW(),
+             override_resend_count = override_resend_count + 1,
+             override_failed_attempts = 0,
+             override_attempts_ref = NULL
+         WHERE id = ? AND status = 'Locked'`,
         [activeSecurityCode, user.id]
       );
 
@@ -1015,9 +1167,11 @@ router.post('/verify-rebinding-face', async (req, res) => {
   }
 
   try {
+    await ensureOverrideColumns();
     const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
-    if (uRows.length === 0) {
-      return res.status(404).json({ verified: false, error: 'User account not found.' });
+    // Device binding applies to Staff/Intern/Accountant only (Admin/HR are exempt from device checks)
+    if (uRows.length === 0 || uRows[0].role === 'Admin' || uRows[0].role === 'HR' || uRows[0].status === 'Terminated') {
+      return res.status(403).json({ verified: false, error: NO_CHALLENGE_ERROR });
     }
     const user = uRows[0];
 
@@ -1057,9 +1211,12 @@ router.post('/verify-rebinding-face', async (req, res) => {
       });
     }
 
-    // 3. Face verification SUCCEEDED -> Generate 4-digit code & create New Device Binding Request
-    const overrideCode = crypto.randomInt(1000, 10000).toString();
-    const reqReason = (reason && reason.trim()) || 'Hardware Migration / Replacement Laptop';
+    // 3. Face verification SUCCEEDED -> reuse the active code (e.g. one Admin/HR already issued or the lockout
+    //    generated) or generate a new 4-digit code, then create the New Device Binding Request
+    const activeCodeMs = user.override_code_expires_at ? new Date(user.override_code_expires_at).getTime() : 0;
+    const reuseActiveCode = Boolean(user.override_code && activeCodeMs > Date.now());
+    const overrideCode = reuseActiveCode ? String(user.override_code).trim() : crypto.randomInt(1000, 10000).toString();
+    const reqReason = (reason && String(reason).trim()) || 'Hardware Migration / Replacement Laptop';
 
     // Invalidate any previous pending requests for this user
     await pool.query(
@@ -1069,24 +1226,32 @@ router.post('/verify-rebinding-face', async (req, res) => {
       [user.id]
     );
 
-    // Insert new request with 30-minute code expiration
+    // Insert new request (a reused code keeps its original expiry; a new code gets 30 minutes)
     const [insertResult] = await pool.query(
       `INSERT INTO device_rebinding_requests 
        (user_id, current_device, requested_device, reason, status, override_code, code_expires_at, created_at)
-       VALUES (?, ?, ?, ?, 'Pending', ?, DATE_ADD(NOW(), INTERVAL 30 MINUTE), NOW())`,
-      [user.id, user.bound_device_fingerprint || 'None', clientDevice, reqReason, overrideCode]
+       VALUES (?, ?, ?, ?, 'Pending', ?, ${reuseActiveCode ? '?' : 'DATE_ADD(NOW(), INTERVAL 30 MINUTE)'}, NOW())`,
+      reuseActiveCode
+        ? [user.id, user.bound_device_fingerprint || 'None', clientDevice, reqReason, overrideCode, new Date(activeCodeMs)]
+        : [user.id, user.bound_device_fingerprint || 'None', clientDevice, reqReason, overrideCode]
     );
     const requestId = insertResult.insertId;
 
-    // Update user record with active code
-    await pool.query(
-      `UPDATE users 
-       SET override_code = ?, 
-           override_code_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE),
-           status = 'Locked' 
-       WHERE id = ?`,
-      [overrideCode, user.id]
-    );
+    // Update user record with the active code (never overwrite a code that is still valid)
+    if (reuseActiveCode) {
+      await pool.query(`UPDATE users SET status = 'Locked', override_code_sent_at = NOW() WHERE id = ?`, [user.id]);
+    } else {
+      await pool.query(
+        `UPDATE users 
+         SET override_code = ?, 
+             override_code_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE),
+             status = 'Locked',
+             ${RESET_OVERRIDE_COUNTERS_SQL}
+         WHERE id = ?`,
+        [overrideCode, user.id]
+      );
+      await pool.query('UPDATE users SET override_code_sent_at = NOW() WHERE id = ?', [user.id]);
+    }
 
     // Log security alert
     try {
@@ -1181,7 +1346,7 @@ router.post('/verify-rebinding-face', async (req, res) => {
 // 4B. POST /api/auth/resend-rebinding-code
 // Secure Resend with 30s Cooldown Rate Limiting (New Device)
 // ----------------------------------------------------------------
-router.post('/resend-rebinding-code', async (req, res) => {
+router.post('/resend-rebinding-code', unlockOverrideRateLimiter, async (req, res) => {
   const { userId } = req.body;
   const clientIp = getClientIp(req);
   const clientDevice = getClientDeviceFingerprint(req);
@@ -1191,9 +1356,10 @@ router.post('/resend-rebinding-code', async (req, res) => {
   }
 
   try {
+    await ensureOverrideColumns();
     const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
-    if (uRows.length === 0) {
-      return res.status(404).json({ error: 'User account not found.' });
+    if (uRows.length === 0 || uRows[0].role === 'Admin' || uRows[0].role === 'HR' || uRows[0].status === 'Terminated') {
+      return res.status(403).json({ error: NO_CHALLENGE_ERROR });
     }
     const user = uRows[0];
 
@@ -1244,6 +1410,14 @@ router.post('/resend-rebinding-code', async (req, res) => {
       });
     }
 
+    // Cap the number of fresh codes per lockout (each new code allows OVERRIDE_MAX_ATTEMPTS guesses)
+    if ((Number(user.override_resend_count) || 0) >= OVERRIDE_MAX_RESENDS) {
+      return res.status(429).json({
+        error: 'Too many binding codes were requested. Please verify your Face ID again or ask Admin/HR to issue a code.',
+        resendLimitReached: true
+      });
+    }
+
     // Generate fresh 4-digit code (immediately invalidating old code)
     const newOverrideCode = crypto.randomInt(1000, 10000).toString();
 
@@ -1259,7 +1433,11 @@ router.post('/resend-rebinding-code', async (req, res) => {
     await pool.query(
       `UPDATE users 
        SET override_code = ?, 
-           override_code_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE) 
+           override_code_expires_at = DATE_ADD(NOW(), INTERVAL 30 MINUTE),
+           override_code_sent_at = NOW(),
+           override_resend_count = override_resend_count + 1,
+           override_failed_attempts = 0,
+           override_attempts_ref = NULL
        WHERE id = ?`,
       [newOverrideCode, user.id]
     );
@@ -1344,62 +1522,122 @@ router.post('/resend-rebinding-code', async (req, res) => {
 // Employee confirms rebinding on new device using the 4-Digit Binding Code
 // Server validates: Request ID, User ID, Device Match, Code Hash/Value, Server-Time Expiry
 // ----------------------------------------------------------------
-router.post('/confirm-rebinding', async (req, res) => {
+router.post('/confirm-rebinding', unlockOverrideRateLimiter, async (req, res) => {
   const { userId, code, requestId } = req.body;
   const clientIp = getClientIp(req);
   const clientDevice = getClientDeviceFingerprint(req);
 
-  if (!userId || !code || !requestId) {
-    return res.status(400).json({ error: 'User ID, request ID, and 4-digit binding code are required.' });
+  // requestId is optional: when the client lost it (page reload) the user's latest open request is used
+  if (!userId || !code) {
+    return res.status(400).json({ error: 'User ID and 4-digit binding code are required.' });
   }
 
   try {
+    await ensureOverrideColumns();
     const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
-    if (uRows.length === 0) {
-      return res.status(404).json({ error: 'User not found.' });
+    if (uRows.length === 0 || uRows[0].role === 'Admin' || uRows[0].role === 'HR' || uRows[0].status === 'Terminated') {
+      return res.status(403).json({ error: NO_CHALLENGE_ERROR });
     }
     const user = uRows[0];
     const cleanInputCode = String(code).trim();
 
-    // 1. Look up active rebinding request for this user and new device
-    let [rebindRows] = await pool.query(
-      `SELECT * FROM device_rebinding_requests 
-       WHERE id = ? AND user_id = ? AND status IN ('Pending', 'Approved')`,
-      [requestId, user.id]
-    );
+    // 1. Look up the active rebinding request (by id, else the latest open one — preferring this device)
+    let rebindRows;
+    if (requestId) {
+      [rebindRows] = await pool.query(
+        `SELECT * FROM device_rebinding_requests 
+         WHERE id = ? AND user_id = ? AND status IN ('Pending', 'Approved')`,
+        [requestId, user.id]
+      );
+    } else {
+      [rebindRows] = await pool.query(
+        `SELECT * FROM device_rebinding_requests 
+         WHERE user_id = ? AND status IN ('Pending', 'Approved')
+         ORDER BY (requested_device = ?) DESC, created_at DESC LIMIT 1`,
+        [user.id, clientDevice]
+      );
+    }
 
-    if (rebindRows.length === 0) {
+    let activeReq = rebindRows[0] || null;
+    const userCodeMs = user.override_code_expires_at ? new Date(user.override_code_expires_at).getTime() : 0;
+
+    // Users without Face ID cannot create a request themselves: an Admin/HR-issued code (users.override_code)
+    // then authorizes binding this machine directly
+    if (!activeReq && !(!user.is_face_enrolled && user.override_code && userCodeMs > Date.now())) {
       return res.status(403).json({
         error: 'No active device rebinding request found. Please complete Face Verification first.'
       });
     }
 
-    const activeReq = rebindRows[0];
+    if (activeReq && activeReq.requested_device && activeReq.requested_device !== 'unknown-device'
+        && clientDevice !== 'unknown-device' && activeReq.requested_device !== clientDevice) {
+      return res.status(403).json({ error: 'Machine mismatch: Rebinding request was created for a different device.' });
+    }
 
-    // 2. Validate Code match (exact string comparison against authoritative request and synchronized user record)
-    const matchesReq = activeReq.override_code && String(activeReq.override_code).trim() === cleanInputCode;
-    const matchesUser = user.override_code && String(user.override_code).trim() === cleanInputCode;
+    // 2. Validate Code match against the authoritative request and the synchronized user record,
+    //    with persistent failed-attempt counting (max OVERRIDE_MAX_ATTEMPTS per code)
+    const refCode = (activeReq?.override_code ? String(activeReq.override_code).trim() : '') || (user.override_code ? String(user.override_code).trim() : '');
+    if (!refCode) {
+      return res.status(403).json({ error: 'No active binding code found or it was already used. Please click Resend Code.' });
+    }
+    if (getOverrideAttempts(user, refCode) >= OVERRIDE_MAX_ATTEMPTS) {
+      await invalidateOverrideCode(user.id, refCode);
+      return res.status(403).json({
+        error: `Maximum verification attempts exceeded (${OVERRIDE_MAX_ATTEMPTS} failed attempts). Code invalidated. Please click Resend Code for a fresh code.`,
+        isBlocked: true,
+        attemptsRemaining: 0
+      });
+    }
+
+    const matchesReq = Boolean(activeReq?.override_code) && codesMatch(activeReq.override_code, cleanInputCode);
+    const matchesUser = Boolean(user.override_code) && codesMatch(user.override_code, cleanInputCode);
 
     if (!matchesReq && !matchesUser) {
-      return res.status(403).json({ error: 'Invalid security code. Please check the code or request resend.' });
+      const fail = await recordOverrideFailure(user, refCode);
+      if (fail.exhausted) {
+        return res.status(403).json({
+          error: `Maximum verification attempts exceeded (${OVERRIDE_MAX_ATTEMPTS} failed attempts). Code invalidated. Please click Resend Code for a fresh code.`,
+          isBlocked: true,
+          attemptsRemaining: 0
+        });
+      }
+      return res.status(403).json({
+        error: `Invalid security code. ${fail.remaining} ${fail.remaining === 1 ? 'attempt' : 'attempts'} remaining.`,
+        attemptsRemaining: fail.remaining
+      });
     }
 
     // 3. Validate Server-Time Expiration
-    const expiryTimestamp = activeReq.code_expires_at || user.override_code_expires_at;
+    const expiryTimestamp = (matchesReq ? activeReq?.code_expires_at : null) || user.override_code_expires_at;
     if (expiryTimestamp && new Date() > new Date(expiryTimestamp)) {
       return res.status(403).json({ error: 'Security challenge code has expired. Please click Resend Code for a fresh code.' });
     }
 
     // 4. Single-Use Consumption: Atomically bind device & clear code
     const newToken = jwt.sign(
-      { userId: user.id, role: user.role },
+      { userId: user.id, role: user.role, jti: crypto.randomBytes(16).toString('hex') },
       JWT_SECRET,
       { expiresIn: SESSION_EXPIRY }
     );
 
-    const deviceToBind = activeReq.requested_device && activeReq.requested_device !== 'unknown-device'
+    const deviceToBind = activeReq?.requested_device && activeReq.requested_device !== 'unknown-device'
       ? activeReq.requested_device
       : clientDevice;
+
+    // Atomic single-use claim of the matched code (two concurrent submissions cannot both succeed)
+    const [claim] = matchesReq
+      ? await pool.query(
+        `UPDATE device_rebinding_requests SET status = 'Completed', override_code = NULL
+         WHERE id = ? AND status IN ('Pending', 'Approved') AND override_code = ?`,
+        [activeReq.id, String(activeReq.override_code).trim()]
+      )
+      : await pool.query(
+        'UPDATE users SET override_code = NULL, override_code_expires_at = NULL WHERE id = ? AND override_code = ?',
+        [user.id, String(user.override_code).trim()]
+      );
+    if (claim.affectedRows === 0) {
+      return res.status(403).json({ error: 'This code was already used. Please request a new code.' });
+    }
 
     await pool.query(
       `UPDATE users 
@@ -1407,21 +1645,24 @@ router.post('/confirm-rebinding', async (req, res) => {
            override_code = NULL, 
            override_code_expires_at = NULL, 
            status = 'Active',
-           active_session_token = ? 
-       WHERE id = ?`,
+           active_session_token = ?,
+           ${RESET_OVERRIDE_COUNTERS_SQL}
+       WHERE id = ? AND status <> 'Terminated'`,
       [deviceToBind, newToken, user.id]
     );
 
     setSessionCookie(res, newToken);
 
-    // Mark active request as Completed
-    await pool.query(
-      `UPDATE device_rebinding_requests 
-       SET status = 'Completed', 
-           override_code = NULL 
-       WHERE id = ?`,
-      [activeReq.id]
-    );
+    // Mark the request as Completed (already done by the claim when the request code matched)
+    if (activeReq && !matchesReq) {
+      await pool.query(
+        `UPDATE device_rebinding_requests 
+         SET status = 'Completed', 
+             override_code = NULL 
+         WHERE id = ?`,
+        [activeReq.id]
+      );
+    }
 
     // Invalidate any other open pending/approved requests for this user
     await pool.query(
@@ -1487,7 +1728,6 @@ router.post('/confirm-rebinding', async (req, res) => {
 // ----------------------------------------------------------------
 router.post('/request-rebinding', async (req, res) => {
   const { userId, reason } = req.body;
-  const clientDevice = getClientDeviceFingerprint(req);
 
   if (!userId || !reason || !reason.trim()) {
     return res.status(400).json({ error: 'User ID and reason for device rebinding are required.' });
@@ -1523,22 +1763,16 @@ router.post('/unlock-override', unlockOverrideRateLimiter, async (req, res) => {
   }
 
   try {
+    await ensureOverrideColumns();
     const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
-    if (uRows.length === 0) {
-      return res.status(404).json({ error: 'User not found.' });
-    }
     const user = uRows[0];
-    const cleanInputCode = String(code).trim();
 
-    // 1. Check if user is currently blocked due to >= 5 failed attempts on this challenge
-    const attemptRecord = failedOverrideAttempts.get(user.id);
-    if (attemptRecord && attemptRecord.count >= 5) {
-      return res.status(423).json({
-        error: 'Maximum verification attempts exceeded (5 failed attempts). Verification is locked. Please click Resend Code to receive a fresh security code.',
-        isBlocked: true,
-        attemptsRemaining: 0
-      });
+    // 1. Only accounts currently in a lockout challenge (never Admin; HR only for the geofence challenge).
+    //    Users without Face ID enrolled are accepted too — the code itself (Admin/HR-issued) is what is verified.
+    if (!(await isChallengeEligible(user))) {
+      return res.status(403).json({ error: NO_CHALLENGE_ERROR });
     }
+    const cleanInputCode = String(code).trim();
 
     // 2. Prevent unrecognized device from bypassing device rebinding workflow
     if (user.role !== 'Admin' && user.role !== 'HR') {
@@ -1553,60 +1787,60 @@ router.post('/unlock-override', unlockOverrideRateLimiter, async (req, res) => {
     if (!user.override_code) {
       return res.status(403).json({ error: 'No active security code found or code has already been used. Please click Resend Code.' });
     }
+    const activeCode = String(user.override_code).trim();
 
-    // 4. Verify expiration
+    // 4. Persistent attempt limit for this code (stored in the DB, not reset by resend)
+    if (getOverrideAttempts(user, activeCode) >= OVERRIDE_MAX_ATTEMPTS) {
+      await invalidateOverrideCode(user.id, activeCode);
+      return res.status(423).json({
+        error: `Maximum verification attempts exceeded (${OVERRIDE_MAX_ATTEMPTS} failed attempts). Code invalidated. Please click Resend Code for a fresh security code.`,
+        isBlocked: true,
+        attemptsRemaining: 0
+      });
+    }
+
+    // 5. Verify expiration
     if (user.override_code_expires_at && new Date() > new Date(user.override_code_expires_at)) {
       return res.status(403).json({ error: 'Security code has expired. Please click Resend Code.' });
     }
 
-    // 5. Verify 4-digit code match
-    if (String(user.override_code).trim() !== cleanInputCode) {
-      const currentAttempts = (attemptRecord?.count || 0) + 1;
-      failedOverrideAttempts.set(user.id, { count: currentAttempts, lastAttempt: Date.now() });
-
-      if (currentAttempts >= 5) {
-        // Invalidate active code in DB to prevent further brute-force attempts
-        await pool.query(
-          `UPDATE users 
-           SET override_code = NULL, 
-               override_code_expires_at = NULL 
-           WHERE id = ?`,
-          [user.id]
-        );
+    // 6. Verify 4-digit code match
+    if (!codesMatch(activeCode, cleanInputCode)) {
+      const fail = await recordOverrideFailure(user, activeCode);
+      if (fail.exhausted) {
         return res.status(423).json({
-          error: 'Maximum verification attempts exceeded (5 failed attempts). Code invalidated. Please click Resend Code for a fresh security code.',
+          error: `Maximum verification attempts exceeded (${OVERRIDE_MAX_ATTEMPTS} failed attempts). Code invalidated. Please click Resend Code for a fresh security code.`,
           isBlocked: true,
           attemptsRemaining: 0
         });
       }
-
-      const remaining = 5 - currentAttempts;
       return res.status(403).json({
-        error: `Invalid security code. ${remaining} ${remaining === 1 ? 'attempt' : 'attempts'} remaining.`,
-        attemptsRemaining: remaining
+        error: `Invalid security code. ${fail.remaining} ${fail.remaining === 1 ? 'attempt' : 'attempts'} remaining.`,
+        attemptsRemaining: fail.remaining
       });
     }
 
-    // 6. Successful Verification -> Clear failed attempts counter immediately
-    clearOverrideAttempts(user.id);
-
     const token = jwt.sign(
-      { userId: user.id, role: user.role },
+      { userId: user.id, role: user.role, jti: crypto.randomBytes(16).toString('hex') },
       JWT_SECRET,
       { expiresIn: SESSION_EXPIRY }
     );
 
-    // 7. Single-Use Consumption: Atomically Invalidate Override Code & Unlock Account
-    await pool.query(
+    // 7. Single-Use Consumption: Atomically Invalidate Override Code & Unlock Account (and reset counters)
+    const [consume] = await pool.query(
       `UPDATE users 
        SET status = 'Active', 
            override_code = NULL, 
            override_code_expires_at = NULL, 
            bound_device_fingerprint = COALESCE(bound_device_fingerprint, ?),
-           active_session_token = ? 
-       WHERE id = ?`,
-      [clientDevice, token, user.id]
+           active_session_token = ?,
+           ${RESET_OVERRIDE_COUNTERS_SQL}
+       WHERE id = ? AND override_code = ? AND status = 'Locked'`,
+      [clientDevice, token, user.id, activeCode]
     );
+    if (consume.affectedRows === 0) {
+      return res.status(403).json({ error: 'No active security code found or code has already been used. Please click Resend Code.' });
+    }
 
     setSessionCookie(res, token);
 
@@ -1876,11 +2110,8 @@ router.post('/reset-password', passwordResetRateLimiter, async (req, res) => {
   }
 
   // Validate password complexity
-  const passwordRegex = /^(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*])[A-Za-z\d!@#$%^&*]{8,}$/;
-  if (!passwordRegex.test(newPassword)) {
-    return res.status(400).json({
-      error: 'Password must be at least 8 characters long and include 1 uppercase letter, 1 number, and 1 special symbol (!@#$%^&*).'
-    });
+  if (!PASSWORD_POLICY_REGEX.test(newPassword)) {
+    return res.status(400).json({ error: PASSWORD_POLICY_MESSAGE });
   }
 
   try {
