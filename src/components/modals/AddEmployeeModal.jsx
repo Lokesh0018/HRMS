@@ -239,6 +239,7 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
                     <option value="Staff">Staff (full-time)</option>
                     <option value="Intern">Intern</option>
                     <option value="Accountant">Accountant</option>
+                    <option value="HR">HR</option>
                   </select>
                 </Field>
                 <Field id="ae-designation" text="Designation" required>
