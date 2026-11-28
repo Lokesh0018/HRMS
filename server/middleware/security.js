@@ -53,7 +53,8 @@ export const securityHeaders = (req, res, next) => {
     "object-src 'none'; " +
     "base-uri 'self'; " +
     "form-action 'self'; " +
-    "frame-ancestors 'self';"
+    "frame-ancestors 'self'; " +
+    "upgrade-insecure-requests;"
   );
 
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {

@@ -25,13 +25,56 @@ function parseCookies(cookieHeader) {
   return cookies;
 }
 
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+// Browser origins allowed to open the WebSocket. Mirrors the HTTP CORS allow-list
+// (CLIENT_URL + ALLOWED_ORIGINS). Validating Origin on the handshake prevents
+// Cross-Site WebSocket Hijacking (CSWSH): a malicious page cannot forge Origin,
+// so it can no longer open this cookie-authenticated socket on a victim's behalf.
+function getAllowedOrigins() {
+  const list = new Set();
+  const add = (v) => { if (v && v.trim()) list.add(v.trim().replace(/\/+$/, '')); };
+  add(process.env.CLIENT_URL);
+  (process.env.ALLOWED_ORIGINS || '').split(',').forEach(add);
+  return list;
+}
+
+function isAllowedWsOrigin(origin, req) {
+  // Non-browser clients (native/CLI) don't send an Origin header; they can't be a
+  // CSWSH vector (no ambient cookie from a victim's browser), so allow them through
+  // to the token check below.
+  if (!origin) return true;
+  let host;
+  try { host = new URL(origin).host; } catch { return false; }
+
+  // Same-origin request (Origin host matches the Host the request arrived on).
+  const reqHost = req.headers['x-forwarded-host'] || req.headers.host;
+  if (reqHost && host === reqHost) return true;
+
+  const allowed = getAllowedOrigins();
+  if (allowed.has(origin.replace(/\/+$/, ''))) return true;
+
+  // Localhost is permitted for local development only.
+  if (!IS_PRODUCTION && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
+
+  return false;
+}
+
 /**
  * Initialize WebSocket Server attached to the existing HTTP server instance
  */
 export function initWebSocketServer(httpServer) {
-  wss = new WebSocketServer({ 
+  wss = new WebSocketServer({
     server: httpServer,
-    path: '/ws'
+    path: '/ws',
+    verifyClient: (info, done) => {
+      const origin = info.origin || info.req.headers.origin;
+      if (!isAllowedWsOrigin(origin, info.req)) {
+        console.warn(`⚠️ [WEBSOCKET] Rejected handshake from disallowed Origin: ${origin}`);
+        return done(false, 403, 'Forbidden origin');
+      }
+      return done(true);
+    }
   });
 
   console.log('✅ [WEBSOCKET] Real-Time WebSocket Server initialized on path /ws');
