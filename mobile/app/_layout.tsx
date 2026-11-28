@@ -35,6 +35,8 @@ export default function RootLayout() {
             <Stack.Screen name="login" />
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="enroll" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="careers" options={{ headerShown: true, title: 'Careers', headerStyle: { backgroundColor: '#0B1B3A' }, headerTintColor: '#fff' }} />
+            <Stack.Screen name="rewards" options={{ headerShown: true, title: 'Rewards', headerStyle: { backgroundColor: '#0B1B3A' }, headerTintColor: '#fff' }} />
             <Stack.Screen name="admin" />
           </Stack>
         </AuthProvider>

@@ -45,12 +45,27 @@ export default function AdminHub() {
         onPress={() => router.push('/admin/directory')}
       />
       <Tile
+        icon="briefcase" color={'#7C3AED'}
+        title="Job applications" subtitle="Review & move candidates"
+        onPress={() => router.push('/admin/applications')}
+      />
+      <Tile
+        icon="trophy" color={THEME.warning}
+        title="Performance points" subtitle="Award reward points"
+        onPress={() => router.push('/admin/performance')}
+      />
+      <Tile
+        icon="cash" color={THEME.success}
+        title="Payroll" subtitle="View generated runs (read-only)"
+        onPress={() => router.push('/admin/payroll')}
+      />
+      <Tile
         icon="shield-checkmark" color={THEME.danger}
         title="Security alerts" subtitle="Lockouts & device changes"
         badge={counts.alerts} onPress={() => router.push('/admin/alerts')}
       />
       <Muted style={{ marginTop: 16, fontSize: 12 }}>
-        Payroll runs, onboarding and careers remain on the web portal.
+        Payroll generation, onboarding and job-posting editing remain on the web portal.
       </Muted>
     </ScrollView>
   );

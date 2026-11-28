@@ -1,11 +1,26 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Alert, Switch } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Alert, Switch, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../lib/auth';
 import { Card, H1, Muted, Button, Row, Pill } from '../../components/ui';
 import { registerForPush, unregisterPush } from '../../lib/push';
 import { THEME, API_BASE_URL } from '../../lib/config';
+
+function LinkRow({ icon, label, onPress, last }: { icon: any; label: string; onPress: () => void; last?: boolean }) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.7}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: THEME.border }}
+    >
+      <Ionicons name={icon} size={20} color={THEME.blue} />
+      <Text style={{ flex: 1, fontSize: 14, fontWeight: '600', color: THEME.text }}>{label}</Text>
+      <Ionicons name="chevron-forward" size={18} color={THEME.textMuted} />
+    </TouchableOpacity>
+  );
+}
 
 export default function Profile() {
   const { user, logout } = useAuth();
@@ -52,6 +67,11 @@ export default function Profile() {
           {!user?.is_face_enrolled && (
             <Button title="Enroll my face" variant="outline" onPress={() => router.push('/enroll')} style={{ marginTop: 12 }} />
           )}
+        </Card>
+
+        <Card style={{ paddingVertical: 4 }}>
+          <LinkRow icon="trophy" label="Rewards & leaderboard" onPress={() => router.push('/rewards')} />
+          <LinkRow icon="briefcase" label="Careers & referrals" onPress={() => router.push('/careers')} last />
         </Card>
 
         <Card>

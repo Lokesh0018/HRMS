@@ -22,6 +22,9 @@ export default function AdminLayout() {
       <Stack.Screen name="index" options={{ title: 'Admin tools' }} />
       <Stack.Screen name="approvals" options={{ title: 'Approvals' }} />
       <Stack.Screen name="directory" options={{ title: 'Employees' }} />
+      <Stack.Screen name="applications" options={{ title: 'Job applications' }} />
+      <Stack.Screen name="performance" options={{ title: 'Performance points' }} />
+      <Stack.Screen name="payroll" options={{ title: 'Payroll' }} />
       <Stack.Screen name="alerts" options={{ title: 'Security alerts' }} />
     </Stack>
   );

@@ -78,7 +78,7 @@ export default function Home() {
           <StatCard icon="checkbox" label="Open tasks" value={openTasks} onPress={() => router.push('/(tabs)/tasks')} />
         </View>
         <View style={styles.statRow}>
-          <StatCard icon="trophy" label="Reward points" value={user?.reward_points ?? 0} onPress={() => router.push('/(tabs)/profile')} />
+          <StatCard icon="trophy" label="Reward points" value={user?.reward_points ?? 0} onPress={() => router.push('/rewards')} />
           <StatCard icon="cash" label="Payslips" value="View" onPress={() => router.push('/(tabs)/pay')} />
         </View>
 
