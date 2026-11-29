@@ -16,6 +16,14 @@ function openIDB() {
       return;
     }
 
+    // Some embedded WebViews (and private-mode browsers) expose window.indexedDB
+    // but never fire success/error on open(). Guard with a timeout so the device
+    // fingerprint — and therefore the first API call that gates the whole app —
+    // can never hang. We fall back to localStorage-based credential storage.
+    let settled = false;
+    const finish = (db) => { if (!settled) { settled = true; resolve(db); } };
+    const guard = setTimeout(() => finish(null), 1500);
+
     try {
       const request = window.indexedDB.open(IDB_DB_NAME, IDB_VERSION);
 
@@ -27,14 +35,15 @@ function openIDB() {
       };
 
       request.onsuccess = (event) => {
-        resolve(event.target.result);
+        clearTimeout(guard);
+        finish(event.target.result);
       };
 
-      request.onerror = () => {
-        resolve(null);
-      };
+      request.onerror = () => { clearTimeout(guard); finish(null); };
+      request.onblocked = () => { clearTimeout(guard); finish(null); };
     } catch {
-      resolve(null);
+      clearTimeout(guard);
+      finish(null);
     }
   });
 }

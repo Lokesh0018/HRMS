@@ -12,3 +12,13 @@ createRoot(document.getElementById('root')).render(
     </BrowserRouter>
   </StrictMode>,
 )
+
+// Remove the branded boot loader once React has mounted.
+requestAnimationFrame(() => {
+  const boot = document.getElementById('shm-boot')
+  if (boot) {
+    boot.style.transition = 'opacity 250ms ease'
+    boot.style.opacity = '0'
+    setTimeout(() => boot.remove(), 300)
+  }
+})

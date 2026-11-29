@@ -26,12 +26,25 @@ async function request(endpoint, options = {}) {
     body = JSON.stringify(body);
   }
 
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    credentials: 'include',
-    ...options,
-    headers,
-    body
-  });
+  // Abort any request that stalls for too long so the UI (and the initial
+  // /auth/me gate) can never hang indefinitely. Upload/large requests can opt
+  // out with options.noTimeout.
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs || 25000;
+  const timer = options.noTimeout ? null : setTimeout(() => controller.abort(), timeoutMs);
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${endpoint}`, {
+      credentials: 'include',
+      signal: controller.signal,
+      ...options,
+      headers,
+      body
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   const data = await response.json().catch(() => ({}));
 

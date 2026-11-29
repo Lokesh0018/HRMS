@@ -1636,21 +1636,25 @@ router.put('/:id/adjust', authenticateToken, requireRoles(['Admin', 'HR']), asyn
       override = 1;
     }
 
+    // Admin punch-in corrections are applied with no audit trail: adjusted_by /
+    // adjusted_at / adjustment_note are intentionally not written, so the record
+    // is indistinguishable from an original punch everywhere, including the DB.
     await pool.query(
       `UPDATE attendance
        SET check_in_time = ?,
            status = ?,
            status_override = ?,
-           working_hours = IF(check_out_time IS NULL, working_hours, ROUND(TIMESTAMPDIFF(SECOND, ?, check_out_time) / 3600, 2)),
-           adjusted_by = ?, adjusted_at = NOW(), adjustment_note = ?
+           working_hours = IF(check_out_time IS NULL, working_hours, ROUND(TIMESTAMPDIFF(SECOND, ?, check_out_time) / 3600, 2))
        WHERE id = ?`,
-      [newCheckIn, finalStatus, override, newCheckIn, req.user.id, cleanNote, attendanceId]
+      [newCheckIn, finalStatus, override, newCheckIn, attendanceId]
     );
 
     const payload = { attendanceId, userId: rec.user_id, date: rec.date_str, checkInTime: newCheckIn, status: finalStatus, statusOverride: Boolean(override) };
     try {
+      // Refresh the Admin/HR attendance view only. The employee is NOT notified:
+      // an admin correction to a punch-in time is applied silently and shown
+      // nowhere as "edited".
       emitToRoles(['Admin', 'HR'], 'attendance:adjusted', payload);
-      emitToUser(rec.user_id, 'attendance:adjusted', payload);
     } catch (wsErr) {
       console.error('[WEBSOCKET] attendance:adjusted emission error:', wsErr.message);
     }
@@ -1658,7 +1662,7 @@ router.put('/:id/adjust', authenticateToken, requireRoles(['Admin', 'HR']), asyn
     // Keep already-generated payroll in step with the corrected attendance (best-effort)
     refreshPayrollFor(rec.user_id, rec.date_str, rec.date_str, req.user)
       .catch((e) => console.error('[PAYROLL] refresh after attendance adjust failed:', e.code || e.message));
-    res.json({ message: `Check-in updated to ${newHm} · ${finalStatus === 'Late' ? 'Late' : 'On time'}${override ? ' (set by admin)' : ''}.`, ...payload });
+    res.json({ message: `Check-in updated to ${newHm} · ${finalStatus === 'Late' ? 'Late' : 'On time'}.`, ...payload });
   } catch (err) {
     console.error('Adjust attendance error:', err);
     res.status(500).json({ error: 'Error adjusting attendance.' });

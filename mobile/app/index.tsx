@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  Animated,
   BackHandler,
+  Easing,
+  Image,
   Linking,
   Platform,
   RefreshControl,
@@ -42,6 +44,35 @@ export default function AppWebView() {
   const [refreshing, setRefreshing] = useState(false);
   const [injectedToken, setInjectedToken] = useState<string | null>(null);
   const deviceName = Device.modelName || 'Mobile app';
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spinOuter = useRef(new Animated.Value(0)).current;
+  const spinInner = useRef(new Animated.Value(0)).current;
+
+  // Two minimal rings spinning in opposite directions (matches the web loader).
+  useEffect(() => {
+    const mk = (v: Animated.Value, dur: number) =>
+      Animated.loop(Animated.timing(v, { toValue: 1, duration: dur, easing: Easing.linear, useNativeDriver: true }));
+    const a = mk(spinOuter, 1150);
+    const b = mk(spinInner, 1500);
+    a.start(); b.start();
+    return () => { a.stop(); b.stop(); };
+  }, [spinOuter, spinInner]);
+
+  const rotateCW = spinOuter.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const rotateCCW = spinInner.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-360deg'] });
+
+  const hideLoader = useCallback(() => {
+    if (hideTimer.current) { clearTimeout(hideTimer.current); hideTimer.current = null; }
+    setLoading(false);
+  }, []);
+
+  // Safety net: never let the native overlay trap the user. Once the page has
+  // had time to start painting (and the web app shows its own branded loader),
+  // drop the native overlay regardless of whether onLoadEnd fired.
+  const armLoaderTimeout = useCallback(() => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setLoading(false), 9000);
+  }, []);
 
   // Ask for camera + location up front so face recognition and geofenced
   // attendance work the moment the web app needs them.
@@ -85,6 +116,30 @@ export default function AppWebView() {
     window.__NATIVE_PLATFORM__ = ${JSON.stringify(Platform.OS)};
     window.__NATIVE_DEVICE__ = ${JSON.stringify(deviceName)};
     ${injectedToken ? `window.__NATIVE_PUSH_TOKEN__ = ${JSON.stringify(injectedToken)};` : ''}
+    // Forward web console + uncaught errors to native so launch issues are
+    // visible in logcat (ReactNativeJS tag).
+    (function () {
+      function post(kind, args) {
+        try {
+          window.ReactNativeWebView.postMessage(JSON.stringify({
+            __log: true, kind: kind,
+            msg: Array.prototype.map.call(args, function (a) {
+              try { return typeof a === 'string' ? a : JSON.stringify(a); } catch (e) { return String(a); }
+            }).join(' ')
+          }));
+        } catch (e) {}
+      }
+      ['log', 'warn', 'error'].forEach(function (k) {
+        var orig = console[k];
+        console[k] = function () { post(k, arguments); orig && orig.apply(console, arguments); };
+      });
+      window.addEventListener('error', function (e) {
+        post('error', ['window.onerror: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')]);
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        post('error', ['unhandledrejection: ' + ((e.reason && (e.reason.message || e.reason)) || '')]);
+      });
+    })();
     true;
   `;
 
@@ -113,8 +168,16 @@ export default function AppWebView() {
   }, []);
 
   const onMessage = useCallback((e: WebViewMessageEvent) => {
-    // Reserved for future web -> native messages.
-    void e.nativeEvent.data;
+    const raw = e.nativeEvent.data;
+    try {
+      const d = JSON.parse(raw);
+      if (d && d.__log) {
+        // Surfaces in logcat under the ReactNativeJS tag.
+        console.warn(`[WEB:${d.kind}] ${d.msg}`);
+      }
+    } catch {
+      /* non-JSON message; ignore */
+    }
   }, []);
 
   const reload = () => {
@@ -158,12 +221,14 @@ export default function AppWebView() {
         onMessage={onMessage}
         onNavigationStateChange={onNav}
         onShouldStartLoadWithRequest={onShouldStart}
-        onLoadStart={() => setLoading(true)}
-        onLoadEnd={() => setLoading(false)}
-        onError={() => { setLoading(false); setFailed(true); }}
-        onHttpError={() => setLoading(false)}
+        onLoadStart={() => { setLoading(true); armLoaderTimeout(); }}
+        onLoadProgress={({ nativeEvent }: any) => { if (nativeEvent.progress >= 0.7) hideLoader(); }}
+        onLoadEnd={hideLoader}
+        onError={() => { hideLoader(); setFailed(true); }}
+        onHttpError={hideLoader}
         javaScriptEnabled
         domStorageEnabled
+        cacheEnabled
         thirdPartyCookiesEnabled
         sharedCookiesEnabled
         allowsInlineMediaPlayback
@@ -175,12 +240,18 @@ export default function AppWebView() {
         allowUniversalAccessFromFileURLs
         setSupportMultipleWindows={false}
         pullToRefreshEnabled
+        webviewDebuggingEnabled
         style={styles.web}
         keyboardDisplayRequiresUserAction={false}
       />
       {loading && (
         <View style={styles.loading} pointerEvents="none">
-          <ActivityIndicator size="large" color={THEME.blue} />
+          <View style={styles.ringStage}>
+            <Animated.View style={[styles.ringOuter, { transform: [{ rotate: rotateCW }] }]} />
+            <Animated.View style={[styles.ringInner, { transform: [{ rotate: rotateCCW }] }]} />
+            <Image source={require('../assets/icon.png')} style={styles.badge} />
+          </View>
+          <Text style={styles.loadingLabel}>SHM HRMS</Text>
         </View>
       )}
     </SafeAreaView>
@@ -195,7 +266,47 @@ const styles = StyleSheet.create({
     top: 0, left: 0, right: 0, bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: THEME.bg,
+    backgroundColor: THEME.navy,
+  },
+  ringStage: {
+    width: 132,
+    height: 132,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringOuter: {
+    position: 'absolute',
+    width: 132,
+    height: 132,
+    borderRadius: 66,
+    borderWidth: 3,
+    borderColor: 'transparent',
+    borderTopColor: '#2E7BF6',
+    borderRightColor: '#2E7BF6',
+  },
+  ringInner: {
+    position: 'absolute',
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    borderWidth: 3,
+    borderColor: 'transparent',
+    borderBottomColor: '#22D3EE',
+    borderLeftColor: '#22D3EE',
+  },
+  badge: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: '#fff',
+    resizeMode: 'contain',
+  },
+  loadingLabel: {
+    marginTop: 30,
+    color: '#9FB4D6',
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 3,
   },
   errorWrap: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: THEME.bg },
   errorTitle: { fontSize: 20, fontWeight: '700', color: THEME.text, marginBottom: 8 },

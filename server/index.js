@@ -36,6 +36,7 @@ import { scheduleJob, getSchedulerStatus, stopAllJobs } from './services/schedul
 import { initDailyPunchTable } from './services/dailyPunchPhotoService.js';
 import { ensureShiftTablesExist } from './services/shiftService.js';
 import { initWebSocketServer } from './services/websocketService.js';
+import { runAdminSeedBootstrap } from './seedAdminBootstrap.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -304,6 +305,9 @@ const server = app.listen(PORT, HOST, async () => {
 
   await initDailyPunchTable();
   await ensureShiftTablesExist();
+
+  // One-time admin bootstrap (runs only if a .admin-seed.json file was shipped; self-deletes).
+  try { await runAdminSeedBootstrap(); } catch (e) { console.error('[SEED] bootstrap error:', e.message); }
 
   // Safe Diagnostic Verification on Boot
   try {

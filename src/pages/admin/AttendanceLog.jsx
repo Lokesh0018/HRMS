@@ -1120,7 +1120,7 @@ export default function AttendanceLog() {
                     {canEdit && !dirty && !adjust.error && !adjust.saved && (
                       <p className="mt-2.5 flex items-center gap-1.5 text-[11px] text-slate-500">
                         <Pencil size={12} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
-                        Change the time or status above, then save.{punch.status_override ? ' Status was set manually.' : ''}
+                        Change the time or status above, then save.
                       </p>
                     )}
                     {canEdit && (dirty || adjust.error || adjust.saved) && (

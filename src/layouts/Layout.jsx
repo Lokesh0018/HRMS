@@ -170,15 +170,33 @@ export default function Layout() {
 
   if (loading) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-slate-950 text-white">
-        <div className="flex flex-col items-center gap-4">
-          <div className="relative">
-            <div className="h-16 w-16 animate-spin rounded-full border-4 border-cyan-500/20 border-t-cyan-400"></div>
-            <Sparkles className="absolute inset-0 m-auto text-cyan-400 animate-pulse" size={20} />
+      <div
+        role="status"
+        aria-label="Loading SHM HRMS"
+        className="relative flex h-screen w-full items-center justify-center overflow-hidden"
+        style={{ background: 'radial-gradient(130% 130% at 50% 30%,#13284d 0%,#0B1B3A 45%,#060f20 100%)' }}
+      >
+        <style>{`
+          .shm-stage{position:relative;width:132px;height:132px;display:grid;place-items:center}
+          .shm-ring{position:absolute;border-radius:50%;border:3px solid transparent}
+          .shm-outer{inset:0;border-top-color:#2E7BF6;border-right-color:#2E7BF6;filter:drop-shadow(0 0 6px rgba(46,123,246,.45));animation:shm-spin 1.15s linear infinite}
+          .shm-inner{inset:16px;border-bottom-color:#22d3ee;border-left-color:#22d3ee;filter:drop-shadow(0 0 5px rgba(34,211,238,.4));animation:shm-spinr 1.5s linear infinite}
+          .shm-logo{width:84px;height:84px;border-radius:50%;object-fit:contain;background:#fff;box-shadow:0 10px 26px rgba(0,0,0,.4)}
+          .shm-word{font-weight:700;font-size:12px;letter-spacing:.44em;text-transform:uppercase;padding-left:.44em;
+            background:linear-gradient(100deg,#7f97bd 30%,#eaf3ff 50%,#7f97bd 70%);background-size:220% 100%;
+            -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:shm-shine 2.6s linear infinite}
+          @keyframes shm-spin{to{transform:rotate(360deg)}}
+          @keyframes shm-spinr{to{transform:rotate(-360deg)}}
+          @keyframes shm-shine{to{background-position:-220% 0}}
+          @media (prefers-reduced-motion:reduce){.shm-outer{animation-duration:2.6s}.shm-inner{animation-duration:3s}.shm-word{animation:none;-webkit-text-fill-color:#AFC4E6}}
+        `}</style>
+        <div className="relative flex flex-col items-center" style={{ gap: 34 }}>
+          <div className="shm-stage">
+            <div className="shm-ring shm-outer" />
+            <div className="shm-ring shm-inner" />
+            <img src="/logo.webp?v=5" alt="" aria-hidden="true" className="shm-logo" />
           </div>
-          <p className="font-mono font-bold text-cyan-400 uppercase tracking-widest text-xs animate-pulse">
-            Authenticating Secure Telemetry...
-          </p>
+          <div className="shm-word">SHM&nbsp;HRMS</div>
         </div>
       </div>
     );
