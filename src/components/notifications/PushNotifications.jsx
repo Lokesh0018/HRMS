@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { BellRing, X, CheckCircle2, AlertTriangle, Info, Loader2, Clock, CalendarDays, ShieldCheck, Megaphone } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
-import { enablePush, syncPushForCurrentUser, shouldShowPushPrompt, dismissPushPrompt, RETURN_KEY } from '../../utils/push';
+import { enablePush, syncPushForCurrentUser, syncNativePushForCurrentUser, shouldShowPushPrompt, dismissPushPrompt, RETURN_KEY } from '../../utils/push';
 
 const TOAST_MS = 7000;
 const TONE = {
@@ -115,6 +115,7 @@ export default function PushNotifications() {
     try { back = sessionStorage.getItem(RETURN_KEY); sessionStorage.removeItem(RETURN_KEY); } catch { /* storage unavailable */ }
     if (back) navigate(back, { replace: true });
     syncPushForCurrentUser();
+    syncNativePushForCurrentUser();
     const t = setTimeout(() => setPrompt(shouldShowPushPrompt(user.id)), 2500);
     return () => clearTimeout(t);
   }, [user?.id, navigate]);

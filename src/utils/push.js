@@ -78,6 +78,27 @@ export async function syncPushForCurrentUser() {
   }
 }
 
+/**
+ * When running inside the native mobile shell (WebView), the native app injects
+ * window.__NATIVE_PUSH_TOKEN__ (an Expo push token). Register it for the signed-in
+ * user so notifications are delivered straight to the device via FCM through Expo.
+ * No browser permission prompt is involved — the native app already asked.
+ */
+export async function syncNativePushForCurrentUser() {
+  try {
+    const token = typeof window !== 'undefined' ? window.__NATIVE_PUSH_TOKEN__ : null;
+    if (!token) return false;
+    await api.post('/push/register-device', {
+      token,
+      platform: window.__NATIVE_PLATFORM__ || 'android',
+      deviceName: window.__NATIVE_DEVICE__ || 'Mobile app',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function pushStatus() {
   if (!pushSupported()) return { supported: false, permission: 'unsupported', thisDevice: false, devices: 0 };
   const sub = await currentSubscription().catch(() => null);
