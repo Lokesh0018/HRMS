@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
 import { api } from '../../lib/api';
 import { Card, Muted, Pill, Row } from '../../components/ui';
 import { THEME } from '../../lib/config';

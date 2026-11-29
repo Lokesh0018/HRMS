@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, RefreshControl, TextInput, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
 import { api, ApiError } from '../../lib/api';
 import { Card, H1, Muted, Button, Row, Pill } from '../../components/ui';
 import { THEME } from '../../lib/config';
