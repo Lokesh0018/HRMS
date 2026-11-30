@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import path from 'path';
@@ -66,6 +67,11 @@ const HOST = process.env.HOST || '0.0.0.0';
 // Override with TRUST_PROXY (hop count, or a list such as "loopback") if the hosting topology differs.
 const trustProxyEnv = (process.env.TRUST_PROXY || '').trim();
 app.set('trust proxy', trustProxyEnv ? (/^\d+$/.test(trustProxyEnv) ? Number(trustProxyEnv) : trustProxyEnv) : 1);
+
+// Gzip/deflate responses (JSON API payloads + any origin-served static assets).
+// The default filter skips already-compressed types (images) and honours a
+// `Cache-Control: no-transform` header, so secured file downloads are untouched.
+app.use(compression());
 
 // Security Headers Middleware (OWASP A02 & A05)
 app.use(securityHeaders);
