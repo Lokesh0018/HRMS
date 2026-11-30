@@ -16,6 +16,7 @@ import FaceEnrollmentModal from '../components/modals/FaceEnrollmentModal';
 import { ProtectedAvatar } from '../utils/fileClient';
 import { DesktopHeader, MobileHeader } from './HeaderBar';
 import { TodayHolidayBanner } from '../components/common/HolidayBanner';
+import { BirthdayBanner } from '../components/common/BirthdayBanner';
 import PushNotifications from '../components/notifications/PushNotifications';
 import { rememberReturnPath } from '../utils/push';
 import './layout.css';
@@ -406,6 +407,7 @@ export default function Layout() {
         {/* Scrollable content — re-keyed per route so each page fades in */}
         <main ref={mainContentRef} className="relative h-full flex-1 overflow-y-auto">
           <div key={location.pathname} className="shm-page-enter mx-auto w-full max-w-[1500px] space-y-6 p-4 sm:p-6 lg:p-8">
+            <BirthdayBanner />
             {!isAdmin && <TodayHolidayBanner />}
             <Outlet context={{ profile: user }} />
           </div>

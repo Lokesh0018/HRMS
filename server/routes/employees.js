@@ -31,6 +31,28 @@ import { processAndStoreSecureUpload, validateSecureUpload, removeStoredUploads 
 // Same allow-list for validation and storage of onboarding documents
 const ONBOARDING_DOC_TYPES = ['pdf', 'doc', 'docx', 'jpg', 'png'];
 
+// Today's birthdays — visible to EVERY signed-in user (employees + management),
+// so the portal can greet the person and let everyone else wish them.
+router.get('/birthdays-today', authenticateToken, async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, full_name, avatar_url, role
+         FROM users
+        WHERE status <> 'Terminated' AND dob IS NOT NULL
+          AND DATE_FORMAT(dob, '%m-%d') = DATE_FORMAT(CURDATE(), '%m-%d')
+        ORDER BY full_name`
+    );
+    const people = rows.map((r) => ({
+      id: r.id, full_name: r.full_name, avatar_url: r.avatar_url || null, role: r.role,
+      isMe: r.id === req.user.id,
+    }));
+    res.json({ people, isMyBirthday: people.some((p) => p.isMe) });
+  } catch (err) {
+    console.error('[BIRTHDAYS] today lookup failed:', err.message);
+    res.json({ people: [], isMyBirthday: false });
+  }
+});
+
 // Next free SHM-<PREFIX>-NNN number (sequential per prefix, so it never collides with an existing ID)
 async function nextEmployeeId(rolePrefix) {
   const like = `SHM-${rolePrefix}-%`;
@@ -898,7 +920,22 @@ router.delete('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (r
       return res.status(403).json({ error: 'Only Admins can delete Admin accounts' });
     }
 
+    // Remove rows in dynamically-created tables that have no FK cascade to users.
+    for (const t of ['push_subscriptions', 'expo_push_devices']) {
+      await pool.query(`DELETE FROM ${t} WHERE user_id = ?`, [userId]).catch(() => {});
+    }
+    // All schema tables that hold this employee's own data cascade on this delete.
     await pool.query('DELETE FROM users WHERE id = ?', [userId]);
+
+    // Refresh Admin/HR views (counts, total gross, payroll) and close the
+    // deleted user's session immediately.
+    try {
+      emitToUser(userId, 'employee:terminated', { userId, message: 'Your account has been removed. Please contact HR for details.' });
+      emitToRoles(['Admin', 'HR'], 'employee:deleted', { userId });
+    } catch (wsErr) {
+      console.error('[WEBSOCKET] employee:deleted emission error:', wsErr.message);
+    }
+
     res.json({ message: `Employee record permanently deleted.` });
   } catch (err) {
     console.error('Delete employee error:', err);

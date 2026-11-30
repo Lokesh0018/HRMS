@@ -577,9 +577,49 @@ export default function Attendance() {
   };
 
   // Trigger Face ID Check-In
-  const promptFaceCheckIn = () => {
+  const promptFaceCheckIn = async () => {
     setMessage({ type: '', text: '' });
-    setFaceModal({ isOpen: true, mode: 'check-in' });
+
+    // Admins bypass the geofence.
+    if (user?.role === 'Admin') { setFaceModal({ isOpen: true, mode: 'check-in' }); return; }
+    // A user with an approved Field Visit for today may punch from that location.
+    if (todayFieldVisit && todayFieldVisit.status === 'Approved') { setFaceModal({ isOpen: true, mode: 'check-in' }); return; }
+
+    // Always verify the live coordinates against the geofence before punching in.
+    const reqId = ++locationRequestIdRef.current;
+    setLocating(true);
+    setMessage({ type: 'info', text: 'Verifying your location…' });
+    try {
+      const pos = await getCurrentPosition({ enableHighAccuracy: true });
+      if (reqId !== locationRequestIdRef.current) return;
+
+      let dist = null;
+      if (geoConfig && geoConfig.latitude && geoConfig.longitude) {
+        dist = calculateDistance(pos.latitude, pos.longitude, parseFloat(geoConfig.latitude), parseFloat(geoConfig.longitude));
+      }
+      setCurrentCoords(pos);
+      setDistanceToOffice(dist);
+
+      const radius = geoConfig?.radius_meters || 200;
+      // Outside the geofence → stop here, show an error, do NOT open the face check.
+      if (dist !== null && dist > radius) {
+        setLocating(false);
+        setMessage({
+          type: 'error',
+          text: `You're ${dist}m from the office — outside the ${radius}m punch-in zone. Move within range to punch in${isFieldVisitRole ? ", or use Field Visit if you're at a client location." : '.'}`
+        });
+        return;
+      }
+
+      // Verified inside the geofence (or no geofence configured) → allow punch-in.
+      setLocating(false);
+      setFaceModal({ isOpen: true, mode: 'check-in' });
+    } catch (err) {
+      if (reqId === locationRequestIdRef.current) {
+        setLocating(false);
+        setMessage({ type: 'error', text: err.message || 'Could not verify your location. Allow location access and try again.' });
+      }
+    }
   };
 
   // Trigger Face ID Check-Out
@@ -695,6 +735,19 @@ export default function Attendance() {
   // Sundays and Admin-marked company holidays: punch-in is closed
   const { holiday: todayHoliday } = useTodayHoliday();
   const isCheckedOut = !!todayAttendance?.check_out_time;
+
+  // Verify the user's coordinates automatically on load (no click needed) so the
+  // geofence status is known up front. The manual "Check location" button stays.
+  const autoLocatedRef = useRef(false);
+  useEffect(() => {
+    if (autoLocatedRef.current) return;
+    if (!geoConfig || !geoConfig.latitude) return;
+    if (isCheckedIn) return;              // already punched in
+    if (user?.role === 'Admin') return;   // admins bypass the geofence
+    autoLocatedRef.current = true;
+    handleCheckLocation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geoConfig, isCheckedIn, user]);
 
   // -------------------------------------------------------------
   // Punch-In Eligibility & Status Logic (Shift-Aware)

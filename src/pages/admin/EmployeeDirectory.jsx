@@ -10,7 +10,7 @@ import {
   FileText, KeyRound, AlertTriangle, X,
   CheckCircle, Loader2, Edit2, UserX, Copy, Check,
   ExternalLink, Cpu, Globe, Mail, Eye, Paperclip, Calendar, Clock,
-  CheckCircle2, Sparkles, UserCheck, ShieldAlert, UserPlus, Building2, Home, ArrowRight, ChevronLeft, ChevronRight
+  CheckCircle2, Sparkles, UserCheck, ShieldAlert, UserPlus, Building2, Home, ArrowRight, ChevronLeft, ChevronRight, Trash2
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -127,6 +127,7 @@ export default function EmployeeDirectory() {
   useRealtimeEvent('employee:created', () => fetchEmployees());
   useRealtimeEvent('employee:onboarded', () => fetchEmployees());
   useRealtimeEvent('employee:terminated', () => fetchEmployees());
+  useRealtimeEvent('employee:deleted', () => fetchEmployees());
   useRealtimeEvent('employee:document_updated', () => fetchEmployees());
   useRealtimeEvent('document:updated', () => fetchEmployees());
   useRealtimeEvent('security:lockout_updated', () => fetchEmployees());
@@ -193,7 +194,25 @@ export default function EmployeeDirectory() {
     setIsTerminateModalOpen(true);
   };
 
-  // --- HARD DELETE ---
+  // --- HARD DELETE (permanent, removes all of the employee's data) ---
+  const [deleteModal, setDeleteModal] = useState({ open: false, emp: null, loading: false, confirmText: '' });
+  const openDeleteModal = (emp) => setDeleteModal({ open: true, emp, loading: false, confirmText: '' });
+  const closeDeleteModal = () => setDeleteModal({ open: false, emp: null, loading: false, confirmText: '' });
+  const confirmDelete = async () => {
+    const emp = deleteModal.emp;
+    if (!emp) return;
+    setDeleteModal((m) => ({ ...m, loading: true }));
+    try {
+      await api.delete(`/employees/${emp.id}`);
+      showFeedback('success', `${emp.full_name}'s record and all associated data were permanently deleted.`);
+      closeDeleteModal();
+      fetchEmployees();
+    } catch (err) {
+      showFeedback('error', err.message || 'Failed to delete employee.');
+      setDeleteModal((m) => ({ ...m, loading: false }));
+    }
+  };
+
   // --- OVERRIDE UNLOCK CODE ---
   const handleGenerateOverride = async (emp) => {
     setSelectedEmp(emp);
@@ -510,6 +529,9 @@ export default function EmployeeDirectory() {
                             <UserX size={15} aria-hidden="true" />
                           </button>
                         )}
+                        <button type="button" onClick={() => openDeleteModal(emp)} aria-label={`Delete ${emp.full_name}`} title="Delete permanently" className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-300 bg-white text-rose-700 transition-colors hover:bg-rose-50">
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
                       </div>
                     </li>
                   );
@@ -613,6 +635,9 @@ export default function EmployeeDirectory() {
                                 <UserX size={14} />
                               </span>
                             )}
+                            <button type="button" onClick={() => openDeleteModal(emp)} title="Delete permanently" aria-label={`Delete ${emp.full_name}`} className={`${iconBtn} text-rose-500 hover:bg-rose-50 hover:text-rose-700`}>
+                              <Trash2 size={14} aria-hidden="true" />
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -740,6 +765,52 @@ export default function EmployeeDirectory() {
           onClose={() => setIsTerminateModalOpen(false)}
           onTerminated={(msg) => { showFeedback('success', msg); fetchEmployees(); }}
         />
+      )}
+
+      {/* DELETE MODAL — permanent removal of the employee and all their data */}
+      {deleteModal.open && deleteModal.emp && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in">
+          <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-slate-100 space-y-5 my-auto">
+            <div className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+                <Trash2 size={20} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-display text-lg font-bold text-[#0B1B3A]">Delete employee permanently?</h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  This permanently removes <strong className="text-slate-800">{deleteModal.emp.full_name}</strong> and <strong>all their data</strong> — attendance, leave, payroll, tasks, documents, face enrollment and login. <strong className="text-rose-600">This cannot be undone.</strong>
+                </p>
+                <p className="mt-2 text-xs text-slate-500">To terminate access while keeping records, use <strong>Terminate</strong> instead.</p>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-600">Type <span className="font-bold text-rose-600">DELETE</span> to confirm</label>
+              <input
+                type="text"
+                autoFocus
+                value={deleteModal.confirmText}
+                onChange={(e) => setDeleteModal((m) => ({ ...m, confirmText: e.target.value }))}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-100"
+                placeholder="DELETE"
+              />
+            </div>
+            <div className="flex gap-3">
+              <button type="button" onClick={closeDeleteModal} disabled={deleteModal.loading} className="flex-1 rounded-lg border border-slate-200 bg-white py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDelete}
+                disabled={deleteModal.loading || deleteModal.confirmText.trim().toUpperCase() !== 'DELETE'}
+                className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-rose-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {deleteModal.loading ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                Delete permanently
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
 
       {/* VIEW DOCS MODAL */}

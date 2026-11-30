@@ -1,4 +1,4 @@
-import React, { createElement, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createElement, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import {
   Users, Clock, CheckCircle2, UserX, CalendarOff, Hourglass, ClipboardCheck, Wallet,
@@ -343,6 +343,20 @@ function smoothPath(pts, minY, maxY) {
 // Area + line trend: one series over time, today emphasised, headcount reference
 function AttendanceChart({ days, headcount }) {
   const [hover, setHover] = useState(null);
+  // Measure the plot width so x-axis labels thin out to fit and never collide
+  // (notably on narrow phone screens for the 2-week / 1-month ranges).
+  const axisRef = useRef(null);
+  const [axisW, setAxisW] = useState(0);
+  useEffect(() => {
+    const el = axisRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width;
+      if (w) setAxisW(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const top = Math.max(1, headcount, ...days.map((d) => d.present));
   const step = Math.max(1, Math.ceil(top / 4 / (top > 40 ? 10 : 1)) * (top > 40 ? 10 : 1));
   const max = step * 4;
@@ -483,22 +497,32 @@ function AttendanceChart({ days, headcount }) {
             )}
           </div>
 
-          {/* X axis: positioned under each point */}
-          <div className="relative mt-2 h-4 text-[11px] font-medium">
-            {days.map((d, i) => {
-              const isToday = i === todayIdx;
-              const show = !dense || isToday || i % 3 === 0;
-              if (!show) return null;
-              return (
-                <span
-                  key={d.key}
-                  className={`absolute -translate-x-1/2 whitespace-nowrap tabular-nums ${isToday ? 'font-bold text-[#246BDE]' : active === i ? 'text-[#0F172A]' : 'text-slate-500'}`}
-                  style={{ left: pctX(xAt(i)) }}
-                >
-                  {isToday ? `Today ${d.date}` : dense ? d.date : `${d.short} ${d.date}`}
-                </span>
-              );
-            })}
+          {/* X axis: labels thinned to the measured width so they never collide */}
+          <div ref={axisRef} className="relative mt-2 h-4 text-[10px] font-medium sm:text-[11px]">
+            {(() => {
+              // Short labels ("30") are ~22px; full labels ("Tue 1") ~46px.
+              const useShort = n > 7;
+              const perLabel = useShort ? 24 : 48;
+              const fit = Math.max(3, Math.floor((axisW || 300) / perLabel));
+              const stepN = Math.max(1, Math.ceil(n / fit));
+              const guard = Math.max(1, Math.round(stepN * 0.7)); // keep regular labels clear of "Today"
+              return days.map((d, i) => {
+                const isToday = i === todayIdx;
+                if (!isToday) {
+                  if (i % stepN !== 0) return null;
+                  if (todayIdx >= 0 && Math.abs(i - todayIdx) < guard) return null; // avoid overlap with Today
+                }
+                return (
+                  <span
+                    key={d.key}
+                    className={`absolute -translate-x-1/2 whitespace-nowrap tabular-nums ${isToday ? 'font-bold text-[#246BDE]' : active === i ? 'text-[#0F172A]' : 'text-slate-500'}`}
+                    style={{ left: pctX(xAt(i)) }}
+                  >
+                    {isToday ? `Today ${d.date}` : useShort ? d.date : `${d.short} ${d.date}`}
+                  </span>
+                );
+              });
+            })()}
           </div>
         </div>
       </div>
@@ -706,6 +730,7 @@ export default function AdminOverview() {
   useRealtimeEvent('employee:created', refresh);
   useRealtimeEvent('employee:onboarded', refresh);
   useRealtimeEvent('employee:terminated', refresh);
+  useRealtimeEvent('employee:deleted', refresh);
   useRealtimeEvent('request:created', refresh);
   useRealtimeEvent('requests:updated', refresh);
   useRealtimeEvent('leave-request:created', refresh);
