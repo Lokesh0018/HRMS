@@ -265,9 +265,41 @@ export function AuthProvider({ children }) {
       }
     };
 
-    heartbeatIntervalRef.current = setInterval(checkHeartbeat, 4000);
+    // Only poll while the tab is actually in the foreground. A backgrounded tab
+    // is checked the moment the user returns to it, so we never waste requests
+    // (or mobile battery) heartbeating a tab nobody is looking at.
+    const HEARTBEAT_MS = 15000;
+
+    const startPolling = () => {
+      if (heartbeatIntervalRef.current) return;
+      heartbeatIntervalRef.current = setInterval(checkHeartbeat, HEARTBEAT_MS);
+    };
+    const stopPolling = () => {
+      if (heartbeatIntervalRef.current) {
+        clearInterval(heartbeatIntervalRef.current);
+        heartbeatIntervalRef.current = null;
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        checkHeartbeat();   // immediate check on returning to the tab
+        startPolling();
+      }
+    };
+
+    // Kick off straight away so a lockout/termination is caught on load, not after a full interval.
+    checkHeartbeat();
+    if (!document.hidden) startPolling();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', checkHeartbeat);
+
     return () => {
-      if (heartbeatIntervalRef.current) clearInterval(heartbeatIntervalRef.current);
+      stopPolling();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', checkHeartbeat);
     };
   }, [user]);
 
