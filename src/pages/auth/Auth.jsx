@@ -567,7 +567,7 @@ export default function Auth() {
     if (loading) return;
 
     const nextErrors = {
-      identifier: identifier.trim() ? '' : 'Enter your email, username or employee ID.',
+      identifier: identifier.trim() ? '' : 'Enter your employee ID, email or username.',
       password: password ? '' : 'Enter your password.'
     };
     if (nextErrors.identifier || nextErrors.password) {
@@ -817,7 +817,7 @@ export default function Auth() {
 
                   <form onSubmit={handleLogin} className="shm-login-form mt-7 space-y-1.5" noValidate>
                     <div className="shm-fieldwrap">
-                      <label htmlFor="identifier" className="shm-label mb-2 block">Email, username or employee ID</label>
+                      <label htmlFor="identifier" className="shm-label mb-2 block">Employee ID, email or username</label>
                       <div className="relative">
                         <span className="shm-field-icon" aria-hidden="true"><UserRound size={16} strokeWidth={2.1} /></span>
                         <input
@@ -835,7 +835,7 @@ export default function Auth() {
                             setIdentifier(e.target.value);
                             if (fieldErrors.identifier) setFieldErrors((f) => ({ ...f, identifier: '' }));
                           }}
-                          placeholder="Enter your email or employee ID"
+                          placeholder="e.g. SHM_001 or your email"
                           aria-invalid={fieldErrors.identifier ? true : undefined}
                           aria-describedby={fieldErrors.identifier ? 'identifier-error' : undefined}
                           className="shm-field shm-field-lead pr-4"

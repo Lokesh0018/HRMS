@@ -6,7 +6,7 @@ import {
   CheckCircle, FileText, Upload, Trash2, Download, Paperclip,
   ScanFace, Sparkles, Cpu, Globe, CheckCircle2, Edit3,
   Building, Briefcase, Home, Shield, X, Check, Users, ChevronDown,
-  Crown, Eye, EyeOff
+  Crown, Eye, EyeOff, BadgeCheck
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -562,12 +562,16 @@ export default function Profile() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-300 lg:text-sm">{displayUser.designation || 'Ceo Founder'}</p>
+                {/* Primary identity: the Employee ID is the main identifier (used for login too). */}
+                <div className="flex justify-center pt-2 sm:justify-start">
+                  <span className="inline-flex items-center gap-2 rounded-xl border border-blue-300/40 bg-blue-400/15 px-3.5 py-1.5 shadow-sm">
+                    <BadgeCheck size={16} className="text-blue-200" aria-hidden="true" />
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200">Employee ID</span>
+                    <span className="font-display text-base font-extrabold tracking-wide text-white tabular-nums">{displayUser.employee_id || 'SHM-ADM-001'}</span>
+                  </span>
+                </div>
                 {/* Contact pills: same height, centred icons, no emoji flag (Windows renders it as letters) */}
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1.5 text-xs text-slate-100 sm:justify-start">
-                  <span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 leading-none">
-                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200">ID</span>
-                    <span className="font-semibold tabular-nums text-white">{displayUser.employee_id || 'SHM-ADM-001'}</span>
-                  </span>
                   <span className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 leading-none">
                     <Mail size={13} className="shrink-0 text-blue-300" aria-hidden="true" />
                     <span className="truncate" title={displayUser.email}>{displayUser.email}</span>
@@ -615,8 +619,8 @@ export default function Profile() {
               )}
             />
             <dl className="divide-y divide-slate-100 px-4 sm:px-5">
+              <InfoRow icon={BadgeCheck} label="Employee ID" mono>{displayUser.employee_id || 'SHM-ADM-001'}</InfoRow>
               <InfoRow icon={User} label="Full name">{displayUser.full_name}</InfoRow>
-              <InfoRow icon={FileText} label="Employee ID" mono>{displayUser.employee_id || 'SHM-ADM-001'}</InfoRow>
               <InfoRow icon={Briefcase} label="Designation">{displayUser.designation || 'Ceo Founder'}</InfoRow>
               <InfoRow icon={Phone} label="Phone number" mono>
                 <span className="inline-flex items-center gap-2 leading-none">
