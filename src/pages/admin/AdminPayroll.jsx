@@ -279,9 +279,9 @@ Generate anyway?`)) return;
   };
 
   // Download PDF Admin using official header/footer design
-  const downloadPayslipPDF = (emp) => {
+  const downloadPayslipPDF = async (emp) => {
     if (!emp.payslip) return;
-    generateOfficialPayslipPDF({
+    await generateOfficialPayslipPDF({
       employee: emp,
       payslip: emp.payslip,
       monthYear: selectedMonth

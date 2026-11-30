@@ -1,44 +1,64 @@
-import React from 'react';
+import { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { WebSocketProvider } from './context/WebSocketContext';
 import { ThemeProvider } from './context/ThemeContext';
 import Layout from './layouts/Layout';
 
-// Pages
-import Auth from './pages/auth/Auth';
-import UpdatePassword from './pages/auth/UpdatePassword';
-import Profile from './pages/employee/Profile';
-import Attendance from './pages/employee/Attendance';
-import Tasks from './pages/employee/Tasks';
-import Pay from './pages/employee/Pay';
-import Rewards from './pages/employee/Rewards';
-import Leaderboard from './pages/employee/Leaderboard';
-import LeaveRequests from './pages/employee/LeaveRequests';
-import Careers from './pages/employee/Careers';
+// Pages are code-split so each route downloads only when first visited,
+// keeping the initial bundle small (login screen no longer ships the whole app).
+const Auth = lazy(() => import('./pages/auth/Auth'));
+const UpdatePassword = lazy(() => import('./pages/auth/UpdatePassword'));
+const Profile = lazy(() => import('./pages/employee/Profile'));
+const Attendance = lazy(() => import('./pages/employee/Attendance'));
+const Tasks = lazy(() => import('./pages/employee/Tasks'));
+const Pay = lazy(() => import('./pages/employee/Pay'));
+const Rewards = lazy(() => import('./pages/employee/Rewards'));
+const Leaderboard = lazy(() => import('./pages/employee/Leaderboard'));
+const LeaveRequests = lazy(() => import('./pages/employee/LeaveRequests'));
+const Careers = lazy(() => import('./pages/employee/Careers'));
+const Settings = lazy(() => import('./pages/employee/Settings'));
 
 // Admin / HR Management Pages
-import AdminOverview from './pages/admin/AdminOverview';
-import EmployeeDirectory from './pages/admin/EmployeeDirectory';
-import OnboardEmployee from './pages/admin/OnboardEmployee';
-import AttendanceLog from './pages/admin/AttendanceLog';
-import TaskManager from './pages/admin/TaskManager';
-import AdminPayroll from './pages/admin/AdminPayroll';
-import AdminCareers from './pages/admin/AdminCareers';
-import AdminRequests from './pages/admin/AdminRequests';
-import AdminLeaves from './pages/admin/AdminLeaves';
-import GeoConfig from './pages/admin/GeoConfig';
-import SecurityAlerts from './pages/admin/SecurityAlerts';
-import AdminTelegram from './pages/admin/AdminTelegram';
-import PerformancePointsManager from './pages/admin/PerformancePointsManager';
-import AdminShifts from './pages/admin/AdminShifts';
-import Settings from './pages/employee/Settings';
+const AdminOverview = lazy(() => import('./pages/admin/AdminOverview'));
+const EmployeeDirectory = lazy(() => import('./pages/admin/EmployeeDirectory'));
+const OnboardEmployee = lazy(() => import('./pages/admin/OnboardEmployee'));
+const AttendanceLog = lazy(() => import('./pages/admin/AttendanceLog'));
+const TaskManager = lazy(() => import('./pages/admin/TaskManager'));
+const AdminPayroll = lazy(() => import('./pages/admin/AdminPayroll'));
+const AdminCareers = lazy(() => import('./pages/admin/AdminCareers'));
+const AdminRequests = lazy(() => import('./pages/admin/AdminRequests'));
+const AdminLeaves = lazy(() => import('./pages/admin/AdminLeaves'));
+const GeoConfig = lazy(() => import('./pages/admin/GeoConfig'));
+const SecurityAlerts = lazy(() => import('./pages/admin/SecurityAlerts'));
+const AdminTelegram = lazy(() => import('./pages/admin/AdminTelegram'));
+const PerformancePointsManager = lazy(() => import('./pages/admin/PerformancePointsManager'));
+const AdminShifts = lazy(() => import('./pages/admin/AdminShifts'));
+
+// Lightweight fallback while a route chunk loads.
+function RouteFallback() {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
+      <div
+        aria-label="Loading"
+        role="status"
+        style={{
+          width: 34, height: 34, borderRadius: '50%',
+          border: '3px solid rgba(46,123,246,0.18)', borderTopColor: '#2E7BF6',
+          animation: 'shm-spin 0.7s linear infinite'
+        }}
+      />
+      <style>{'@keyframes shm-spin{to{transform:rotate(360deg)}}'}</style>
+    </div>
+  );
+}
 
 function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
         <WebSocketProvider>
+          <Suspense fallback={<RouteFallback />}>
           <Routes>
             {/* Public Authentication Routes */}
             <Route path="/auth" element={<Auth />} />
@@ -96,6 +116,7 @@ function App() {
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </WebSocketProvider>
       </AuthProvider>
     </ThemeProvider>

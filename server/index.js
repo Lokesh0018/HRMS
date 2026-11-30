@@ -255,11 +255,24 @@ const resolvedDistDir = candidateDistDirs.find(d => fs.existsSync(d) && fs.exist
 
 if (resolvedDistDir) {
   console.log(`✅ [STATIC] Serving frontend from: ${resolvedDistDir}`);
-  app.use(express.static(resolvedDistDir));
+  app.use(express.static(resolvedDistDir, {
+    // Content-hashed files under /assets never change for a given name — cache them
+    // for a year. Everything else (index.html, sw.js) must always be revalidated so
+    // a new deploy is picked up immediately.
+    etag: true,
+    setHeaders: (res, filePath) => {
+      if (/[\\/]assets[\\/]/.test(filePath)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    },
+  }));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
       return next();
     }
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(resolvedDistDir, 'index.html'));
   });
 } else {

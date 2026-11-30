@@ -1,13 +1,18 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-
 /**
  * Generates an official, high-fidelity payslip PDF matching the reference branding header & footer.
+ * The jsPDF engine (~150 KB) is imported on demand so it never ships in the initial bundle —
+ * callers should `await` this function.
  */
-export function generateOfficialPayslipPDF({ employee, payslip, monthYear }) {
+export async function generateOfficialPayslipPDF({ employee, payslip, monthYear }) {
   const emp = employee || {};
   const p = payslip || emp.payslip;
   if (!p) return;
+
+  // Lazy-load the PDF engine only when a payslip is actually exported.
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
 
   const targetMonth = monthYear || p.month_year || new Date().toISOString().slice(0, 7);
   const PDFConstructor = typeof jsPDF === 'function' ? jsPDF : (jsPDF.jsPDF || jsPDF.default);

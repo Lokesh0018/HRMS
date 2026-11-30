@@ -130,9 +130,9 @@ export default function Pay() {
     }
   };
 
-  const downloadPDF = () => {
+  const downloadPDF = async () => {
     if (!payslip) return;
-    generateOfficialPayslipPDF({
+    await generateOfficialPayslipPDF({
       employee: profile,
       payslip,
       monthYear: selectedMonth
