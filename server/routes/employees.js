@@ -53,16 +53,33 @@ router.get('/birthdays-today', authenticateToken, async (req, res) => {
   }
 });
 
-// Next free SHM-<PREFIX>-NNN number (sequential per prefix, so it never collides with an existing ID)
-async function nextEmployeeId(rolePrefix) {
-  const like = `SHM-${rolePrefix}-%`;
+// Next free SHM_NNN number — a single continuous sequence across every employee,
+// so IDs run SHM_001, SHM_002, ... regardless of role and never collide.
+async function nextEmployeeId() {
   const [rows] = await pool.query(
-    `SELECT MAX(CAST(SUBSTRING_INDEX(employee_id, '-', -1) AS UNSIGNED)) AS maxNo
-     FROM users WHERE employee_id LIKE ? AND SUBSTRING_INDEX(employee_id, '-', -1) REGEXP '^[0-9]+$'`,
-    [like]
+    `SELECT MAX(CAST(SUBSTRING(employee_id, 5) AS UNSIGNED)) AS maxNo
+     FROM users
+     WHERE employee_id LIKE 'SHM\\_%' AND SUBSTRING(employee_id, 5) REGEXP '^[0-9]+$'`
   );
-  const next = Math.max(100, Number(rows[0]?.maxNo) || 0) + 1;
-  return `SHM-${rolePrefix}-${String(next).padStart(3, '0')}`;
+  const next = (Number(rows[0]?.maxNo) || 0) + 1;
+  return `SHM_${String(next).padStart(3, '0')}`;
+}
+
+// Validate an admin-supplied custom employee ID (shape + uniqueness).
+// Accepts letters, digits, hyphen and underscore, 2–32 chars. Returns { valid, value?, error? }.
+async function validateCustomEmployeeId(raw, excludeUserId = null) {
+  const v = String(raw == null ? '' : raw).trim().toUpperCase();
+  if (!v) return { valid: false, error: 'Employee ID cannot be empty.' };
+  if (!/^[A-Z0-9_-]{2,32}$/.test(v)) {
+    return { valid: false, error: 'Employee ID may contain only letters, numbers, hyphen and underscore (2–32 characters).' };
+  }
+  const params = excludeUserId ? [v, excludeUserId] : [v];
+  const [dupe] = await pool.query(
+    `SELECT id FROM users WHERE UPPER(employee_id) = ?${excludeUserId ? ' AND id <> ?' : ''} LIMIT 1`,
+    params
+  );
+  if (dupe.length) return { valid: false, error: `Employee ID "${v}" is already in use.` };
+  return { valid: true, value: v };
 }
 
 // Multer memory storage configuration
@@ -76,6 +93,16 @@ const upload = multer({
 // 1. POST /api/employees/register
 // Step 1: HR/Admin creates basic employee entry form
 // ----------------------------------------------------------------
+// Preview the next auto-generated Employee ID (so the Add form can show/prefill it)
+router.get('/next-id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  try {
+    res.json({ employeeId: await nextEmployeeId() });
+  } catch (err) {
+    console.error('[EMP] next-id failed:', err.message);
+    res.status(500).json({ error: 'Could not generate the next Employee ID.' });
+  }
+});
+
 router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   const {
     username,
@@ -90,7 +117,8 @@ router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async
     basicPay,
     hra,
     pf,
-    otherAllowances
+    otherAllowances,
+    employeeId: customEmployeeId
   } = req.body;
 
   const finalRole = ['Staff', 'Intern', 'HR', 'Admin', 'Accountant'].includes(role) ? role : 'Staff';
@@ -168,8 +196,19 @@ router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async
     }
 
     const userId = `usr_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-    const rolePrefix = finalRole === 'Accountant' ? 'ACC' : finalRole.substring(0, 3).toUpperCase();
-    let empId = await nextEmployeeId(rolePrefix);
+    // Admin may supply a custom unique ID; otherwise auto-generate the next SHM_NNN.
+    let empId;
+    const wantsCustomId = customEmployeeId != null && String(customEmployeeId).trim() !== '';
+    if (wantsCustomId) {
+      if (req.user.role !== 'Admin') {
+        return res.status(403).json({ error: 'Only Admins can set a custom Employee ID.' });
+      }
+      const idCheck = await validateCustomEmployeeId(customEmployeeId);
+      if (!idCheck.valid) return res.status(400).json({ error: idCheck.error });
+      empId = idCheck.value;
+    } else {
+      empId = await nextEmployeeId();
+    }
 
     // Initial temporary placeholder password (finalized on onboarding)
     const initialTempPass = `Pass@${Math.floor(100000 + Math.random() * 900000)}`;
@@ -207,7 +246,11 @@ router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async
       } catch (insErr) {
         const isEmpIdClash = insErr.code === 'ER_DUP_ENTRY' && /employee_id/i.test(insErr.message || '');
         if (!isEmpIdClash || attempt >= 4) throw insErr;
-        empId = await nextEmployeeId(rolePrefix);
+        // A custom ID that clashes is a real duplicate — don't silently renumber it.
+        if (wantsCustomId) {
+          return res.status(409).json({ error: `Employee ID "${empId}" is already in use.` });
+        }
+        empId = await nextEmployeeId();
       }
     }
 
@@ -694,6 +737,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
     joiningDate: 'joining_date',
     currentAddress: 'current_address',
     permanentAddress: 'permanent_address',
+    employeeId: 'employee_id',
   };
   // Bank details live in user_bank_details (1:1), not in users
   const BANK_FIELDS = { bankAccountNo: 'bank_account_no', ifscCode: 'ifsc_code', bankBranch: 'bank_branch' };
@@ -750,6 +794,13 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
       const v = str(body.workMode);
       if (!WORK_MODES.includes(v)) { await connection.rollback(); return fail(400, 'Invalid work mode.'); }
       push('workMode', v);
+    }
+    if (has('employeeId')) {
+      // Only Admins may change an employee's ID, and it must stay unique.
+      if (req.user.role !== 'Admin') { await connection.rollback(); return fail(403, 'Only Admins can change an Employee ID.'); }
+      const idCheck = await validateCustomEmployeeId(body.employeeId, userId);
+      if (!idCheck.valid) { await connection.rollback(); return fail(idCheck.error.includes('already in use') ? 409 : 400, idCheck.error); }
+      push('employeeId', idCheck.value);
     }
     if (has('email')) {
       const v = str(body.email).toLowerCase();

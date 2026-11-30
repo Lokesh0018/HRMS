@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  X, Edit2, AlertTriangle, Loader2, User, Phone, MapPin, Landmark, IndianRupee, RotateCcw, Check, Mail
+  X, Edit2, AlertTriangle, Loader2, User, Phone, MapPin, Landmark, IndianRupee, RotateCcw, Check, Mail, BadgeCheck
 } from 'lucide-react';
 import { api } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import {
   validatePhone, validateDesignation, validateFullName, validateDOB,
   sanitizePhone, sanitizeFullName, sanitizeDesignation
@@ -22,6 +23,7 @@ const num = (v) => (v === null || v === undefined || v === '' ? '' : String(Math
 function toForm(e) {
   return {
     fullName: e.full_name || '',
+    employeeId: e.employee_id || '',
     designation: e.designation || '',
     role: e.role || 'Staff',
     workMode: e.work_mode || 'Onsite',
@@ -43,7 +45,7 @@ function toForm(e) {
 }
 
 const LABELS = {
-  fullName: 'Full name', designation: 'Designation', role: 'Role', workMode: 'Work mode', email: 'Email', countryCode: 'Country code', phone: 'Phone',
+  fullName: 'Full name', employeeId: 'Employee ID', designation: 'Designation', role: 'Role', workMode: 'Work mode', email: 'Email', countryCode: 'Country code', phone: 'Phone',
   dob: 'Date of birth', joiningDate: 'Joining date', currentAddress: 'Current address', permanentAddress: 'Permanent address',
   bankAccountNo: 'Account number', ifscCode: 'IFSC', bankBranch: 'Branch',
   basicPay: 'Basic pay', hra: 'HRA', pf: 'PF', otherAllowances: 'Other allowances'
@@ -93,6 +95,8 @@ function Group({ icon, title, children, aside }) {
  * Props: employee, onClose(), onSaved({ message, employee })
  */
 export default function EditEmployeeModal({ employee, onClose, onSaved }) {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'Admin';
   const baseline = useMemo(() => toForm(employee), [employee]);
   const [form, setForm] = useState(baseline);
   const [saving, setSaving] = useState(false);
@@ -103,8 +107,9 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
   const isIntern = form.role === 'Intern';
   const changed = useMemo(() => Object.keys(baseline).filter((k) => {
     if (isIntern && SALARY.includes(k)) return false; // salary hidden/irrelevant for interns
+    if (k === 'employeeId' && !isAdmin) return false; // only Admins can change the ID
     return String(form[k] ?? '').trim() !== String(baseline[k] ?? '').trim();
-  }), [form, baseline, isIntern]);
+  }), [form, baseline, isIntern, isAdmin]);
   const isDirty = changed.length > 0;
   const d = (k) => changed.includes(k);
 
@@ -137,6 +142,11 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
     if (d('fullName')) {
       if (!form.fullName.trim()) return 'Full name is required.';
       const c = validateFullName(form.fullName.trim()); if (!c.valid) return c.error;
+    }
+    if (d('employeeId')) {
+      const v = form.employeeId.trim();
+      if (!v) return 'Employee ID cannot be empty.';
+      if (!/^[A-Za-z0-9_-]{2,32}$/.test(v)) return 'Employee ID may contain only letters, numbers, hyphen and underscore (2–32 characters).';
     }
     if (d('designation') && form.designation.trim()) {
       const c = validateDesignation(form.designation.trim(), 'Designation title'); if (!c.valid) return c.error;
@@ -252,6 +262,28 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
                     <option value="Onsite">Onsite (office geofence)</option>
                     <option value="Work From Home">Work from home</option>
                   </select>
+                </Field>
+                <Field
+                  id="ee-empid"
+                  label="Employee ID"
+                  dirty={d('employeeId')}
+                  hint={isAdmin ? 'Must stay unique across all employees.' : 'Only an Admin can change this.'}
+                >
+                  <div className="relative">
+                    <BadgeCheck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <input
+                      id="ee-empid"
+                      type="text"
+                      maxLength={32}
+                      autoComplete="off"
+                      readOnly={!isAdmin}
+                      value={form.employeeId}
+                      onChange={(e) => set({ employeeId: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '') })}
+                      placeholder="SHM_001"
+                      className={`${fieldBase} ${ring(d('employeeId'))} pl-9 pr-3 font-mono tracking-wide ${isAdmin ? '' : 'cursor-not-allowed text-slate-500'}`}
+                    />
+                  </div>
+                  {isAdmin && renderUndo('employeeId')}
                 </Field>
               </div>
             </Group>

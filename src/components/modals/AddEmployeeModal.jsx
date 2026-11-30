@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { UserPlus, AlertTriangle, Loader2, X, AtSign, IndianRupee } from 'lucide-react';
+import { UserPlus, AlertTriangle, Loader2, X, AtSign, IndianRupee, BadgeCheck } from 'lucide-react';
 import { api } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import {
   validatePhone,
   validateDesignation,
@@ -24,6 +25,7 @@ const INITIAL_FORM = {
   workMode: 'Onsite',
   dob: '',
   joiningDate: '',
+  employeeId: '',
   basicPay: 40000,
   hra: 16000,
   pf: 3200,
@@ -52,10 +54,23 @@ function Field({ id, text, required, hint, children }) {
  * Props: open, onClose(), onCreated(message)
  */
 export default function AddEmployeeModal({ open, onClose, onCreated }) {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'Admin';
   const [form, setForm] = useState(INITIAL_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [suggestedId, setSuggestedId] = useState('');
   const firstFieldRef = useRef(null);
+
+  // Fetch the next auto-generated ID when the modal opens, so the field is prefilled.
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    api.get('/employees/next-id')
+      .then((res) => { if (alive && res?.employeeId) { setSuggestedId(res.employeeId); setForm((prev) => ({ ...prev, employeeId: prev.employeeId || res.employeeId })); } })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [open]);
 
   // Mounted fresh per open (parent renders it conditionally), so state starts clean.
   // Lock page scroll, focus first field, Esc to close.
@@ -138,6 +153,8 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
       const payload = {
         ...form,
         username: form.username?.trim() || form.email.split('@')[0]?.toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+        // Only Admins may set a custom ID; HR lets the server auto-generate it.
+        employeeId: isAdmin ? (form.employeeId?.trim() || undefined) : undefined,
         basicPay: isIntern ? 0 : form.basicPay,
         hra: isIntern ? 0 : form.hra,
         pf: isIntern ? 0 : form.pf,
@@ -259,6 +276,26 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
                     <input id="ae-join" type="date" value={form.joiningDate} onChange={(e) => set({ joiningDate: e.target.value })} className={`${fieldBase} w-full min-w-0 cursor-pointer px-2.5`} />
                   </Field>
                 </div>
+                <Field
+                  id="ae-empid"
+                  text="Employee ID"
+                  hint={isAdmin ? 'Auto-filled with the next ID — edit it to set a custom unique ID.' : 'Assigned automatically.'}
+                >
+                  <div className="relative">
+                    <BadgeCheck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <input
+                      id="ae-empid"
+                      type="text"
+                      maxLength={32}
+                      autoComplete="off"
+                      readOnly={!isAdmin}
+                      value={isAdmin ? form.employeeId : (suggestedId || 'Auto-generated')}
+                      onChange={(e) => set({ employeeId: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '') })}
+                      placeholder={suggestedId || 'SHM_001'}
+                      className={`${fieldBase} w-full pl-8 pr-3 font-mono tracking-wide ${isAdmin ? '' : 'cursor-not-allowed text-slate-500'}`}
+                    />
+                  </div>
+                </Field>
               </div>
             </fieldset>
 
