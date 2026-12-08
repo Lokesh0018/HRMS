@@ -1,0 +1,186 @@
+/* ==========================================================================
+   BENTO LIGHT THEME — hand-written base layer
+   Applies while the signed-in app shell is on screen (body:has(.shm-shell)),
+   which also covers modals portalled onto <body>. The sign-in page keeps its own look.
+   Colour-utility remapping is generated separately: src/theme-bento.css
+   (scripts/gen-theme.mjs).
+
+   canvas #F5F5F7 · tile #FFFFFF · ink #1D1D1F · muted #6E6E73
+   line #E8E8ED · accent #0071E3 (hover #0062C4, tint #E8F2FD)
+   ========================================================================== */
+
+body:has(.shm-shell) {
+  background-color: #F5F5F7;
+  color: #1D1D1F;
+  --theme-primary: #0071E3;
+  --theme-hover: #0062C4;
+  --theme-light: #E8F2FD;
+  --theme-border: #B9D7F8;
+  --theme-text: #0066CC;
+  --theme-gradient: linear-gradient(135deg, #0071E3 0%, #2E8BFF 100%);
+  --theme-glow: rgba(0, 113, 227, 0.18);
+  --theme-glow-secondary: rgba(0, 113, 227, 0.1);
+  --theme-bg-soft: #F5F5F7;
+  --bento-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px -8px rgba(0, 0, 0, 0.08);
+  --bento-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.04), 0 14px 32px -12px rgba(0, 0, 0, 0.16);
+}
+
+/* Canvas: flat warm off-white (no grid, no glows) */
+body:has(.shm-shell) .dashboard-vibrant-canvas {
+  background-color: #F5F5F7;
+  background-image: none;
+}
+
+/* Headings: tighter, near-black */
+body:has(.shm-shell) :where(h1, h2, h3, .page-heading, .section-heading, .card-title) {
+  letter-spacing: -0.022em;
+}
+
+/* --------------------------------------------------------------------------
+   Tiles. In the utilities layer with :where() so the specificity equals one
+   utility class: hover:/focus: variants on the element still win.
+   -------------------------------------------------------------------------- */
+@layer utilities {
+  /* White bordered cards -> borderless rounded tiles with soft depth */
+  :where(.shm-shell) .bg-white:where([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"], [class*="rounded-["]):where(.border, [class*="border-"]):where(:not(input, select, textarea, button, label, img, span)) {
+    border-color: transparent;
+    box-shadow: var(--bento-shadow);
+    transition-property: box-shadow, border-color, background-color, transform;
+    transition-duration: 200ms;
+  }
+  :where(.shm-shell) .bg-white:where([class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"]):where(.border, [class*="border-"]):where(:not(input, select, textarea, button, label, img, span)) {
+    border-radius: 20px;
+  }
+  :where(.shm-shell) .bg-white:where([class*="rounded-lg"]):where(.border, [class*="border-"]):where(:not(input, select, textarea, button, label, img, span)) {
+    border-radius: 14px;
+  }
+  /* Clickable tiles lift on hover */
+  @media (hover: hover) {
+    :where(.shm-shell) a.bg-white:where([class*="rounded-"]):where(.border, [class*="border-"]):hover {
+      box-shadow: var(--bento-shadow-hover);
+    }
+  }
+  /* Tiles inside tiles: flat, hairline outline instead of a second shadow */
+  :where(.shm-shell) .bg-white:where([class*="rounded-"]):where(.border, [class*="border-"]) .bg-white:where([class*="rounded-"]):where(.border, [class*="border-"]):where(:not(input, select, textarea, button, label, img, span)) {
+    border-color: #E8E8ED;
+    box-shadow: none;
+  }
+
+  /* Modal panels (portalled): big soft radius and shadow */
+  .fixed.inset-0 .bg-white:where([class*="rounded-2xl"], [class*="rounded-xl"], [class*="rounded-t-2xl"], [class*="rounded-3xl"]):where(:not(input, select, textarea, button, label, img, span)) {
+    border-color: transparent;
+    box-shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.32), 0 2px 8px rgba(0, 0, 0, 0.06);
+  }
+  @media (min-width: 640px) {
+    .fixed.inset-0 .bg-white:where([class*="rounded-2xl"], [class*="rounded-3xl"]):where(:not(input, select, textarea, button, label, img, span)) {
+      border-radius: 22px;
+    }
+  }
+
+  /* Primary actions -> pills (filled accent buttons/links with normal rounded corners) */
+  :where(body:has(.shm-shell)) :where(button, a):is([class*="bg-[#246BDE]"], [class*="bg-[#1560D0]"], [class*="bg-blue-600"]):where([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-md"]):where(:not([class*="rounded-l-"], [class*="rounded-r-"])) {
+    border-radius: 9999px;
+  }
+
+  /* Text fields: white, light grey outline, accent focus ring */
+  :where(body:has(.shm-shell)) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea):is(.border, [class*="border-"]) {
+    border-color: #D2D2D7;
+    border-radius: 10px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  :where(body:has(.shm-shell)) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea):is(.border, [class*="border-"]):focus {
+    border-color: #0071E3;
+    box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.16);
+    outline: none;
+  }
+}
+
+/* Placeholder / selection / focus */
+body:has(.shm-shell) :where(input, textarea)::placeholder { color: #86868B; }
+body:has(.shm-shell) ::selection { background: rgba(0, 113, 227, 0.2); }
+body:has(.shm-shell) :focus-visible { outline-color: #0071E3; }
+
+/* Scrollbars */
+body:has(.shm-shell) ::-webkit-scrollbar-thumb { background: #D2D2D7; border: 2px solid transparent; background-clip: padding-box; }
+body:has(.shm-shell) ::-webkit-scrollbar-thumb:hover { background: #AEAEB2; background-clip: padding-box; }
+
+/* --------------------------------------------------------------------------
+   Sidebar: light, Apple-style source list
+   -------------------------------------------------------------------------- */
+body:has(.shm-shell) .shm-side {
+  background: #FBFBFD;
+  border-right: 1px solid #E8E8ED;
+  color: #3A3A3C;
+}
+body:has(.shm-shell) .shm-side .text-white { color: #1D1D1F; }
+body:has(.shm-shell) .shm-side .text-\[\#8FA5CA\] { color: #86868B; }
+body:has(.shm-shell) .shm-side [class*="border-white"] { border-color: #E8E8ED; }
+body:has(.shm-shell) .shm-side .shm-icon-btn { color: #6E6E73; }
+body:has(.shm-shell) .shm-side .shm-icon-btn:hover { background: #EDEDF0; color: #1D1D1F; }
+body:has(.shm-shell) .shm-side .shm-brand-logo { box-shadow: 0 0 0 1px #E8E8ED; }
+body:has(.shm-shell) .shm-side .shm-user-card { background: #FFFFFF; box-shadow: 0 0 0 1px #E8E8ED, 0 1px 2px rgba(0, 0, 0, 0.04); }
+body:has(.shm-shell) .shm-side .shm-user-card:hover { background: #F5F5F7; }
+body:has(.shm-shell) .shm-side [class*="hover:text-rose-200"]:hover { color: #D70015; }
+body:has(.shm-shell) .shm-side [class*="hover:bg-rose-500"]:hover { background: #FFE5E7; }
+body:has(.shm-shell) .shm-side .shm-section-label { color: #86868B; }
+body:has(.shm-shell) .shm-side .shm-section-rule { background: #E8E8ED; }
+body:has(.shm-shell) .shm-side .shm-side-scroll { scrollbar-color: #D2D2D7 transparent; }
+body:has(.shm-shell) .shm-side .shm-side-scroll::-webkit-scrollbar-thumb { background: #D2D2D7; }
+
+body:has(.shm-shell) .shm-nav-item { color: #3A3A3C; border-radius: 10px; }
+body:has(.shm-shell) .shm-nav-item .shm-nav-icon { color: #86868B; }
+body:has(.shm-shell) .shm-nav-item:hover { background: #EDEDF0; color: #1D1D1F; }
+body:has(.shm-shell) .shm-nav-item:hover .shm-nav-icon { color: #1D1D1F; }
+body:has(.shm-shell) .shm-nav-item.is-active {
+  background: #E8F2FD;
+  color: #0066CC;
+  box-shadow: none;
+  font-weight: 600;
+}
+body:has(.shm-shell) .shm-nav-item.is-active .shm-nav-icon { color: #0071E3; }
+body:has(.shm-shell) .shm-nav-item::before { background: #0071E3; box-shadow: none; }
+body:has(.shm-shell) .shm-nav-item:focus-visible { outline-color: #0071E3; }
+body:has(.shm-shell) .shm-nav-tip { background: #1D1D1F; }
+
+/* Header title (was a navy gradient text) */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  body:has(.shm-shell) .shm-hdr-title {
+    background-image: linear-gradient(100deg, #1D1D1F 0%, #1D1D1F 60%, #3A3A3C 100%);
+  }
+}
+
+/* Mobile top bar + dropdown menus */
+body:has(.shm-shell) .shm-topbar {
+  background: rgba(251, 251, 253, 0.86);
+  border-bottom-color: #E8E8ED;
+}
+body:has(.shm-shell) .shm-menu {
+  border-color: transparent;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 20px 44px -16px rgba(0, 0, 0, 0.22);
+}
+body:has(.shm-shell) .shm-menu-item { color: #1D1D1F; border-radius: 10px; }
+body:has(.shm-shell) .shm-menu-item svg { color: #6E6E73; }
+body:has(.shm-shell) .shm-menu-item:hover { background: #F5F5F7; color: #1D1D1F; }
+
+/* Employee directory rows (component CSS) */
+body:has(.shm-shell) .shm-dir-row:hover { background: #F5F5F7; }
+body:has(.shm-shell) .shm-dir-row:hover .shm-dir-sticky { background: #F5F5F7; }
+
+/* Page / modal hero banners (inline navy gradients) -> graphite feature tiles with a soft blue glow */
+body:has(.shm-shell) [style*="#07152F"],
+body:has(.shm-shell) [style*="#06281F"] {
+  background:
+    radial-gradient(60% 120% at 100% 0%, rgba(0, 113, 227, 0.35) 0%, rgba(0, 113, 227, 0) 70%),
+    linear-gradient(120deg, #1D1D1F 0%, #2C2C2E 100%) !important;
+  border-color: transparent !important;
+}
+body:has(.shm-shell) .shm-hero {
+  background:
+    radial-gradient(60% 120% at 100% 0%, rgba(0, 113, 227, 0.35) 0%, rgba(0, 113, 227, 0) 70%),
+    linear-gradient(120deg, #1D1D1F 0%, #2C2C2E 100%);
+}
+
+/* SVG charts drawn with SHM-blue presentation attributes */
+body:has(.shm-shell) svg [stroke="#246BDE" i] { stroke: #0071E3; }
+body:has(.shm-shell) svg [fill="#246BDE" i] { fill: #0071E3; }

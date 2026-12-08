@@ -1,29 +1,31 @@
 #!/usr/bin/env node
-// Generates src/theme-midnight.css — the "Midnight" dark theme — from the compiled app CSS.
+// Generates src/theme-bento.css — the "Bento" light theme — from the compiled app CSS.
 //
-// Every page is written with light-theme Tailwind colour classes (bg-white, text-slate-900,
-// border-[#E2E8F0], bg-emerald-50 …). Instead of editing hundreds of classes by hand, this script
-// reads the built stylesheet, finds every rule that sets a colour, and emits an override with the
-// SAME selector and media/supports wrapper, prefixed by a zero-specificity scope:
-//     :where(body:has(.shm-shell)) <selector> { <dark colour> }
+// Pages are written with the original SHM colour classes (bg-white, text-[#0B1B3A], bg-[#246BDE],
+// border-[#E2E8F0], bg-slate-50 …). Instead of editing hundreds of classes by hand, this script reads
+// the built stylesheet, finds every rule that sets a colour, and emits an override with the SAME
+// selector and media/supports wrapper, prefixed by a zero-specificity scope:
+//     :where(body:has(.shm-shell)) <selector> { <Bento colour> }
 // so hover/focus/group/placeholder/responsive variants keep working exactly as before.
+// Shapes, shadows, the sidebar and form styling live in src/theme-bento-base.css (hand-written).
 //
-// Usage (after adding new colour classes):  npm run build && npm run theme:midnight && npm run build
+// Usage (after adding new colour classes):  npm run build && npm run theme:generate && npm run build
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = path.join(ROOT, 'src', 'theme-midnight.css');
+const OUT = path.join(ROOT, 'src', 'theme-bento.css');
 const SCOPE = ':where(body:has(.shm-shell))';
 
 // ---------------------------------------------------------------- palette
-// Midnight surfaces (dark navy) and the theme accent
+// Bento: warm off-white canvas, white tiles, near-black ink, vivid blue accent
 const S = {
-  page: '#0B1020', card: '#131A2E', raised: '#1A2340', raised2: '#222C4A', hover: '#2A3656',
-  line: '#26314F', line2: '#33405F',
-  ink: '#E8EEF9', ink2: '#C9D3E6', muted: '#A3B0CA', faint: '#8593AF',
-  accent: '#4C8DFF', accentSolid: '#2F6FE0', accentSolidHover: '#2A62C9',
+  canvas: '#F5F5F7', tile: '#FFFFFF', fill: '#F5F5F7', fill2: '#EDEDF0', fill3: '#E3E3E8', hover: '#E8E8ED',
+  line: '#E8E8ED', line2: '#D2D2D7',
+  ink: '#1D1D1F', ink2: '#3A3A3C', muted: '#6E6E73', faint: '#86868B',
+  dark: '#1D1D1F',
+  accent: '#0071E3', accentHover: '#0062C4', accentText: '#0066CC', accentTint: '#E8F2FD', accentTint2: '#D6E8FC', accentLine: '#B9D7F8',
 };
 
 // ---------------------------------------------------------------- colour math (sRGB <-> OKLCH)
@@ -81,56 +83,52 @@ for (const m of fs.readFileSync(path.join(ROOT, 'node_modules/tailwindcss/theme.
 }
 
 // ---------------------------------------------------------------- role mapping
-const isBrandBlue = (c) => c.H > 245 && c.H < 275 && c.C > 0.12 && c.L > 0.4 && c.L < 0.68;
+// SHM brand blues (#246BDE, #1560D0, #1A56B7, blue-600 …) become the Bento accent
+const isBrandBlue = (c) => c.H > 245 && c.H < 275 && c.C > 0.1 && c.L > 0.35 && c.L < 0.7;
+// Clearly-blue light tints (#EEF4FD, #DCE7FA, #9CC0F5 …), not the faintly blue-grey neutrals (#E2E8F0, #F8FAFC)
+const isBlueTint = (c, minC = 0.02) => c.H > 235 && c.H < 280 && c.L >= 0.75 && (c.C > minC || (c.C > 0.012 && c.L >= 0.95));
 const NEUTRAL_FAMILIES = new Set(['slate', 'gray', 'zinc', 'neutral', 'stone']);
-// Palette colours: decided by family (their -50 tints have tiny chroma but are still green/amber/…).
-// Hex literals: greyish when chroma is low, or very dark navy "ink".
+// Palette colours: decided by family. Hex literals: greyish when chroma is low, or very dark navy "ink".
 const neutral = (c) => (c.family ? NEUTRAL_FAMILIES.has(c.family) : c.C < 0.045 || (c.L < 0.35 && c.C < 0.1));
-const LADDER = [S.card, S.raised, S.raised2, S.hover];
-const stepUp = (hex) => { const i = LADDER.indexOf(hex); return i >= 0 && i < LADDER.length - 1 ? LADDER[i + 1] : hex; };
 
 function mapBg(c, ctx = {}) {
-  if (isBrandBlue(c)) return c.L < 0.5 || ctx.hover ? S.accentSolidHover : S.accentSolid;
+  if (isBrandBlue(c)) return c.L < 0.5 || ctx.hover ? S.accentHover : S.accent;
+  if (isBlueTint(c) && !c.white && (!c.family || c.family === 'blue' || c.family === 'sky' || c.family === 'indigo')) {
+    if (c.L >= 0.94) return ctx.hover ? S.accentTint2 : S.accentTint;
+    if (c.L >= 0.85) return S.accentTint2;
+    return S.accentLine;
+  }
   if (neutral(c)) {
-    const base = mapNeutralBg(c);
-    return base && ctx.hover ? stepUp(base) : base; // hover must stay visible against the card
+    if (c.white) return null;                               // white tiles stay white
+    if (c.L >= 0.95) return ctx.hover ? S.fill2 : S.fill;  // slate-50, #F8FAFC: soft grey wells
+    if (c.L >= 0.9) return ctx.hover ? S.fill3 : S.fill2;
+    if (c.L >= 0.8) return S.fill3;
+    if (c.L < 0.32 && c.L >= 0.18) return S.dark;           // navy/slate-900 buttons & tooltips -> graphite
+    return null;
   }
-  if (c.L >= 0.93) return ok(ctx.hover ? 0.32 : 0.28, Math.min(c.C, 0.07), c.H); // -50/-100 tints
-  if (c.L >= 0.85) return ok(ctx.hover ? 0.37 : 0.33, Math.min(c.C, 0.09), c.H);
-  if (c.L >= 0.72) return ok(0.42, Math.min(c.C, 0.12), c.H);
-  return null;                                // solid colours: keep
-}
-function mapNeutralBg(c) {
-  {
-    if (c.white) return S.card;                // white surfaces = cards
-    if (c.L >= 0.9) return S.raised;           // off-white panels inside cards, table heads
-    if (c.L >= 0.8) return S.raised2;
-    if (c.L >= 0.6) return S.hover;
-    if (c.L >= 0.3) return null;            // mid greys: keep
-    if (c.L >= 0.2) return S.line2;          // slate-800/900 buttons would vanish on a dark page: lift them
-    return null;                              // near-black overlays: keep
-  }
+  return null;                                              // green/amber/rose tints & solids already suit a light theme
 }
 function mapText(c) {
-  if (isBrandBlue(c)) return S.accent;
+  if (isBrandBlue(c)) return c.L < 0.5 ? S.accentHover : S.accentText;
   if (neutral(c)) {
+    if (c.white) return null;
     if (c.L < 0.32) return S.ink;
     if (c.L < 0.5) return S.ink2;
-    if (c.L < 0.62) return S.muted;
+    if (c.L < 0.66) return S.muted;
     if (c.L < 0.8) return S.faint;
-    return null;                              // light text (white, slate-200) already reads on dark
+    return null;
   }
-  if (c.L < 0.76) return ok(0.81, Math.min(c.C, 0.15), c.H);
   return null;
 }
 function mapBorder(c) {
   if (isBrandBlue(c)) return S.accent;
+  if (isBlueTint(c, 0.025) && (!c.family || c.family === 'blue' || c.family === 'sky')) return S.accentLine;
   if (neutral(c)) {
+    if (c.white) return null;
     if (c.L >= 0.85) return S.line;
     if (c.L >= 0.65) return S.line2;
     return null;
   }
-  if (c.L >= 0.8) return ok(0.42, Math.min(c.C, 0.1), c.H);
   return null;
 }
 const ROLE_OF = {
@@ -222,7 +220,7 @@ for (const file of cssFiles) {
       const r = resolve(value); if (!r) continue;
       if (r.name === 'white' && prop !== 'background-color' && !prop.startsWith('--tw-gradient')) continue; // white text/borders stay
       if (r.name === 'black') continue;
-      const hex = fn(r.c, { hover: /:hover|:active|:focus/.test(rule.sel) }); if (!hex) continue;
+      const hex = fn(r.c, { hover: /:hover|:active/.test(rule.sel) }); if (!hex) continue;
       decls.push(`${prop}:${r.build(hex)}`);
     }
     if (!decls.length) continue;
@@ -234,7 +232,10 @@ for (const file of cssFiles) {
   }
 }
 
-let css = `/* AUTO-GENERATED by scripts/gen-midnight-theme.mjs — do not edit by hand.\n   Midnight dark theme: overrides for ${emitted.size} colour utilities used in the app. */\n@layer utilities {\n`;
+let css = `/* AUTO-GENERATED by scripts/gen-theme.mjs — do not edit by hand.
+   Bento light theme: overrides for ${emitted.size} colour utilities used in the app. */
+@layer utilities {
+`;
 for (const [key, decls] of emitted) {
   const [wrap, sels] = key.split('§');
   const wrappers = wrap ? wrap.split('|') : [];
@@ -242,4 +243,4 @@ for (const [key, decls] of emitted) {
 }
 css += '}\n';
 fs.writeFileSync(OUT, css);
-console.log(`theme-midnight.css: ${emitted.size} overrides (${mapped} rules scanned with colours)`);
+console.log(`theme-bento.css: ${emitted.size} overrides (${mapped} rules scanned with colours)`);
