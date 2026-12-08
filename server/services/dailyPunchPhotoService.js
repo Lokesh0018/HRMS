@@ -6,12 +6,13 @@ import pool from '../config/db.js';
 import { emitToRoles } from './websocketService.js';
 import { getActiveShiftForUser, classifyAttendanceRecord } from './shiftService.js';
 import { resolveIsLate } from './attendanceAdjustService.js';
+import { UPLOAD_STORAGE_DIR } from '../config/storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Storage directory for daily punch-in photos (protected / non-public)
-const DAILY_PUNCH_DIR = path.join(__dirname, '..', 'uploads', 'daily_punch_in');
+const DAILY_PUNCH_DIR = path.join(UPLOAD_STORAGE_DIR, 'daily_punch_in');
 if (!fs.existsSync(DAILY_PUNCH_DIR)) {
   fs.mkdirSync(DAILY_PUNCH_DIR, { recursive: true });
 }
@@ -267,7 +268,7 @@ export async function getPunchInPhotoPathById(photoId) {
   if (rows.length === 0) return null;
 
   const rawPath = rows[0].image_path;
-  const fullPath = path.isAbsolute(rawPath) ? rawPath : path.join(__dirname, '..', 'uploads', rawPath);
+  const fullPath = path.isAbsolute(rawPath) ? rawPath : path.join(UPLOAD_STORAGE_DIR, rawPath);
   
   if (fs.existsSync(fullPath)) {
     return fullPath;

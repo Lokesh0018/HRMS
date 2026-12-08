@@ -8,10 +8,8 @@ import pool from '../config/db.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const UPLOAD_STORAGE_DIR = path.join(__dirname, '..', 'uploads');
-if (!fs.existsSync(UPLOAD_STORAGE_DIR)) {
-  fs.mkdirSync(UPLOAD_STORAGE_DIR, { recursive: true });
-}
+import { UPLOAD_STORAGE_DIR, UPLOAD_IMPORT_DIR, LEGACY_UPLOAD_DIR, HOSTINGER_SITE_ROOT } from '../config/storage.js';
+export { UPLOAD_STORAGE_DIR };
 
 // ----------------------------------------------------------------
 // 1. MASTER ENCRYPTION KEY MANAGEMENT (AES-256-GCM)
@@ -386,6 +384,74 @@ export async function processAndStoreSecureUpload({
     detectedType: validation.detectedType,
     physicalPath
   };
+}
+
+// ----------------------------------------------------------------
+// 6b. BOOT-TIME STORAGE UPKEEP
+// ----------------------------------------------------------------
+// Copy every file under `src` into `dest` that `dest` does not have yet (never overwrites).
+async function copyMissingFiles(src, dest) {
+  let copied = 0;
+  let entries;
+  try { entries = await fs.promises.readdir(src, { withFileTypes: true }); } catch { return 0; }
+  for (const e of entries) {
+    const from = path.join(src, e.name);
+    const to = path.join(dest, e.name);
+    if (e.isDirectory()) {
+      await fs.promises.mkdir(to, { recursive: true });
+      copied += await copyMissingFiles(from, to);
+    } else if (e.isFile() && !fs.existsSync(to)) {
+      await fs.promises.copyFile(from, to);
+      copied++;
+    }
+  }
+  return copied;
+}
+
+/**
+ * Run once on server start:
+ *  1. When uploads live outside the code folder, recover files that earlier deploys left inside their own
+ *     build folders (Hostinger: <site>/hbuilds/versions/*\/nodejs/uploads) or in this build's folder.
+ *  2. Encrypt any plaintext files dropped into the import folder and move them into storage.
+ */
+export async function prepareUploadStorage() {
+  if (path.resolve(UPLOAD_STORAGE_DIR) !== path.resolve(LEGACY_UPLOAD_DIR)) {
+    const sources = [LEGACY_UPLOAD_DIR];
+    if (HOSTINGER_SITE_ROOT) {
+      const versionsDir = path.join(HOSTINGER_SITE_ROOT, 'hbuilds', 'versions');
+      try {
+        for (const v of await fs.promises.readdir(versionsDir)) sources.push(path.join(versionsDir, v, 'nodejs', 'uploads'));
+      } catch { /* no versions folder */ }
+    }
+    let recovered = 0;
+    for (const src of sources) {
+      if (path.resolve(src) === path.resolve(UPLOAD_STORAGE_DIR)) continue;
+      try { recovered += await copyMissingFiles(src, UPLOAD_STORAGE_DIR); } catch (e) { console.warn('[STORAGE] copy from', src, 'failed:', e.message); }
+    }
+    console.log(`[STORAGE] uploads at ${UPLOAD_STORAGE_DIR}${recovered ? ` (recovered ${recovered} file(s) from earlier builds)` : ''}`);
+  }
+
+  let imported = 0;
+  let entries = [];
+  try { entries = await fs.promises.readdir(UPLOAD_IMPORT_DIR, { withFileTypes: true }); } catch { return; }
+  for (const e of entries) {
+    if (!e.isFile()) continue;
+    const name = path.basename(e.name);
+    const from = path.join(UPLOAD_IMPORT_DIR, name);
+    const to = path.join(UPLOAD_STORAGE_DIR, name);
+    try {
+      if (!fs.existsSync(to)) {
+        const buf = await fs.promises.readFile(from);
+        const isEncrypted = buf.length >= 33 && buf.subarray(0, 4).equals(MAGIC_HEADER);
+        await fs.promises.writeFile(to, isEncrypted ? buf : encryptFileBuffer(buf));
+        imported++;
+      }
+      await fs.promises.unlink(from);
+    } catch (err) {
+      console.warn('[STORAGE] import of', name, 'failed:', err.message);
+    }
+  }
+  if (imported) console.log(`[STORAGE] imported and encrypted ${imported} file(s)`);
 }
 
 // ----------------------------------------------------------------

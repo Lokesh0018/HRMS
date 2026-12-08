@@ -35,6 +35,7 @@ import { checkAndDispatchPendingOnboardingReminders } from './services/onboardin
 import { runMonthlyAllocation } from './services/leaveService.js';
 import { scheduleJob, getSchedulerStatus, stopAllJobs } from './services/scheduler.js';
 import { initDailyPunchTable } from './services/dailyPunchPhotoService.js';
+import { prepareUploadStorage } from './services/fileSecurityService.js';
 import { ensureShiftTablesExist } from './services/shiftService.js';
 import { initWebSocketServer } from './services/websocketService.js';
 import { runAdminSeedBootstrap } from './seedAdminBootstrap.js';
@@ -173,11 +174,7 @@ app.use(cookieParser());
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
-// Ensure uploads directory exists on boot
-const uploadsDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
+// Uploads directory (persistent across deploys on Hostinger) is created by config/storage.js
 
 // Protected / Authenticated Secure Uploads Route (AES-256-GCM Decryption + IDOR Protection)
 app.use('/uploads', secureFilesRoutes);
@@ -322,6 +319,9 @@ const server = app.listen(PORT, HOST, async () => {
       if (attempt < 10) setTimeout(() => initAuthTablesWithRetry(attempt + 1), delayMs);
     }
   })();
+
+  // Persistent uploads: recover files left in earlier build folders, encrypt any pending imports.
+  try { await prepareUploadStorage(); } catch (e) { console.error('[STORAGE] prepare error:', e.message); }
 
   await initDailyPunchTable();
   await ensureShiftTablesExist();

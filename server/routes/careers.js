@@ -36,10 +36,7 @@ function ensureReferralColumns() {
 }
 ensureReferralColumns().catch((e) => console.error('[CAREERS] referral columns:', e.message));
 
-const uploadDir = path.join(__dirname, '..', 'uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
+// Upload directory is created by config/storage.js (via fileSecurityService)
 
 import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
 
