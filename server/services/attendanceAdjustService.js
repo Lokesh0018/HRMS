@@ -2,7 +2,7 @@
 // ------------------------------------------------------------------
 // attendance.status_override = 1  -> status was set by Admin/HR and wins over shift rules
 // attendance.status_override = 0  -> status follows the shift classification (default)
-// adjusted_by / adjusted_at / adjustment_note keep an audit trail of the last correction.
+// Corrections leave no audit trail (no adjusted_by / adjusted_at / adjustment_note columns).
 // ------------------------------------------------------------------
 import pool from '../config/db.js';
 
@@ -15,9 +15,7 @@ export function ensureAttendanceAdjustColumns() {
       const have = new Set(cols.map((c) => c.Field));
       const add = [];
       if (!have.has('status_override')) add.push('ADD COLUMN status_override TINYINT(1) NOT NULL DEFAULT 0');
-      if (!have.has('adjusted_by')) add.push('ADD COLUMN adjusted_by VARCHAR(36) DEFAULT NULL');
-      if (!have.has('adjusted_at')) add.push('ADD COLUMN adjusted_at DATETIME DEFAULT NULL');
-      if (!have.has('adjustment_note')) add.push('ADD COLUMN adjustment_note VARCHAR(255) DEFAULT NULL');
+      // adjusted_by / adjusted_at / adjustment_note are intentionally not kept (dbStructureBootstrap drops them)
       if (add.length) await pool.query(`ALTER TABLE attendance ${add.join(', ')}`);
     })().catch((err) => {
       columnsReady = null; // retry next time

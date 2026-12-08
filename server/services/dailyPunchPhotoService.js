@@ -204,7 +204,7 @@ export async function getTodayPunchInRecords(dateStr) {
     `SELECT dp.id as photo_id, a.user_id, a.date, dp.image_path, dp.punch_in_timestamp,
             u.full_name, u.employee_id, u.role, u.designation, u.avatar_url,
             a.id as attendance_id, a.check_in_time, a.check_out_time, a.status as attendance_status, a.distance_from_office,
-            a.status_override, a.adjusted_at, a.adjustment_note
+            a.status_override
      FROM attendance a
      JOIN users u ON a.user_id = u.id
      LEFT JOIN daily_punch_in_photos dp ON dp.user_id = a.user_id AND dp.date = a.date
@@ -246,8 +246,6 @@ export async function getTodayPunchInRecords(dateStr) {
       isLate,
       check_out_time: r.check_out_time || null,
       status_override: Number(r.status_override) === 1,
-      adjusted_at: r.adjusted_at || null,
-      adjustment_note: r.adjustment_note || null,
       distance_from_office: r.distance_from_office,
       photo_url: r.photo_id ? `/api/attendance/punch-in-photo/${r.photo_id}` : null
     };
