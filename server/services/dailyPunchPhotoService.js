@@ -120,7 +120,7 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
     // 5. Query full user details to broadcast real-time event to Admin Dashboards
     const [userRows] = await pool.query(
       `SELECT u.id as user_id, u.full_name, u.employee_id, u.role, u.designation,
-              a.check_in_time, a.status as attendance_status, dp.id as photo_id, dp.punch_in_timestamp
+              a.id as attendance_id, a.check_in_time, a.status as attendance_status, dp.id as photo_id, dp.punch_in_timestamp
        FROM users u
        JOIN daily_punch_in_photos dp ON dp.user_id = u.id AND dp.date = ?
        LEFT JOIN attendance a ON a.user_id = u.id AND a.date = ?

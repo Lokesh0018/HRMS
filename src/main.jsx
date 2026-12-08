@@ -4,6 +4,9 @@ import { BrowserRouter } from 'react-router-dom'
 import '@fontsource-variable/plus-jakarta-sans'
 import './index.css'
 import App from './App.jsx'
+// Midnight dark theme (after the app's own CSS so it takes precedence)
+import './theme-midnight.css'
+import './theme-midnight-base.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

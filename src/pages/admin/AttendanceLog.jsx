@@ -91,6 +91,8 @@ export default function AttendanceLog() {
         });
       }
     }
+    // Replace the live entry with the stored record (id + exact check-in time) so it can be edited right away
+    fetchTodayPunchIns(true);
     fetchDailyDetails();
     fetchCalendarData();
     if (selectedEmployeeId) {
@@ -181,6 +183,7 @@ export default function AttendanceLog() {
             });
 
             // Keep daily roster, month overview and individual calendar in sync
+            fetchTodayPunchIns(true);
             fetchDailyDetails();
             fetchCalendarData();
             if (selectedEmployeeId) {
@@ -206,8 +209,8 @@ export default function AttendanceLog() {
     };
   }, [isPrivileged, token, selectedEmployeeId, currentMonth]);
 
-  const fetchTodayPunchIns = async () => {
-    setLoadingTodayPunchIns(true);
+  const fetchTodayPunchIns = async (silent = false) => {
+    if (!silent) setLoadingTodayPunchIns(true);
     try {
       const res = await api.get('/attendance/today-punch-ins');
       setTodayPunchIns(res.punchIns || []);
@@ -442,7 +445,13 @@ export default function AttendanceLog() {
     const d = new Date(t);
     return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('en-GB', { timeZone: IST_TIMEZONE || 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
   };
-  const openPreview = (item, photoUrl) => {
+  const openPreview = (rawItem, photoUrl) => {
+    // A check-in that arrived live may not carry its attendance id yet: take it (and the stored time) from the day's roster
+    let item = rawItem;
+    if (!rawItem.attendance_id && !rawItem.id) {
+      const rosterRow = dailyDetails.presentEmployees.find((p) => p.user_id === rawItem.user_id && (!rawItem.date || !p.date || String(p.date).slice(0, 10) === String(rawItem.date).slice(0, 10)));
+      if (rosterRow) item = { ...rawItem, attendance_id: rosterRow.id, punch_in_time: rosterRow.check_in_time || rawItem.punch_in_time, check_in_time: rosterRow.check_in_time || rawItem.check_in_time, status_override: rosterRow.status_override };
+    }
     const punchTime = item.punch_in_time || item.check_in_time || item.daily_photo_timestamp || null;
     setPreviewModal({ isOpen: true, punch: { ...item, ...(photoUrl ? { photo_url: photoUrl } : {}), punch_in_time: punchTime, check_in_time: punchTime } });
     setAdjust({ time: toISTHm(punchTime), status: isLateRow(item) ? 'Late' : 'Present', note: '', saving: false, error: '', saved: '' });

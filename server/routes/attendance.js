@@ -658,21 +658,31 @@ router.post('/check-in', authenticateToken, async (req, res) => {
       }
     }
 
+    // The time actually stored (an approved late request back-dates it to when the request was raised)
+    let storedCheckIn = new Date();
+    try {
+      const [[stored]] = await pool.query('SELECT check_in_time FROM attendance WHERE id = ?', [result.insertId]);
+      if (stored?.check_in_time) storedCheckIn = new Date(stored.check_in_time);
+    } catch { /* fall back to now */ }
+
     // Emit real-time WebSocket event AFTER DB commit and photo persistence
     try {
-      const punchPhotoUrl = photoSaveRes?.photoId 
+      const punchPhotoUrl = photoSaveRes?.photoId
         ? `/api/attendance/punch-in-photo/${photoSaveRes.photoId}`
         : (image ? `/api/attendance/daily-photo/${userId}/${todayStr}` : null);
 
       emitToRoles(['Admin', 'HR'], 'attendance:punch-in', {
         userId,
         user_id: userId,
+        // Admin/HR need the record id to correct the check-in from the live feed
+        attendance_id: result.insertId,
+        photo_id: photoSaveRes?.photoId || null,
         employee_id: currentUser.employee_id,
         full_name: currentUser.full_name,
         role: currentUser.role,
         designation: currentUser.designation,
-        check_in_time: new Date().toISOString(),
-        punch_in_time: new Date().toISOString(),
+        check_in_time: storedCheckIn.toISOString(),
+        punch_in_time: storedCheckIn.toISOString(),
         status: attendanceStatus,
         isLate: attendanceStatus === 'Late',
         date: todayStr,
