@@ -1,66 +1,59 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  CheckSquare, Clock, CheckCircle2, AlertCircle, MessageSquare, Loader2, Send, Filter,
-  Sparkles, AlertTriangle, RefreshCw, Save, X, ListChecks, History, Inbox, CalendarDays
+  CheckSquare, Clock, CheckCircle2, AlertCircle, MessageSquare, Send, Filter,
+  AlertTriangle, RefreshCw, Save, X, ListChecks, History, Inbox, CalendarDays
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
+import {
+  PageHeader, Card, Button, IconButton, Badge, Callout, EmptyState as UIEmptyState, Skeleton,
+  Toolbar, FIELD, cn
+} from '../../components/ui';
 
 // ---------- module-level presentation helpers ----------
 
-const CARD_CLS = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
-const FOCUS_CLS = 'cursor-pointer focus-visible:outline-2 focus-visible:outline-[#246BDE]';
-const SELECT_CLS = 'h-9 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
-const PRIMARY_BTN = `inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#246BDE] px-3.5 text-xs font-semibold text-white hover:bg-[#1A56B7] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_CLS}`;
+const FILTER_CLS = cn(FIELD.select, 'w-full sm:w-auto');
 
 const STATUS_STYLES = {
-  Approved: { label: 'Approved', pill: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
-  Completed: { label: 'Approved', pill: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
-  Rejected: { label: 'Rejected', pill: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
-  'Under Review': { label: 'Under Review', pill: 'border-violet-200 bg-violet-50 text-violet-700', dot: 'bg-violet-500' },
-  'In Progress': { label: 'In Progress', pill: 'border-blue-200 bg-blue-50 text-[#1A56B7]', dot: 'bg-[#246BDE]' },
-  Pending: { label: 'Pending', pill: 'border-amber-200 bg-amber-50 text-amber-700', dot: 'bg-amber-500' },
-  Assigned: { label: 'Assigned', pill: 'border-slate-200 bg-slate-50 text-slate-700', dot: 'bg-slate-400' },
+  Approved: { label: 'Approved', tone: 'success' },
+  Completed: { label: 'Approved', tone: 'success' },
+  Rejected: { label: 'Rejected', tone: 'danger' },
+  'Under Review': { label: 'Under Review', tone: 'info' },
+  'In Progress': { label: 'In Progress', tone: 'brand' },
+  Pending: { label: 'Pending', tone: 'warning' },
+  Assigned: { label: 'Assigned', tone: 'neutral' },
 };
 
 function StatusPill({ status }) {
   const s = STATUS_STYLES[status] || STATUS_STYLES.Assigned;
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${s.pill}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
-      {s.label}
-    </span>
-  );
+  return <Badge tone={s.tone} dot>{s.label}</Badge>;
 }
 
-const PRIORITY_STYLES = {
-  Urgent: 'border-rose-200 bg-rose-50 text-rose-700',
-  High: 'border-amber-200 bg-amber-50 text-amber-700',
-  Medium: 'border-blue-200 bg-blue-50 text-[#1A56B7]',
+// High / Urgent = danger, Medium = warning (gold), Low / other = neutral
+const PRIORITY_TONES = {
+  Urgent: 'danger',
+  High: 'danger',
+  Medium: 'warning',
 };
 
 function EmptyState({ title, hint }) {
   return (
-    <div className={`${CARD_CLS} flex flex-col items-center justify-center px-6 py-14 text-center`}>
-      <div className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
-        <Inbox size={18} />
-      </div>
-      <p className="mt-3 text-sm font-semibold text-[#0F172A]">{title}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
-    </div>
+    <Card>
+      <UIEmptyState icon={Inbox} title={title} description={hint} />
+    </Card>
   );
 }
 
 function CardSkeleton() {
   return (
-    <div className={`${CARD_CLS} space-y-3 p-5`}>
-      <div className="h-4 w-24 animate-pulse rounded-lg bg-slate-100" />
-      <div className="h-5 w-2/3 animate-pulse rounded-lg bg-slate-100" />
-      <div className="h-12 w-full animate-pulse rounded-lg bg-slate-100" />
-      <div className="h-8 w-1/3 animate-pulse rounded-lg bg-slate-100" />
-    </div>
+    <Card className="space-y-3 p-5">
+      <Skeleton className="h-4 w-24" />
+      <Skeleton className="h-5 w-2/3" />
+      <Skeleton className="h-12 w-full" />
+      <Skeleton className="h-8 w-1/3" />
+    </Card>
   );
 }
 
@@ -328,112 +321,105 @@ export default function Tasks() {
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedTaskForReport, submitting]);
 
+
   const tabBtn = (active) =>
-    `inline-flex h-9 items-center gap-2 rounded-md px-3 text-xs transition-colors ${FOCUS_CLS} ${active ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'text-slate-200 hover:bg-white/10'}`;
+    cn(
+      'inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150',
+      'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+      active ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
+    );
   const tabChip = (active) =>
-    `rounded-full px-1.5 py-px text-[10px] font-semibold tabular-nums ${active ? 'bg-blue-50 text-[#1A56B7]' : 'bg-white/15 text-white'}`;
+    cn('rounded-full px-1.5 text-[11px] font-semibold tabular-nums', active ? 'bg-brand-50 text-brand-600' : 'bg-surface/70 text-ink-3');
 
   return (
-    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
+    <div className="flex flex-col gap-6">
 
-      {/* Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
-        <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#246BDE]/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-[#246BDE]/20 blur-3xl" />
-        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0">
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
-              <CheckSquare size={12} />
-              {user?.role === 'Intern' ? 'Intern deliverables & milestones' : 'Employee workflow & deliverables'}
-            </span>
-            <h1 className="mt-2 font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">My tasks</h1>
-            <p className="mt-1 max-w-2xl text-xs text-slate-300 lg:text-sm">
-              Manage assigned deliverables, submit work summaries, and see Admin &amp; HR reviews.
-            </p>
-          </div>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="inline-flex rounded-lg border border-white/15 bg-white/10 p-0.5" role="tablist" aria-label="Task views">
+      <PageHeader
+        eyebrow={user?.role === 'Intern' ? 'Intern deliverables & milestones' : 'Employee workflow & deliverables'}
+        title="My tasks"
+        description="Manage assigned deliverables, submit work summaries, and see Admin & HR reviews."
+        actions={
+          <Button icon={Send} onClick={() => handleOpenSubmission(null)} className="w-full sm:w-auto">
+            Submit work report
+          </Button>
+        }
+        tabs={
+          <div className="max-w-full overflow-x-auto">
+            <div className="inline-flex items-center gap-0.5 rounded-control bg-muted p-0.5" role="tablist" aria-label="Task views">
               <button type="button" role="tab" aria-selected={activeTab === 'tasks'} onClick={() => setActiveTab('tasks')} className={tabBtn(activeTab === 'tasks')}>
-                <ListChecks size={14} />
+                <ListChecks size={14} aria-hidden="true" />
                 Assigned tasks
                 <span className={tabChip(activeTab === 'tasks')}>{filteredTasks.length}</span>
               </button>
               <button type="button" role="tab" aria-selected={activeTab === 'reports'} onClick={() => setActiveTab('reports')} className={tabBtn(activeTab === 'reports')}>
-                <History size={14} />
+                <History size={14} aria-hidden="true" />
                 Submissions &amp; remarks
                 <span className={tabChip(activeTab === 'reports')}>{filteredReports.length}</span>
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => handleOpenSubmission(null)}
-              className={`inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white hover:bg-[#1A56B7] sm:w-auto ${FOCUS_CLS}`}
-            >
-              <Send size={15} />
-              Submit work report
-            </button>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Messages */}
       {message.text && (
-        <div
-          role={message.type === 'error' ? 'alert' : 'status'}
-          className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${message.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}
+        <Callout
+          tone={message.type === 'error' ? 'danger' : message.type === 'info' ? 'info' : 'success'}
+          icon={message.type === 'error' ? AlertTriangle : CheckCircle2}
         >
-          {message.type === 'error' ? <AlertTriangle size={16} className="shrink-0" /> : <CheckCircle2 size={16} className="shrink-0" />}
-          <span>{message.text}</span>
-        </div>
+          {message.text}
+        </Callout>
       )}
 
       {/* Filter toolbar */}
-      <div className={`${CARD_CLS} flex flex-col gap-3 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center`}>
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-          <Filter size={14} className="text-[#246BDE]" />
-          <span>Filters</span>
-        </div>
-        <label htmlFor="tasks-date-filter" className="sr-only">Timeline</label>
-        <select id="tasks-date-filter" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} className={`${SELECT_CLS} cursor-pointer`}>
-          <option value="all">All time</option>
-          <option value="today">Today</option>
-          <option value="7days">Last 7 days</option>
-          <option value="1month">Last 1 month</option>
-          <option value="specific">Specific date</option>
-        </select>
+      <Card>
+        <Toolbar className="border-b-0">
+          <span className="mr-1 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-3">
+            <Filter size={14} aria-hidden="true" />
+            Filters
+          </span>
+          <label htmlFor="tasks-date-filter" className="sr-only">Timeline</label>
+          <select id="tasks-date-filter" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} className={FILTER_CLS}>
+            <option value="all">All time</option>
+            <option value="today">Today</option>
+            <option value="7days">Last 7 days</option>
+            <option value="1month">Last 1 month</option>
+            <option value="specific">Specific date</option>
+          </select>
 
-        {dateFilter === 'specific' && (
-          <>
-            <label htmlFor="tasks-specific-date" className="sr-only">Specific date</label>
-            <input id="tasks-specific-date" type="date" value={specificDate} onChange={(e) => setSpecificDate(e.target.value)} className={SELECT_CLS} />
-          </>
-        )}
+          {dateFilter === 'specific' && (
+            <>
+              <label htmlFor="tasks-specific-date" className="sr-only">Specific date</label>
+              <input id="tasks-specific-date" type="date" value={specificDate} onChange={(e) => setSpecificDate(e.target.value)} className={cn(FIELD.input, 'w-full sm:w-auto')} />
+            </>
+          )}
 
-        {activeTab === 'tasks' && (
-          <>
-            <label htmlFor="tasks-status-filter" className="sr-only">Status</label>
-            <select id="tasks-status-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={`${SELECT_CLS} cursor-pointer`}>
-              <option value="all">All statuses</option>
-              <option value="assigned">Assigned</option>
-              <option value="in progress">In Progress</option>
-              <option value="under review">Under Review</option>
-              <option value="approved">Approved</option>
-              <option value="pending">Pending</option>
-            </select>
-          </>
-        )}
-      </div>
+          {activeTab === 'tasks' && (
+            <>
+              <label htmlFor="tasks-status-filter" className="sr-only">Status</label>
+              <select id="tasks-status-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={FILTER_CLS}>
+                <option value="all">All statuses</option>
+                <option value="assigned">Assigned</option>
+                <option value="in progress">In Progress</option>
+                <option value="under review">Under Review</option>
+                <option value="approved">Approved</option>
+                <option value="pending">Pending</option>
+              </select>
+            </>
+          )}
+        </Toolbar>
+      </Card>
 
       {/* Main Tab Content */}
       {activeTab === 'tasks' ? (
         loading ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <CardSkeleton /><CardSkeleton />
           </div>
         ) : filteredTasks.length === 0 ? (
           <EmptyState title="No tasks found" hint="No tasks match the selected date / status filter." />
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:gap-5">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {filteredTasks.map((task) => {
               const draftExists = hasLocalDraft(task.id);
               const isUnderReview = task.status === 'Under Review';
@@ -443,65 +429,57 @@ export default function Tasks() {
               const isAssigned = task.status === 'Assigned' || (!task.status);
 
               return (
-                <div key={task.id} className={`${CARD_CLS} flex flex-col justify-between gap-4 p-5`}>
-                  <div>
+                <Card as="article" key={task.id} className="justify-between">
+                  <div className="p-5">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${PRIORITY_STYLES[task.priority] || 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+                      <Badge tone={PRIORITY_TONES[task.priority] || 'neutral'}>
                         {task.priority} priority
-                      </span>
+                      </Badge>
                       <StatusPill status={task.status} />
                     </div>
 
-                    <h3 className="font-display text-[16px] font-bold text-[#0B1B3A]">{task.title}</h3>
-                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                    <h3 className="font-display text-[15px] font-semibold leading-6 text-ink">{task.title}</h3>
+                    <p className="mt-1 text-[13px] leading-5 text-ink-3">
                       {task.description || 'No description provided.'}
                     </p>
 
                     {draftExists && !isUnderReview && !isApproved && (
-                      <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
-                        <Save size={13} className="shrink-0" />
+                      <div className="mt-3 flex items-center gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-xs font-medium text-ink-2">
+                        <Save size={13} className="shrink-0 text-brand-500" aria-hidden="true" />
                         <span>Unsubmitted draft saved locally. Click Submit task to resume.</span>
                       </div>
                     )}
                   </div>
 
-                  <div className="flex flex-col gap-3 border-t border-slate-100 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-                      <CalendarDays size={13} className="text-slate-400" />
-                      Due: <span className="font-medium tabular-nums text-slate-700">{task.due_date ? new Date(task.due_date).toLocaleDateString() : 'Flexible'}</span>
+                  <div className="flex flex-col gap-3 border-t border-line px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-ink-3">
+                      <CalendarDays size={13} aria-hidden="true" />
+                      Due: <span className="font-medium tabular-nums text-ink-2">{task.due_date ? new Date(task.due_date).toLocaleDateString() : 'Flexible'}</span>
                     </span>
 
                     <div className="flex items-center gap-2">
                       {isAssigned && !draftExists && (
-                        <button type="button" onClick={() => handleOpenSubmission(task)} className={`${PRIMARY_BTN} w-full sm:w-auto`} title="Open completion report console">
-                          <CheckCircle2 size={14} />
+                        <Button size="sm" icon={CheckCircle2} onClick={() => handleOpenSubmission(task)} className="w-full sm:w-auto" title="Open completion report console">
                           Mark as completed
-                        </button>
+                        </Button>
                       )}
 
                       {(isInProgress || isPending || (isAssigned && draftExists)) && (
-                        <button type="button" onClick={() => handleOpenSubmission(task)} className={`${PRIMARY_BTN} w-full sm:w-auto`} title="Open submission console and submit your work">
-                          <Send size={14} />
+                        <Button size="sm" icon={Send} onClick={() => handleOpenSubmission(task)} className="w-full sm:w-auto" title="Open submission console and submit your work">
                           Submit task
-                        </button>
+                        </Button>
                       )}
 
                       {isUnderReview && (
-                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-[11px] font-medium text-violet-700">
-                          <Clock size={13} />
-                          Under review · awaiting Admin/HR
-                        </span>
+                        <Badge tone="info" icon={Clock}>Under review · awaiting Admin/HR</Badge>
                       )}
 
                       {isApproved && (
-                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-medium text-emerald-700">
-                          <CheckCircle2 size={13} />
-                          Approved &amp; verified
-                        </span>
+                        <Badge tone="success" icon={CheckCircle2}>Approved &amp; verified</Badge>
                       )}
                     </div>
                   </div>
-                </div>
+                </Card>
               );
             })}
           </div>
@@ -518,49 +496,46 @@ export default function Tasks() {
               const displayStatus = isApproved ? 'Approved' : (isRejected ? 'Rejected' : 'Under Review');
 
               return (
-                <div key={rep.id} className={CARD_CLS}>
-                  <div className="flex flex-col gap-2 border-b border-slate-100 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <Card as="article" key={rep.id}>
+                  <div className="flex flex-col gap-2 border-b border-line px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-display text-[15px] font-bold text-[#0B1B3A]">{rep.task_title || 'General Standup / Report'}</span>
+                        <h3 className="font-display text-[15px] font-semibold leading-6 text-ink">{rep.task_title || 'General Standup / Report'}</h3>
                         <StatusPill status={displayStatus} />
                       </div>
-                      <span className="text-[11px] text-slate-500">Submission ID: #{rep.id}</span>
+                      <p className="mt-0.5 text-xs text-ink-3">Submission ID: #{rep.id}</p>
                     </div>
-                    <span className="text-[11px] tabular-nums text-slate-500">
+                    <span className="shrink-0 text-xs tabular-nums text-ink-3">
                       {new Date(rep.created_at).toLocaleString()}
                     </span>
                   </div>
 
-                  <div className="space-y-3 px-5 py-4">
-                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-slate-700">{rep.report_text}</p>
+                  <div className="space-y-3 p-5">
+                    <p className="whitespace-pre-wrap text-sm leading-6 text-ink-2">{rep.report_text}</p>
 
                     {rep.admin_remarks ? (
-                      <div className={`space-y-1 rounded-lg border px-4 py-3 text-xs ${isApproved ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : isRejected ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-sky-200 bg-sky-50 text-sky-900'}`}>
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold">
-                          <MessageSquare size={14} />
-                          <span>Admin &amp; HR remarks (from {rep.remarked_by_name || 'Management'}):</span>
-                        </div>
-                        <p className="leading-relaxed">{rep.admin_remarks}</p>
-                      </div>
+                      <Callout
+                        tone={isApproved ? 'success' : isRejected ? 'danger' : 'info'}
+                        icon={MessageSquare}
+                        title={`Admin & HR remarks (from ${rep.remarked_by_name || 'Management'}):`}
+                      >
+                        {rep.admin_remarks}
+                      </Callout>
                     ) : isApproved ? (
-                      <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-                        <CheckCircle2 size={16} className="shrink-0" />
-                        <span>Deliverable approved &amp; verified by Admin / HR {rep.remarked_by_name ? `(${rep.remarked_by_name})` : ''}.</span>
-                      </div>
+                      <Callout tone="success" icon={CheckCircle2}>
+                        Deliverable approved &amp; verified by Admin / HR {rep.remarked_by_name ? `(${rep.remarked_by_name})` : ''}.
+                      </Callout>
                     ) : isRejected ? (
-                      <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
-                        <AlertTriangle size={16} className="shrink-0" />
-                        <span>Submission rejected by Admin / HR. Please review instructions and submit an updated report.</span>
-                      </div>
+                      <Callout tone="danger" icon={AlertTriangle}>
+                        Submission rejected by Admin / HR. Please review instructions and submit an updated report.
+                      </Callout>
                     ) : (
-                      <div className="flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-4 py-3 text-xs font-medium text-violet-700">
-                        <Clock size={14} className="shrink-0" />
-                        <span>Under review · awaiting feedback and approval from Admin / HR.</span>
-                      </div>
+                      <Callout tone="neutral" icon={Clock}>
+                        Under review · awaiting feedback and approval from Admin / HR.
+                      </Callout>
                     )}
                   </div>
-                </div>
+                </Card>
               );
             })
           )}
@@ -570,48 +545,42 @@ export default function Tasks() {
       {/* Submission dialog */}
       {selectedTaskForReport && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4"
+          className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4"
           onMouseDown={(e) => { if (e.target === e.currentTarget && !submitting) setSelectedTaskForReport(null); }}
         >
-          <div role="dialog" aria-modal="true" aria-labelledby="task-submit-title" className="shm-menu flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl">
-            <div className="flex items-center justify-between gap-3 px-5 py-4 text-white sm:px-6" style={{ background: 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)' }}>
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15">
-                  <Send size={18} />
-                </div>
+          <div role="dialog" aria-modal="true" aria-labelledby="task-submit-title" className="shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:max-w-[640px] sm:rounded-card">
+            <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+                  <CheckSquare size={18} />
+                </span>
                 <div className="min-w-0">
-                  <h3 id="task-submit-title" className="truncate font-display text-lg font-bold">{selectedTaskForReport.title}</h3>
-                  <p className="text-xs text-slate-300">Task submission · your draft is saved as you type</p>
+                  <h3 id="task-submit-title" className="truncate font-display text-base font-semibold leading-6 text-ink">{selectedTaskForReport.title}</h3>
+                  <p className="mt-0.5 text-[13px] leading-5 text-ink-3">Task submission · your draft is saved as you type</p>
                 </div>
               </div>
-              <button
-                type="button"
+              <IconButton
+                icon={X}
+                size="sm"
                 onClick={() => setSelectedTaskForReport(null)}
-                aria-label="Close (draft is preserved)"
-                title="Close console (Draft is preserved)"
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white ${FOCUS_CLS}`}
-              >
-                <X size={18} />
-              </button>
+                label="Close (draft is preserved)"
+              />
             </div>
 
             <form onSubmit={handleSubmitReport} className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
                 {modalError && (
-                  <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
-                    <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                    <span>{modalError}</span>
-                  </div>
+                  <Callout tone="danger" icon={AlertCircle}>{modalError}</Callout>
                 )}
 
                 <div>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <label htmlFor="task-report-text" className="text-xs font-semibold text-slate-700">
-                      Work done summary <span className="text-rose-600">*</span>
+                    <label htmlFor="task-report-text" className="text-[13px] font-medium text-ink-2">
+                      Work done summary <span className="text-danger-600" aria-hidden="true">*</span>
                     </label>
                     {draftSavedTime && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
-                        <Save size={11} className="text-emerald-600" />
+                      <span className="inline-flex items-center gap-1 text-xs text-ink-3">
+                        <Save size={12} className="text-success-600" aria-hidden="true" />
                         Draft saved ({draftSavedTime})
                       </span>
                     )}
@@ -624,47 +593,36 @@ export default function Tasks() {
                     value={reportText}
                     onChange={handleTextChange}
                     placeholder="Detail all features completed, test results, pull requests, repository branches, and artifacts..."
-                    className="w-full resize-none rounded-lg border border-slate-200 bg-[#F8FAFC] p-3 text-[13px] leading-relaxed text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
+                    className={cn(FIELD.textarea, 'resize-none')}
                   />
-                  <div className="mt-1 text-right text-[11px] tabular-nums text-slate-400">{reportText.length}/5000</div>
+                  <div className="mt-1.5 flex items-center justify-between gap-3 text-xs text-ink-3">
+                    <span>Include links, branches and test results where relevant.</span>
+                    <span className="tabular-nums">{reportText.length}/5000</span>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex flex-col-reverse gap-3 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-                <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-                  <Sparkles size={12} className="text-violet-500" />
-                  Status after submit: <strong className="font-semibold text-violet-700">Under Review</strong>
+              <div className="flex flex-col-reverse gap-3 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="inline-flex items-center gap-2 text-xs text-ink-3">
+                  Status after submit: <Badge tone="info" size="xs">Under Review</Badge>
                 </div>
                 <div className="flex gap-2">
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
                     onClick={() => setSelectedTaskForReport(null)}
-                    className={`inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:flex-none ${FOCUS_CLS}`}
+                    className="flex-1 sm:flex-none"
                   >
                     Cancel
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="submit"
                     disabled={submitting || !reportText.trim()}
-                    className={`inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white hover:bg-[#1A56B7] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none ${FOCUS_CLS}`}
+                    loading={submitting}
+                    icon={modalError ? RefreshCw : Send}
+                    className="flex-1 sm:flex-none"
                   >
-                    {submitting ? (
-                      <>
-                        <Loader2 size={15} className="animate-spin" />
-                        Submitting...
-                      </>
-                    ) : modalError ? (
-                      <>
-                        <RefreshCw size={15} />
-                        Retry submission
-                      </>
-                    ) : (
-                      <>
-                        <Send size={15} />
-                        Submit task
-                      </>
-                    )}
-                  </button>
+                    {submitting ? 'Submitting...' : modalError ? 'Retry submission' : 'Submit task'}
+                  </Button>
                 </div>
               </div>
             </form>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  X, Edit2, AlertTriangle, Loader2, User, Phone, MapPin, Landmark, IndianRupee, RotateCcw, Check, Mail, BadgeCheck
+  X, Edit2, AlertTriangle, User, Phone, MapPin, Landmark, IndianRupee, RotateCcw, Check, Mail, BadgeCheck
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -11,6 +11,7 @@ import {
 } from '../../utils/validation';
 import { parsePhoneWithCountry, COUNTRY_CODES } from '../../utils/countryCodes';
 import { ProtectedAvatar } from '../../utils/fileClient';
+import { Button, IconButton, Badge, FIELD, cn } from '../ui';
 
 /* ------------------------------------------------------------------ */
 /* Field config                                                        */
@@ -52,31 +53,35 @@ const LABELS = {
 };
 const SALARY = ['basicPay', 'hra', 'pf', 'otherAllowances'];
 
-const fieldBase = 'h-10 w-full rounded-lg border bg-[#F8FAFC] text-[13px] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+// Shared control look (design-system CONTROL minus the border colour, which `ring()` supplies)
+const fieldBase = 'h-9 w-full rounded-control border text-sm text-ink shadow-card outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-4 hover:border-ink-4 focus:border-brand-400 focus:ring-4 focus:ring-brand-500/12';
 // Same look without w-full, for inputs sized inside a flex row (Tailwind v4: w-full would win)
 const fieldInline = fieldBase.replace('w-full ', '');
-const ring = (dirty) => (dirty ? 'border-[#246BDE]/60 bg-blue-50/40' : 'border-slate-200');
+const ring = (dirty) => (dirty ? 'border-brand-400 bg-brand-50/40' : 'border-line-strong');
 
 function Field({ id, label, dirty, required, hint, children }) {
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-700">
-        {label}{required && <span className="text-rose-500" aria-hidden="true">*</span>}
-        {dirty && <span className="ml-auto inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#246BDE]"><span className="h-1.5 w-1.5 rounded-full bg-[#246BDE]" aria-hidden="true" />Changed</span>}
+      <label htmlFor={id} className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-ink-2">
+        {label}{required && <span className="text-danger-600" aria-hidden="true">*</span>}
+        {dirty && <Badge tone="brand" size="xs" dot className="ml-auto">Changed</Badge>}
       </label>
       {children}
-      {hint && <span className="mt-1 block text-[11px] text-slate-400">{hint}</span>}
+      {hint && <span className={cn(FIELD.hint, 'block')}>{hint}</span>}
     </div>
   );
 }
 
 function Group({ icon, title, children, aside }) {
   return (
-    <fieldset className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+    <fieldset className="min-w-0 py-5 first:pt-0 last:pb-0">
       <legend className="sr-only">{title}</legend>
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          {React.createElement(icon, { size: 13, className: 'text-[#246BDE]', 'aria-hidden': true })}{title}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand-50 text-brand-500" aria-hidden="true">
+            {React.createElement(icon, { size: 13 })}
+          </span>
+          {title}
         </h3>
         {aside}
       </div>
@@ -201,43 +206,42 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
   };
 
   const renderUndo = (k) => (d(k) ? (
-    <button type="button" onClick={() => reset(k)} className="mt-1 inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-[#1A56B7]">
+    <button type="button" onClick={() => reset(k)} className="mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded text-xs font-medium text-ink-3 hover:text-brand-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
       <RotateCcw size={11} aria-hidden="true" /> Undo
     </button>
   ) : null);
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}
     >
-      <div role="dialog" aria-modal="true" aria-labelledby="edit-emp-title" className="shm-menu flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-[#F3F6FC] shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="edit-emp-title" className="shm-menu flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
 
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-[#E2E8F0] bg-white px-5 py-4 sm:px-6">
+        <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-50 text-sm font-semibold text-[#1A56B7] ring-1 ring-slate-200">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-50 text-sm font-semibold text-brand-600 ring-1 ring-inset ring-brand-100">
               <ProtectedAvatar src={employee.avatar_url} alt={employee.full_name} fallback={(employee.full_name || 'E').charAt(0).toUpperCase()} className="h-full w-full rounded-full object-cover" />
             </span>
             <div className="min-w-0">
-              <h2 id="edit-emp-title" className="flex items-center gap-2 font-display text-lg font-bold leading-tight text-[#0B1B3A]">
-                <Edit2 size={15} className="text-[#246BDE]" aria-hidden="true" /> Edit employee
+              <h2 id="edit-emp-title" className="flex items-center gap-2 font-display text-base font-semibold leading-6 text-ink">
+                <Edit2 size={15} className="text-brand-500" aria-hidden="true" /> Edit employee
               </h2>
-              <p className="truncate text-xs text-slate-500">{employee.full_name}{employee.employee_id ? ` · ${employee.employee_id}` : ''}</p>
+              <p className="truncate text-[13px] text-ink-3">{employee.full_name}{employee.employee_id ? ` · ${employee.employee_id}` : ''}</p>
             </div>
           </div>
-          <button type="button" onClick={requestClose} disabled={saving} aria-label="Close" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50">
-            <X size={18} aria-hidden="true" />
-          </button>
+          <IconButton icon={X} label="Close" size="sm" onClick={requestClose} disabled={saving} />
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
             {error && (
-              <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
-                <AlertTriangle size={15} className="mt-px shrink-0 text-rose-600" aria-hidden="true" /><span>{error}</span>
+              <div role="alert" className="mb-5 flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
+                <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{error}</span>
               </div>
             )}
+            <div className="divide-y divide-line">
 
             <Group icon={User} title="Profile & role">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -270,7 +274,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
                   hint={isAdmin ? 'Must stay unique across all employees.' : 'Only an Admin can change this.'}
                 >
                   <div className="relative">
-                    <BadgeCheck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <BadgeCheck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
                     <input
                       id="ee-empid"
                       type="text"
@@ -280,7 +284,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
                       value={form.employeeId}
                       onChange={(e) => set({ employeeId: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '') })}
                       placeholder="SHM_001"
-                      className={`${fieldBase} ${ring(d('employeeId'))} pl-9 pr-3 font-mono tracking-wide ${isAdmin ? '' : 'cursor-not-allowed text-slate-500'}`}
+                      className={`${fieldBase} ${ring(d('employeeId'))} pl-9 pr-3 font-mono tracking-wide ${isAdmin ? '' : 'read-only:cursor-not-allowed read-only:bg-subtle read-only:text-ink-3'}`}
                     />
                   </div>
                   {isAdmin && renderUndo('employeeId')}
@@ -292,7 +296,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
               <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="ee-email" label="Email" dirty={d('email')} hint="Used for sign-in and notifications">
                   <div className="relative">
-                    <Mail size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <Mail size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
                     <input id="ee-email" type="email" autoComplete="off" maxLength={150} value={form.email} onChange={(e) => set({ email: e.target.value.replace(/\s/g, '') })} placeholder="name@company.com" className={`${fieldBase} ${ring(d('email'))} pl-9 pr-3`} />
                   </div>
                 </Field>
@@ -320,18 +324,18 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
               icon={MapPin}
               title="Address"
               aside={(
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600">
-                  <input type="checkbox" className="h-3.5 w-3.5 cursor-pointer accent-[#246BDE]" checked={!!form.currentAddress && form.permanentAddress === form.currentAddress} onChange={(e) => set({ permanentAddress: e.target.checked ? form.currentAddress : baseline.permanentAddress === form.currentAddress ? '' : baseline.permanentAddress })} />
+                <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-medium text-ink-2">
+                  <input type="checkbox" className="h-4 w-4 cursor-pointer rounded accent-brand-500" checked={!!form.currentAddress && form.permanentAddress === form.currentAddress} onChange={(e) => set({ permanentAddress: e.target.checked ? form.currentAddress : baseline.permanentAddress === form.currentAddress ? '' : baseline.permanentAddress })} />
                   Permanent same as current
                 </label>
               )}
             >
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="ee-cur" label="Current address" dirty={d('currentAddress')}>
-                  <textarea id="ee-cur" rows={3} maxLength={500} value={form.currentAddress} onChange={(e) => set({ currentAddress: e.target.value })} className={`${fieldBase.replace('h-10 ', '')} ${ring(d('currentAddress'))} resize-none px-3 py-2 leading-relaxed`} />
+                  <textarea id="ee-cur" rows={3} maxLength={500} value={form.currentAddress} onChange={(e) => set({ currentAddress: e.target.value })} className={`${fieldBase.replace('h-9 ', '')} ${ring(d('currentAddress'))} resize-none px-3 py-2 leading-relaxed`} />
                 </Field>
                 <Field id="ee-perm" label="Permanent address" dirty={d('permanentAddress')}>
-                  <textarea id="ee-perm" rows={3} maxLength={500} value={form.permanentAddress} onChange={(e) => set({ permanentAddress: e.target.value })} className={`${fieldBase.replace('h-10 ', '')} ${ring(d('permanentAddress'))} resize-none px-3 py-2 leading-relaxed`} />
+                  <textarea id="ee-perm" rows={3} maxLength={500} value={form.permanentAddress} onChange={(e) => set({ permanentAddress: e.target.value })} className={`${fieldBase.replace('h-9 ', '')} ${ring(d('permanentAddress'))} resize-none px-3 py-2 leading-relaxed`} />
                 </Field>
               </div>
             </Group>
@@ -354,13 +358,13 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
               <Group
                 icon={IndianRupee}
                 title="Monthly salary"
-                aside={<span className="text-[11px] text-slate-500">Gross <strong className="font-display text-[13px] font-bold tabular-nums text-[#0B1B3A]">₹{gross.toLocaleString('en-IN')}</strong> · Net <span className="tabular-nums">₹{net.toLocaleString('en-IN')}</span></span>}
+                aside={<span className="text-[13px] text-ink-3">Gross <strong className="font-display text-sm font-bold tabular-nums text-ink">₹{gross.toLocaleString('en-IN')}</strong> · Net <span className="tabular-nums">₹{net.toLocaleString('en-IN')}</span></span>}
               >
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {SALARY.map((k) => (
                     <Field key={k} id={`ee-${k}`} label={LABELS[k]} dirty={d(k)}>
                       <div className="relative">
-                        <IndianRupee size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                        <IndianRupee size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
                         <input id={`ee-${k}`} type="number" min="0" inputMode="numeric" value={form[k]} onChange={(e) => set({ [k]: e.target.value })} className={`${fieldBase} ${ring(d(k))} pl-7 pr-2 font-mono tabular-nums`} />
                       </div>
                     </Field>
@@ -368,31 +372,31 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
                 </div>
               </Group>
             )}
+            </div>
           </div>
 
           {/* Footer */}
-          <div className="border-t border-[#E2E8F0] bg-white px-4 py-3 sm:px-6">
+          <div className="border-t border-line bg-subtle px-5 py-3">
             {confirmDiscard ? (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" role="alertdialog" aria-label="Discard changes?">
-                <p className="text-xs font-medium text-amber-800">Discard {changed.length} unsaved change{changed.length === 1 ? '' : 's'}?</p>
+                <p className="text-[13px] font-medium text-warning-700">Discard {changed.length} unsaved change{changed.length === 1 ? '' : 's'}?</p>
                 <div className="flex gap-2">
-                  <button type="button" autoFocus onClick={() => setConfirmDiscard(false)} className="h-10 flex-1 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 hover:bg-slate-50 sm:flex-none">Keep editing</button>
-                  <button type="button" onClick={onClose} className="h-10 flex-1 cursor-pointer rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 sm:flex-none">Discard</button>
+                  <Button variant="secondary" autoFocus onClick={() => setConfirmDiscard(false)} className="flex-1 sm:flex-none">Keep editing</Button>
+                  <Button variant="danger" onClick={onClose} className="flex-1 sm:flex-none">Discard</Button>
                 </div>
               </div>
             ) : (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-slate-500" aria-live="polite">
+                <p className="text-[13px] text-ink-3" aria-live="polite">
                   {isDirty
-                    ? <><strong className="font-semibold text-[#1A56B7]">{changed.length} change{changed.length === 1 ? '' : 's'}</strong>: {changed.map((k) => LABELS[k]).join(', ')}</>
+                    ? <><strong className="font-semibold text-brand-600">{changed.length} change{changed.length === 1 ? '' : 's'}</strong>: {changed.map((k) => LABELS[k]).join(', ')}</>
                     : 'No changes yet'}
                 </p>
                 <div className="flex gap-2">
-                  <button type="button" onClick={requestClose} disabled={saving} className="h-10 flex-1 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 sm:flex-none">Cancel</button>
-                  <button type="submit" disabled={!isDirty || saving} aria-busy={saving} className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none">
-                    {saving ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
+                  <Button variant="secondary" onClick={requestClose} disabled={saving} className="flex-1 sm:flex-none">Cancel</Button>
+                  <Button type="submit" disabled={!isDirty || saving} aria-busy={saving} loading={saving} icon={Check} className="flex-1 sm:flex-none">
                     {saving ? 'Saving…' : isDirty ? `Save ${changed.length} change${changed.length === 1 ? '' : 's'}` : 'Save changes'}
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}

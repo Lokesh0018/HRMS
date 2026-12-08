@@ -3,27 +3,29 @@ import { useNavigate } from 'react-router-dom';
 import { BellRing, X, CheckCircle2, AlertTriangle, Info, Loader2, Clock, CalendarDays, ShieldCheck, Megaphone } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
+import { buttonClass } from '../ui';
 import { enablePush, syncPushForCurrentUser, syncNativePushForCurrentUser, shouldShowPushPrompt, dismissPushPrompt, RETURN_KEY } from '../../utils/push';
 
 const TOAST_MS = 7000;
 const TONE = {
-  success: { icon: CheckCircle2, cls: 'text-emerald-600 bg-emerald-50 ring-emerald-100' },
-  error: { icon: AlertTriangle, cls: 'text-rose-600 bg-rose-50 ring-rose-100' },
-  warning: { icon: AlertTriangle, cls: 'text-amber-600 bg-amber-50 ring-amber-100' },
-  info: { icon: Info, cls: 'text-[#246BDE] bg-blue-50 ring-blue-100' }
+  success: { icon: CheckCircle2, cls: 'text-success-700', accent: 'bg-success-600' },
+  error: { icon: AlertTriangle, cls: 'text-danger-700', accent: 'bg-danger-600' },
+  warning: { icon: AlertTriangle, cls: 'text-warning-700', accent: 'bg-warning-600' },
+  info: { icon: Info, cls: 'text-brand-500', accent: 'bg-brand-500' }
 };
 
 function Toast({ t, onClose, onOpen }) {
   const tone = TONE[t.type] || TONE.info;
   const Icon = tone.icon;
   return (
-    <div role="status" className="pointer-events-auto flex w-full items-start gap-3 rounded-xl border border-[#E2E8F0] bg-white p-3.5 shadow-[0_12px_32px_-12px_rgba(7,21,47,0.35)]">
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ring-1 ${tone.cls}`}><Icon size={17} aria-hidden="true" /></span>
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 cursor-pointer text-left">
-        <p className="text-[13px] font-semibold text-[#0F172A]">{t.title}</p>
-        {t.body && <p className="mt-0.5 text-xs leading-snug text-slate-600">{t.body}</p>}
+    <div role="status" className="shm-menu pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-card border border-line bg-surface py-3 pl-4 pr-2.5 shadow-pop">
+      <span className={`absolute inset-y-0 left-0 w-1 ${tone.accent}`} aria-hidden="true" />
+      <Icon size={18} className={`mt-px shrink-0 ${tone.cls}`} aria-hidden="true" />
+      <button type="button" onClick={onOpen} className="min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
+        <p className="text-sm font-semibold leading-5 text-ink">{t.title}</p>
+        {t.body && <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{t.body}</p>}
       </button>
-      <button type="button" onClick={onClose} aria-label="Dismiss notification" className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+      <button type="button" onClick={onClose} aria-label="Dismiss notification" className="-mt-0.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-control text-ink-3 transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
         <X size={15} aria-hidden="true" />
       </button>
     </div>
@@ -39,25 +41,25 @@ function PermissionPrompt({ onEnable, onLater, busy, error }) {
   ];
   return (
     <div className="fixed inset-x-0 bottom-0 z-[9998] flex justify-center p-3 sm:bottom-4 sm:right-4 sm:left-auto sm:p-0">
-      <div role="dialog" aria-labelledby="push-prompt-title" className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)]">
-        <div className="flex items-center gap-3 px-5 py-4 text-white" style={{ background: 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)' }}>
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15"><BellRing size={19} aria-hidden="true" /></span>
-          <div>
-            <h2 id="push-prompt-title" className="font-display text-[16px] font-bold">Stay updated with HRMS</h2>
-            <p className="text-xs text-slate-300">Instant alerts on this device, even when HRMS is closed.</p>
+      <div role="dialog" aria-labelledby="push-prompt-title" className="shm-menu w-full max-w-sm overflow-hidden rounded-card border border-line bg-surface shadow-pop">
+        <div className="flex items-start gap-3 px-4 pt-4">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500"><BellRing size={18} aria-hidden="true" /></span>
+          <div className="min-w-0">
+            <h2 id="push-prompt-title" className="font-display text-[15px] font-semibold leading-6 text-ink">Stay updated with HRMS</h2>
+            <p className="text-[13px] leading-5 text-ink-3">Instant alerts on this device, even when HRMS is closed.</p>
           </div>
         </div>
-        <ul className="space-y-2 px-5 py-4">
+        <ul className="space-y-1.5 px-4 pb-4 pt-3 sm:pl-16">
           {items.map(([Icon, label]) => (
-            <li key={label} className="flex items-center gap-2.5 text-[13px] text-slate-700">
-              {React.createElement(Icon, { size: 15, className: 'shrink-0 text-[#246BDE]', 'aria-hidden': true })}{label}
+            <li key={label} className="flex items-center gap-2 text-[13px] text-ink-2">
+              {React.createElement(Icon, { size: 14, className: 'shrink-0 text-ink-4', 'aria-hidden': true })}{label}
             </li>
           ))}
         </ul>
-        {error && <p role="alert" className="mx-5 mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onLater} disabled={busy} className="inline-flex h-10 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50">Maybe later</button>
-          <button type="button" onClick={onEnable} disabled={busy} className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white hover:bg-[#1A56B7] disabled:opacity-60">
+        {error && <p role="alert" className="mx-4 mb-3 rounded-control border border-danger-200 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-700">{error}</p>}
+        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-4 py-3 sm:flex-row sm:justify-end">
+          <button type="button" onClick={onLater} disabled={busy} className={buttonClass({ variant: 'ghost', size: 'sm' })}>Maybe later</button>
+          <button type="button" onClick={onEnable} disabled={busy} className={buttonClass({ variant: 'primary', size: 'sm' })}>
             {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <BellRing size={14} aria-hidden="true" />}Enable notifications
           </button>
         </div>

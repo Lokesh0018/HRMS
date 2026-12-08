@@ -6,11 +6,9 @@ import EmployeeDetailsDrawer from './EmployeeDetailsDrawer';
 import EditEmployeeModal from '../../components/modals/EditEmployeeModal';
 import TerminateEmployeeModal from '../../components/modals/TerminateEmployeeModal';
 import {
-  Users, Search, Filter, ShieldCheck,
-  FileText, KeyRound, AlertTriangle, X,
-  CheckCircle, Loader2, Edit2, UserX, Copy, Check,
-  ExternalLink, Cpu, Globe, Mail, Eye, Paperclip, Calendar, Clock,
-  CheckCircle2, Sparkles, UserCheck, ShieldAlert, UserPlus, Building2, Home, ArrowRight, ChevronLeft, ChevronRight, Trash2
+  Users, Search, FileText, KeyRound, AlertTriangle, X, Edit2, UserX, Copy, Check,
+  ExternalLink, Cpu, Globe, Eye, Paperclip, CheckCircle2, UserCheck, UserPlus,
+  Building2, Home, ArrowRight, ChevronLeft, ChevronRight, Trash2
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -20,6 +18,10 @@ import {
   viewProtectedFile,
   downloadProtectedFile
 } from '../../utils/fileClient';
+import {
+  PageHeader, Card, CardHeader, CardFooter, StatCard, Button, IconButton, Badge,
+  EmptyState, SkeletonRows, Toolbar, THead, TH, TR, TD, TABLE, FIELD, cn
+} from '../../components/ui';
 import './employeeDirectory.css';
 
 /* ------------------------------------------------------------------ */
@@ -34,48 +36,30 @@ const ROLE_FILTERS = [
   { value: 'HR', label: 'HR' }
 ];
 
-const ROLE_TONE = {
-  Staff: 'bg-blue-50 text-[#1A56B7] border-blue-100',
-  Intern: 'bg-sky-50 text-sky-700 border-sky-100',
-  HR: 'bg-indigo-50 text-indigo-700 border-indigo-100',
-  Accountant: 'bg-teal-50 text-teal-700 border-teal-100'
-};
+// Role -> Badge tone (SHM brand family; navy for HR)
+const ROLE_TONE = { Staff: 'brand', Intern: 'info', HR: 'navy', Accountant: 'neutral' };
 
-const STATUS_STYLE = {
-  Terminated: { cls: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
-  Pending: { cls: 'border-amber-200 bg-amber-50 text-amber-800', dot: 'bg-amber-400' },
-  Locked: { cls: 'border-amber-200 bg-amber-50 text-amber-800', dot: 'bg-amber-500' },
-  Active: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' }
-};
+// Status -> Badge tone (always labelled)
+const STATUS_TONE = { Terminated: 'danger', Pending: 'warning', Locked: 'warning', Active: 'success' };
 
 const DIR_PAGE_SIZE = 25;
 const isPendingEmp = (emp) => emp.status === 'Pending' || emp.status === 'Registered';
 
 function StatusPill({ emp }) {
   const key = emp.status === 'Terminated' ? 'Terminated' : emp.status === 'Locked' ? 'Locked' : isPendingEmp(emp) ? 'Pending' : 'Active';
-  const s = STATUS_STYLE[key];
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${s.cls}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} aria-hidden="true" />
-      {key}
-    </span>
-  );
+  return <Badge tone={STATUS_TONE[key]} dot>{key}</Badge>;
 }
 
 function RoleChip({ role }) {
-  return (
-    <span className={`inline-flex rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold ${ROLE_TONE[role] || 'border-slate-200 bg-slate-50 text-slate-600'}`}>
-      {role}
-    </span>
-  );
+  return <Badge tone={ROLE_TONE[role] || 'neutral'} size="xs">{role}</Badge>;
 }
 
 function WorkMode({ mode }) {
   const m = mode || 'Onsite';
   const icon = m === 'Work From Home' ? Home : m === 'Hybrid' ? Globe : Building2;
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 text-xs text-slate-600">
-      {React.createElement(icon, { size: 13, className: 'shrink-0 text-slate-400', 'aria-hidden': true })}
+    <span className="inline-flex max-w-full items-center gap-1.5 text-xs text-ink-2">
+      {React.createElement(icon, { size: 13, className: 'shrink-0 text-ink-4', 'aria-hidden': true })}
       <span className="truncate">{m}</span>
     </span>
   );
@@ -83,9 +67,40 @@ function WorkMode({ mode }) {
 
 function DirAvatar({ emp, size = 'h-9 w-9' }) {
   return (
-    <span className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-50 text-xs font-semibold text-[#1A56B7] ring-1 ring-slate-200`}>
+    <span className={cn(size, 'flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-50 text-xs font-semibold text-brand-600 ring-1 ring-inset ring-brand-100')}>
       <ProtectedAvatar src={emp.avatar_url} alt={emp.full_name} fallback={(emp.full_name || 'E').charAt(0).toUpperCase()} className="h-full w-full rounded-full object-cover" />
     </span>
+  );
+}
+
+// Compact icon-only action (row actions, document rows). Built locally because the shared
+// IconButton's variant colours can't be re-toned per action without class conflicts.
+const ROW_ICON_TONES = {
+  neutral: 'text-ink-3 hover:bg-muted hover:text-ink',
+  brand: 'text-ink-3 hover:bg-brand-50 hover:text-brand-600',
+  view: 'text-brand-500 hover:bg-brand-50 hover:text-brand-600',
+  danger: 'text-ink-3 hover:bg-danger-50 hover:text-danger-600',
+  'danger-strong': 'text-danger-600 hover:bg-danger-50 hover:text-danger-700',
+  'danger-outline': 'border border-danger-200 bg-surface text-danger-600 shadow-card hover:bg-danger-50 hover:text-danger-700'
+};
+
+function RowIconButton({ icon, label, title, tone = 'neutral', size = 'sm', className, ...rest }) {
+  const Icon = icon;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={title || label}
+      className={cn(
+        'flex shrink-0 cursor-pointer items-center justify-center rounded-control transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+        size === 'lg' ? 'h-10 w-10' : 'h-8 w-8',
+        ROW_ICON_TONES[tone],
+        className
+      )}
+      {...rest}
+    >
+      <Icon size={size === 'lg' ? 16 : 14} aria-hidden="true" />
+    </button>
   );
 }
 
@@ -288,363 +303,313 @@ export default function EmployeeDirectory() {
   const lastShown = Math.min(page * DIR_PAGE_SIZE, matchTotal);
   const initialLoad = loading && employees.length === 0;
 
-  // Shared CSS grid for the desktop table header + rows
-  // 6 columns that fit beside the sidebar at xl; Device joins at 2xl
-  const gridColumnsClass = 'grid grid-cols-[minmax(210px,2.2fr)_minmax(150px,1.3fr)_minmax(108px,0.8fr)_minmax(120px,1fr)_216px] 2xl:grid-cols-[minmax(230px,2.2fr)_minmax(160px,1.3fr)_minmax(112px,0.8fr)_minmax(128px,1fr)_minmax(140px,1fr)_216px] items-center gap-4';
-  const iconBtn = 'flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#246BDE]';
+  // Shared overlay + panel look for the directory's own dialogs
+  const overlayCls = 'fixed inset-0 z-[9999] flex items-end justify-center overflow-y-auto bg-brand-950/50 sm:items-center sm:p-4';
+  const panelCls = 'shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:my-auto sm:rounded-card';
+  const segBtn = (on) => cn(
+    'inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+    on ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
+  );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
+    <div className="flex flex-col gap-6">
 
-      {/* ================= Banner ================= */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
-        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
-        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
-
-        <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-          <div className="max-w-2xl space-y-1.5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
-              <Users size={12} className="text-blue-300" aria-hidden="true" />
-              Organization roster
-            </div>
-            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Employee Directory</h1>
-            <p className="text-xs text-slate-300 lg:text-sm">Manage profiles, documents, device bindings and security unlock codes.</p>
+      {/* ================= Page header ================= */}
+      <PageHeader
+        eyebrow="Organization roster"
+        title="Employee directory"
+        description="Manage profiles, documents, device bindings and security unlock codes."
+        actions={
+          <Button icon={UserPlus} onClick={() => setIsAddOpen(true)} aria-haspopup="dialog">
+            Add employee
+          </Button>
+        }
+        tabs={
+          <div role="tablist" aria-label="Directory view" className="inline-flex w-fit items-center gap-0.5 rounded-control bg-muted p-0.5">
+            {[
+              { value: 'active', label: 'Active', count: activeCount },
+              { value: 'past', label: 'Past', count: pastCount }
+            ].map((t) => {
+              const on = activeTab === t.value;
+              return (
+                <button
+                  key={t.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => { setActiveTab(t.value); setDetailsId(null); setPage(1); }}
+                  className={segBtn(on)}
+                >
+                  {t.label}
+                  <span className={cn('rounded-full px-1.5 text-[11px] font-semibold tabular-nums', on ? 'bg-brand-50 text-brand-600' : 'bg-surface/70 text-ink-3')}>{t.count}</span>
+                </button>
+              );
+            })}
           </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-            <div role="tablist" aria-label="Directory view" className="inline-flex rounded-lg border border-white/15 bg-white/10 p-0.5 text-xs">
-              {[
-                { value: 'active', label: 'Active', count: activeCount },
-                { value: 'past', label: 'Past', count: pastCount }
-              ].map((t) => {
-                const on = activeTab === t.value;
-                return (
-                  <button
-                    key={t.value}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    onClick={() => { setActiveTab(t.value); setDetailsId(null); setPage(1); }}
-                    className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-3.5 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${on ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'font-medium text-slate-200 hover:bg-white/10 hover:text-white'}`}
-                  >
-                    {t.label}
-                    <span className={`min-w-[20px] rounded-full px-1.5 text-center text-[10px] font-bold leading-[18px] tabular-nums ${on ? 'bg-[#246BDE] text-white' : 'bg-white/15 text-slate-100'}`}>{t.count}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsAddOpen(true)}
-              aria-haspopup="dialog"
-              className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              <UserPlus size={16} aria-hidden="true" /> Add employee
-            </button>
-          </div>
-        </div>
-      </section>
+        }
+      />
 
       {/* ================= Summary cards ================= */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5" aria-label="Directory summary">
-        {[
-          { label: 'Active employees', value: activeCount, note: pendingCount > 0 ? `${pendingCount} pending onboarding` : 'Currently on the roster', icon: UserCheck, tone: 'bg-emerald-50 text-emerald-600 border-emerald-100' },
-          { label: 'Past / terminated', value: pastCount, note: 'Access revoked', icon: UserX, tone: 'bg-rose-50 text-rose-600 border-rose-100' },
-          { label: 'Device bound', value: boundCount, note: `of ${matchTotal} in this view`, icon: Cpu, tone: 'bg-blue-50 text-[#246BDE] border-blue-100' },
-          { label: 'Work from home', value: wfhCount, note: `of ${matchTotal} in this view`, icon: Home, tone: 'bg-amber-50 text-amber-600 border-amber-100' }
-        ].map((c) => (
-          <div key={c.label} className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{c.label}</span>
-                {initialLoad
-                  ? <span className="mt-1.5 block h-7 w-12 animate-pulse rounded-md bg-slate-100" />
-                  : <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#0F172A]">{c.value}</p>}
-              </div>
-              <span className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border sm:flex ${c.tone}`}>
-                {React.createElement(c.icon, { size: 19, 'aria-hidden': true })}
-              </span>
-            </div>
-            <p className="mt-3 truncate border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">{c.note}</p>
-          </div>
-        ))}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Directory summary">
+        <StatCard label="Active employees" value={activeCount} icon={UserCheck} tone="success" hint={pendingCount > 0 ? `${pendingCount} pending onboarding` : 'Currently on the roster'} loading={initialLoad} />
+        <StatCard label="Past / terminated" value={pastCount} icon={UserX} tone="danger" hint="Access revoked" loading={initialLoad} />
+        <StatCard label="Device bound" value={boundCount} icon={Cpu} tone="brand" hint={`of ${matchTotal} in this view`} loading={initialLoad} />
+        <StatCard label="Work from home" value={wfhCount} icon={Home} tone="navy" hint={`of ${matchTotal} in this view`} loading={initialLoad} />
       </section>
 
       {/* ================= Feedback ================= */}
       {feedback.text && (
-        <div role="status" className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${feedback.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+        <div role="status" className={cn('flex items-start gap-2.5 rounded-card border px-4 py-3 text-[13px] font-medium leading-5', feedback.type === 'error' ? 'border-danger-200 bg-danger-50 text-danger-700' : 'border-success-200 bg-success-50 text-success-700')}>
           {feedback.type === 'error'
-            ? <AlertTriangle size={16} className="shrink-0 text-rose-600" aria-hidden="true" />
-            : <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden="true" />}
+            ? <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            : <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />}
           <span>{feedback.text}</span>
         </div>
       )}
 
       {/* ================= Directory card ================= */}
-      <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <Card className="overflow-hidden">
+        <CardHeader
+          icon={Users}
+          title={activeTab === 'active' ? 'Active employees' : 'Past employees'}
+          description={initialLoad ? 'Loading…' : `Showing ${firstShown}–${lastShown} of ${matchTotal}${matchTotal !== totalForTab ? ` (filtered from ${totalForTab})` : ''}`}
+        />
 
         {/* Toolbar */}
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Users size={18} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{activeTab === 'active' ? 'Active employees' : 'Past employees'}</h2>
-              <p className="mt-0.5 text-xs text-slate-500">{initialLoad ? 'Loading…' : `Showing ${firstShown}–${lastShown} of ${matchTotal}${matchTotal !== totalForTab ? ` (filtered from ${totalForTab})` : ''}`}</p>
-            </div>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-center">
-            <div className="shm-no-scrollbar flex overflow-x-auto rounded-lg bg-slate-100 p-0.5 text-xs" role="radiogroup" aria-label="Filter by role">
-              {ROLE_FILTERS.map((r) => {
-                const on = roleFilter === r.value;
-                return (
-                  <button
-                    key={r.value || 'all'}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => { setRoleFilter(r.value); setPage(1); }}
-                    className={`h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-md px-3 transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${on ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-slate-900'}`}
-                  >
-                    {r.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <label className="relative block w-full sm:w-64">
-              <span className="sr-only">Search employees</span>
-              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search name, ID, email, title…"
-                className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-9 pr-8 text-xs text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
-              />
-              {searchTerm && (
-                <button type="button" onClick={() => setSearchTerm('')} aria-label="Clear search" className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-slate-200/70 hover:text-slate-700">
-                  <X size={13} aria-hidden="true" />
+        <Toolbar className="justify-between gap-3">
+          <div className="shm-no-scrollbar inline-flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto rounded-control bg-muted p-0.5" role="radiogroup" aria-label="Filter by role">
+            {ROLE_FILTERS.map((r) => {
+              const on = roleFilter === r.value;
+              return (
+                <button
+                  key={r.value || 'all'}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => { setRoleFilter(r.value); setPage(1); }}
+                  className={segBtn(on)}
+                >
+                  {r.label}
                 </button>
-              )}
-            </label>
+              );
+            })}
           </div>
-        </div>
 
-        <div className={`transition-opacity duration-200 ${loading && !initialLoad ? 'opacity-60' : 'opacity-100'}`} aria-busy={loading}>
+          <label className="relative block w-full sm:w-72">
+            <span className="sr-only">Search employees</span>
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
+            <input
+              type="search"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search name, ID, email, title…"
+              className={cn(FIELD.input, 'pl-9 pr-8')}
+            />
+            {searchTerm && (
+              <button type="button" onClick={() => setSearchTerm('')} aria-label="Clear search" className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
+                <X size={13} aria-hidden="true" />
+              </button>
+            )}
+          </label>
+        </Toolbar>
+
+        <div className={cn('transition-opacity duration-200', loading && !initialLoad ? 'opacity-60' : 'opacity-100')} aria-busy={loading}>
           {initialLoad ? (
-            <div className="space-y-3 p-5" aria-hidden="true">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-3">
-                  <span className="h-9 w-9 animate-pulse rounded-full bg-slate-100" />
-                  <span className="h-3 flex-1 animate-pulse rounded bg-slate-100" />
-                  <span className="hidden h-3 w-24 animate-pulse rounded bg-slate-100 sm:block" />
-                  <span className="h-3 w-16 animate-pulse rounded bg-slate-100" />
-                </div>
-              ))}
-            </div>
+            <SkeletonRows rows={6} className="p-5" />
           ) : filteredEmployees.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
-              <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]"><Search size={18} aria-hidden="true" /></span>
-              <p className="mt-3 text-sm font-semibold text-[#0F172A]">{searchTerm ? 'No matches' : 'No employees here yet'}</p>
-              <p className="mt-1 max-w-[300px] text-xs text-slate-500">
-                {searchTerm ? `Nothing matches “${searchTerm}”. Try a different name, ID or email.` : activeTab === 'past' ? 'Terminated employees will appear here.' : 'Add or onboard employees to see them here.'}
-              </p>
-            </div>
+            <EmptyState
+              icon={Search}
+              title={searchTerm ? 'No matches' : 'No employees here yet'}
+              description={searchTerm ? `Nothing matches “${searchTerm}”. Try a different name, ID or email.` : activeTab === 'past' ? 'Terminated employees will appear here.' : 'Add or onboard employees to see them here.'}
+            />
           ) : (
             <>
               {/* ---------- Mobile / tablet / small-laptop cards (< xl) ---------- */}
-              <ul className="divide-y divide-slate-100 xl:hidden">
+              <ul className="divide-y divide-line xl:hidden">
                 {filteredEmployees.map((emp) => {
                   const hrDocs = hrDocsFor(emp);
                   const selfDocs = emp.employee_uploaded_docs || [];
                   return (
-                    <li key={emp.id} className="p-4 sm:p-5">
+                    <li key={emp.id} className="px-4 py-4 sm:px-5">
                       <button
                         type="button"
                         onClick={() => setDetailsId(emp.id)}
                         aria-haspopup="dialog"
                         aria-label={`View details for ${emp.full_name}`}
-                        className="-m-1.5 flex w-[calc(100%+12px)] cursor-pointer items-start gap-3 rounded-lg p-1.5 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#246BDE]"
+                        className="-m-1.5 flex w-[calc(100%+12px)] cursor-pointer items-start gap-3 rounded-lg p-1.5 text-left transition-colors hover:bg-subtle focus-visible:outline-2 focus-visible:outline-brand-500"
                       >
                         <DirAvatar emp={emp} size="h-11 w-11" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <h3 className="truncate text-sm font-semibold text-[#0F172A]">{emp.full_name}</h3>
-                              <p className="truncate text-xs text-slate-500">{emp.designation || 'Specialist'}</p>
+                              <h3 className="truncate text-sm font-semibold text-ink">{emp.full_name}</h3>
+                              <p className="truncate text-[13px] text-ink-3">{emp.designation || 'Specialist'}</p>
                             </div>
                             <StatusPill emp={emp} />
                           </div>
                           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                             <RoleChip role={emp.role} />
-                            <span className="font-mono text-[11px] text-slate-500">{emp.employee_id}</span>
+                            <span className="font-mono text-xs text-ink-3">{emp.employee_id}</span>
                             <WorkMode mode={emp.work_mode} />
                           </div>
                         </div>
                       </button>
 
-                      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg bg-slate-50/80 px-3 py-2.5 text-xs">
+                      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-lg border border-line bg-subtle px-3 py-2.5 text-[13px]">
                         <div className="min-w-0">
-                          <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Email</dt>
-                          <dd className="truncate text-slate-700">{emp.email}</dd>
+                          <dt className="text-xs font-medium text-ink-3">Email</dt>
+                          <dd className="truncate text-ink-2">{emp.email}</dd>
                         </div>
                         <div>
-                          <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{activeTab === 'past' ? 'Exited' : 'Joined'}</dt>
-                          <dd className="tabular-nums text-slate-700">{fmtDate(dateFor(emp))}</dd>
+                          <dt className="text-xs font-medium text-ink-3">{activeTab === 'past' ? 'Exited' : 'Joined'}</dt>
+                          <dd className="tabular-nums text-ink-2">{fmtDate(dateFor(emp))}</dd>
                         </div>
                         <div className="col-span-2 min-w-0">
-                          <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Device</dt>
-                          <dd className="flex min-w-0 items-center gap-1.5 text-slate-700">
+                          <dt className="text-xs font-medium text-ink-3">Device</dt>
+                          <dd className="flex min-w-0 items-center gap-1.5 text-ink-2">
                             {emp.bound_device_fingerprint
-                              ? <><Cpu size={12} className="shrink-0 text-[#246BDE]" aria-hidden="true" /> Bound{emp.bound_ip ? <span className="truncate font-mono text-[11px] text-slate-500">· {emp.bound_ip}</span> : null}</>
-                              : <span className="text-slate-400">Not bound</span>}
+                              ? <><Cpu size={12} className="shrink-0 text-brand-500" aria-hidden="true" /> Bound{emp.bound_ip ? <span className="truncate font-mono text-xs text-ink-3">· {emp.bound_ip}</span> : null}</>
+                              : <span className="text-ink-3">Not bound</span>}
                           </dd>
                         </div>
                       </dl>
 
                       {isPendingEmp(emp) && (
-                        <Link to={`/admin/onboard-employee?empId=${emp.id}`} className="mt-3 flex h-10 items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100">
+                        <Link to={`/admin/onboard-employee?empId=${emp.id}`} className="mt-3 flex h-10 items-center justify-between rounded-lg border border-warning-200 bg-warning-50 px-3 text-[13px] font-medium text-warning-700 transition-colors hover:border-warning-600/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
                           <span>Pending onboarding — add documents</span>
-                          <span className="inline-flex items-center gap-1 text-[#1A56B7]">Onboard <ArrowRight size={13} aria-hidden="true" /></span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-brand-600">Onboard <ArrowRight size={13} aria-hidden="true" /></span>
                         </Link>
                       )}
                       <div className="mt-3 flex items-center gap-2">
-                        <button type="button" onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'hr' })} className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50">
-                          <Paperclip size={14} className="text-[#246BDE]" aria-hidden="true" /> HR docs <span className="tabular-nums text-slate-400">{hrDocs.length}</span>
-                        </button>
-                        <button type="button" onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'employee' })} className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50">
-                          <FileText size={14} className="text-emerald-600" aria-hidden="true" /> Uploads <span className="tabular-nums text-slate-400">{selfDocs.length}</span>
-                        </button>
+                        <Button variant="secondary" size="lg" icon={Paperclip} onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'hr' })} className="flex-1">
+                          HR docs <span className="tabular-nums text-ink-3">{hrDocs.length}</span>
+                        </Button>
+                        <Button variant="secondary" size="lg" icon={FileText} onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'employee' })} className="flex-1">
+                          Uploads <span className="tabular-nums text-ink-3">{selfDocs.length}</span>
+                        </Button>
                       </div>
                       <div className="mt-2 flex items-center gap-2">
-                        <button type="button" onClick={() => openEditModal(emp)} className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#246BDE] text-xs font-semibold text-white transition-colors hover:bg-[#1A56B7]">
-                          <Edit2 size={14} aria-hidden="true" /> Edit
-                        </button>
-                        <button type="button" onClick={() => handleGenerateOverride(emp)} className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100">
-                          <KeyRound size={14} aria-hidden="true" /> Unlock code
-                        </button>
+                        <Button size="lg" icon={Edit2} onClick={() => openEditModal(emp)} className="flex-1">
+                          Edit
+                        </Button>
+                        <Button variant="secondary" size="lg" icon={KeyRound} onClick={() => handleGenerateOverride(emp)} className="flex-1">
+                          Unlock code
+                        </Button>
                         {activeTab === 'active' && (
-                          <button type="button" onClick={() => openTerminateModal(emp)} aria-label={`Terminate ${emp.full_name}`} title="Terminate access" className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 transition-colors hover:bg-rose-100">
-                            <UserX size={15} aria-hidden="true" />
-                          </button>
+                          <IconButton size="lg" variant="danger-soft" icon={UserX} onClick={() => openTerminateModal(emp)} label={`Terminate ${emp.full_name}`} title="Terminate access" />
                         )}
-                        <button type="button" onClick={() => openDeleteModal(emp)} aria-label={`Delete ${emp.full_name}`} title="Delete permanently" className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-300 bg-white text-rose-700 transition-colors hover:bg-rose-50">
-                          <Trash2 size={15} aria-hidden="true" />
-                        </button>
+                        <RowIconButton size="lg" tone="danger-outline" icon={Trash2} onClick={() => openDeleteModal(emp)} label={`Delete ${emp.full_name}`} title="Delete permanently" />
                       </div>
                     </li>
                   );
                 })}
               </ul>
 
-              {/* ---------- Desktop table (>= xl): 6 columns that fit beside the sidebar;
+              {/* ---------- Desktop table (>= xl): Device joins at 2xl;
                    Actions is pinned right so it can never scroll out of reach ---------- */}
-              <div className="shm-dir-table hidden overflow-x-auto xl:block" onScroll={(e) => e.currentTarget.classList.toggle('is-scrolled', e.currentTarget.scrollLeft + e.currentTarget.clientWidth < e.currentTarget.scrollWidth - 1)}>
-              <div className="min-w-[860px]" role="table" aria-label="Employees">
-                <div role="row" className={`${gridColumnsClass} sticky top-0 z-10 border-b border-slate-200/80 bg-[#F8FAFC]/95 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 backdrop-blur`}>
-                  <div role="columnheader">Employee</div>
-                  <div role="columnheader">Role &amp; work mode</div>
-                  <div role="columnheader">Documents</div>
-                  <div role="columnheader">Status</div>
-                  <div role="columnheader" className="hidden 2xl:block">Device</div>
-                  <div role="columnheader" className="shm-dir-sticky text-right">Actions</div>
-                </div>
+              <div className={cn(TABLE.wrap, 'shm-dir-table hidden xl:block')} onScroll={(e) => e.currentTarget.classList.toggle('is-scrolled', e.currentTarget.scrollLeft + e.currentTarget.clientWidth < e.currentTarget.scrollWidth - 1)}>
+                <table className={cn(TABLE.table, 'min-w-[860px] [&>tbody>tr:last-child>td]:border-b-0')} aria-label="Employees">
+                  <THead>
+                    <tr>
+                      <TH>Employee</TH>
+                      <TH>Role &amp; work mode</TH>
+                      <TH>Documents</TH>
+                      <TH>Status</TH>
+                      <TH className="hidden 2xl:table-cell">Device</TH>
+                      <TH className="shm-dir-sticky"><span className="block text-right">Actions</span></TH>
+                    </tr>
+                  </THead>
 
-                <div className="divide-y divide-slate-100">
-                  {filteredEmployees.map((emp) => {
-                    const hrDocs = hrDocsFor(emp);
-                    const selfDocs = emp.employee_uploaded_docs || [];
-                    return (
-                      <div role="row" key={emp.id} onClick={() => setDetailsId(emp.id)} className={`${gridColumnsClass} shm-dir-row group relative cursor-pointer px-5 py-3.5 text-xs`}>
-                        <div role="cell" className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={(ev) => { ev.stopPropagation(); setDetailsId(emp.id); }}
-                            aria-haspopup="dialog"
-                            aria-label={`View details for ${emp.full_name}`}
-                            className="-m-1 flex w-[calc(100%+8px)] min-w-0 cursor-pointer items-center gap-3 rounded-lg p-1 text-left focus-visible:outline-2 focus-visible:outline-[#246BDE]"
-                          >
-                          <DirAvatar emp={emp} />
-                          <div className="min-w-0">
-                            <p className="truncate text-[13px] font-semibold text-[#0F172A] group-hover:text-[#1A56B7]" title={emp.full_name}>{emp.full_name}</p>
-                            <p className="truncate text-[11.5px] text-slate-500" title={emp.email}>{emp.email}</p>
-                            <p className="mt-0.5 inline-block rounded bg-slate-100 px-1.5 font-mono text-[10.5px] text-slate-500">{emp.employee_id}</p>
-                          </div>
-                          </button>
-                        </div>
+                  <tbody>
+                    {filteredEmployees.map((emp) => {
+                      const hrDocs = hrDocsFor(emp);
+                      const selfDocs = emp.employee_uploaded_docs || [];
+                      return (
+                        <TR key={emp.id} onClick={() => setDetailsId(emp.id)} className="shm-dir-row group cursor-pointer">
+                          <TD className="max-w-[280px]">
+                            <button
+                              type="button"
+                              onClick={(ev) => { ev.stopPropagation(); setDetailsId(emp.id); }}
+                              aria-haspopup="dialog"
+                              aria-label={`View details for ${emp.full_name}`}
+                              className="-m-1 flex w-[calc(100%+8px)] min-w-0 cursor-pointer items-center gap-3 rounded-lg p-1 text-left focus-visible:outline-2 focus-visible:outline-brand-500"
+                            >
+                              <DirAvatar emp={emp} />
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold text-ink group-hover:text-brand-600" title={emp.full_name}>{emp.full_name}</p>
+                                <p className="truncate text-xs text-ink-3" title={emp.email}>{emp.email}</p>
+                                <p className="mt-0.5 font-mono text-[11px] text-ink-3">{emp.employee_id}</p>
+                              </div>
+                            </button>
+                          </TD>
 
-                        <div role="cell" className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <RoleChip role={emp.role} />
-                            <WorkMode mode={emp.work_mode} />
-                          </div>
-                          <p className="mt-1 truncate text-xs text-slate-600" title={emp.designation || 'Specialist'}>{emp.designation || 'Specialist'}</p>
-                        </div>
-
-                        <div role="cell" className="flex items-center gap-1.5" onClick={(ev) => ev.stopPropagation()}>
-                          <button type="button" onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'hr' })} title="HR documents" aria-label={`HR documents for ${emp.full_name}: ${hrDocs.length}`} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 transition-colors hover:border-[#BFD3F5] hover:bg-blue-50/60">
-                            <Paperclip size={12} className="text-[#246BDE]" aria-hidden="true" /> <span className="tabular-nums">{hrDocs.length}</span>
-                          </button>
-                          <button type="button" onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'employee' })} title="Employee uploads" aria-label={`Uploads by ${emp.full_name}: ${selfDocs.length}`} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 transition-colors hover:border-emerald-200 hover:bg-emerald-50/60">
-                            <FileText size={12} className="text-emerald-600" aria-hidden="true" /> <span className="tabular-nums">{selfDocs.length}</span>
-                          </button>
-                        </div>
-
-                        <div role="cell" className="min-w-0">
-                          <StatusPill emp={emp} />
-                          <p className="mt-1 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
-                            {activeTab === 'past' ? 'Exited' : 'Joined'} {fmtDate(dateFor(emp))}
-                          </p>
-                        </div>
-
-                        <div role="cell" className="hidden min-w-0 2xl:block">
-                          {emp.bound_device_fingerprint ? (
-                            <div className="min-w-0">
-                              <p className="flex items-center gap-1.5 font-mono text-[11px] text-slate-800" title={emp.bound_device_fingerprint}>
-                                <Cpu size={12} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
-                                <span className="truncate">{emp.bound_device_fingerprint.slice(0, 12)}…</span>
-                              </p>
-                              <p className="mt-0.5 truncate font-mono text-[10.5px] text-slate-400" title={emp.bound_ip || ''}>{emp.bound_ip || 'IP bound'}</p>
+                          <TD className="max-w-[220px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <RoleChip role={emp.role} />
+                              <WorkMode mode={emp.work_mode} />
                             </div>
-                          ) : (
-                            <span className="text-xs text-slate-400">Not bound</span>
-                          )}
-                        </div>
+                            <p className="mt-1 truncate text-[13px] text-ink-2" title={emp.designation || 'Specialist'}>{emp.designation || 'Specialist'}</p>
+                          </TD>
 
-                        <div role="cell" className="shm-dir-sticky flex items-center justify-end gap-2" onClick={(ev) => ev.stopPropagation()}>
-                          {isPendingEmp(emp) && (
-                            <Link to={`/admin/onboard-employee?empId=${emp.id}`} title="Onboard with documents" aria-label={`Onboard ${emp.full_name}`} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#246BDE] px-2.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#246BDE]">
-                              Onboard <ArrowRight size={12} aria-hidden="true" />
-                            </Link>
-                          )}
-                          <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-                            <button type="button" onClick={() => openEditModal(emp)} title="Edit profile & pay" aria-label={`Edit ${emp.full_name}`} className={`${iconBtn} text-slate-600 hover:bg-blue-50 hover:text-[#1A56B7]`}>
-                              <Edit2 size={14} aria-hidden="true" />
-                            </button>
-                            <button type="button" onClick={() => handleGenerateOverride(emp)} title="Generate unlock code" aria-label={`Generate unlock code for ${emp.full_name}`} className={`${iconBtn} text-amber-600 hover:bg-amber-50 hover:text-amber-700`}>
-                              <KeyRound size={14} aria-hidden="true" />
-                            </button>
-                            <span className="mx-0.5 h-5 w-px bg-slate-200" aria-hidden="true" />
-                            {activeTab === 'active' ? (
-                              <button type="button" onClick={() => openTerminateModal(emp)} title="Terminate access" aria-label={`Terminate ${emp.full_name}`} className={`${iconBtn} text-slate-400 hover:bg-rose-50 hover:text-rose-600`}>
-                                <UserX size={14} aria-hidden="true" />
+                          <TD onClick={(ev) => ev.stopPropagation()}>
+                            <div className="flex items-center gap-1.5">
+                              <button type="button" onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'hr' })} title="HR documents" aria-label={`HR documents for ${emp.full_name}: ${hrDocs.length}`} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-line bg-surface px-2 text-xs font-medium text-ink-2 transition-colors hover:border-brand-200 hover:bg-brand-50/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
+                                <Paperclip size={12} className="text-brand-500" aria-hidden="true" /> <span className="tabular-nums">{hrDocs.length}</span>
                               </button>
+                              <button type="button" onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'employee' })} title="Employee uploads" aria-label={`Uploads by ${emp.full_name}: ${selfDocs.length}`} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-line bg-surface px-2 text-xs font-medium text-ink-2 transition-colors hover:border-brand-200 hover:bg-brand-50/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
+                                <FileText size={12} className="text-ink-3" aria-hidden="true" /> <span className="tabular-nums">{selfDocs.length}</span>
+                              </button>
+                            </div>
+                          </TD>
+
+                          <TD>
+                            <StatusPill emp={emp} />
+                            <p className="mt-1 whitespace-nowrap text-xs tabular-nums text-ink-3">
+                              {activeTab === 'past' ? 'Exited' : 'Joined'} {fmtDate(dateFor(emp))}
+                            </p>
+                          </TD>
+
+                          <TD className="hidden max-w-[180px] 2xl:table-cell">
+                            {emp.bound_device_fingerprint ? (
+                              <div className="min-w-0">
+                                <p className="flex items-center gap-1.5 font-mono text-xs text-ink-2" title={emp.bound_device_fingerprint}>
+                                  <Cpu size={12} className="shrink-0 text-brand-500" aria-hidden="true" />
+                                  <span className="truncate">{emp.bound_device_fingerprint.slice(0, 12)}…</span>
+                                </p>
+                                <p className="mt-0.5 truncate font-mono text-[11px] text-ink-3" title={emp.bound_ip || ''}>{emp.bound_ip || 'IP bound'}</p>
+                              </div>
                             ) : (
-                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-200" title="Already terminated" aria-hidden="true">
-                                <UserX size={14} />
-                              </span>
+                              <span className="text-[13px] text-ink-3">Not bound</span>
                             )}
-                            <button type="button" onClick={() => openDeleteModal(emp)} title="Delete permanently" aria-label={`Delete ${emp.full_name}`} className={`${iconBtn} text-rose-500 hover:bg-rose-50 hover:text-rose-700`}>
-                              <Trash2 size={14} aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+                          </TD>
+
+                          <TD className="shm-dir-sticky" onClick={(ev) => ev.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-2">
+                              {isPendingEmp(emp) && (
+                                <Button size="xs" iconRight={ArrowRight} to={`/admin/onboard-employee?empId=${emp.id}`} title="Onboard with documents" aria-label={`Onboard ${emp.full_name}`}>
+                                  Onboard
+                                </Button>
+                              )}
+                              <div className="inline-flex items-center gap-0.5 rounded-control border border-line bg-surface p-0.5 shadow-card">
+                                <RowIconButton icon={Edit2} tone="brand" onClick={() => openEditModal(emp)} title="Edit profile & pay" label={`Edit ${emp.full_name}`} />
+                                <RowIconButton icon={KeyRound} onClick={() => handleGenerateOverride(emp)} title="Generate unlock code" label={`Generate unlock code for ${emp.full_name}`} />
+                                <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
+                                {activeTab === 'active' ? (
+                                  <RowIconButton icon={UserX} tone="danger" onClick={() => openTerminateModal(emp)} title="Terminate access" label={`Terminate ${emp.full_name}`} />
+                                ) : (
+                                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-4/50" title="Already terminated" aria-hidden="true">
+                                    <UserX size={14} />
+                                  </span>
+                                )}
+                                <RowIconButton icon={Trash2} tone="danger-strong" onClick={() => openDeleteModal(emp)} title="Delete permanently" label={`Delete ${emp.full_name}`} />
+                              </div>
+                            </div>
+                          </TD>
+                        </TR>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </>
           )}
@@ -652,28 +617,22 @@ export default function EmployeeDirectory() {
 
         {/* Footer */}
         {!initialLoad && filteredEmployees.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3 text-xs text-slate-500">
+          <CardFooter className="bg-subtle">
             <span>
-              Showing <strong className="font-semibold text-slate-800">{firstShown}–{lastShown}</strong> of{' '}
-              <strong className="font-semibold text-slate-800">{matchTotal}</strong> {activeTab === 'active' ? 'active' : 'past'} employees
+              Showing <strong className="font-semibold text-ink">{firstShown}–{lastShown}</strong> of{' '}
+              <strong className="font-semibold text-ink">{matchTotal}</strong> {activeTab === 'active' ? 'active' : 'past'} employees
             </span>
             {pageCount > 1 && (
               <div className="flex items-center gap-2">
-                <button type="button" aria-label="Previous page" disabled={page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
-                  <ChevronLeft size={15} aria-hidden="true" />
-                </button>
-                <span className="tabular-nums">Page {page} of {pageCount}</span>
-                <button type="button" aria-label="Next page" disabled={page >= pageCount || loading} onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
-                  <ChevronRight size={15} aria-hidden="true" />
-                </button>
+                <IconButton variant="secondary" size="sm" icon={ChevronLeft} label="Previous page" disabled={page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))} />
+                <span className="tabular-nums text-ink-2">Page {page} of {pageCount}</span>
+                <IconButton variant="secondary" size="sm" icon={ChevronRight} label="Next page" disabled={page >= pageCount || loading} onClick={() => setPage((p) => Math.min(pageCount, p + 1))} />
               </div>
             )}
-            <Link to="/admin/onboard-employee" className="font-semibold text-[#246BDE] hover:text-[#1A56B7] hover:underline">Onboard employees</Link>
-          </div>
+            <Link to="/admin/onboard-employee" className="rounded-md text-[13px] font-medium text-brand-500 hover:text-brand-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">Onboard employees</Link>
+          </CardFooter>
         )}
-      </section>
+      </Card>
 
       {/* EMPLOYEE DETAILS DRAWER (closes itself if the record leaves the list) */}
       {(() => {
@@ -709,37 +668,43 @@ export default function EmployeeDirectory() {
 
       {/* OVERRIDE MODAL */}
       {isOverrideModalOpen && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in">
-          <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 space-y-5 text-center my-auto">
-            <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
-              <KeyRound size={24} />
-            </div>
-            <div>
-              <h3 className="font-display text-lg font-bold text-[#0B1B3A]">Security Bypass Override Code</h3>
-              <p className="text-xs text-slate-500 mt-1 font-medium">
-                Valid for unlocking {selectedEmp?.full_name} and resetting device bindings.
-              </p>
+        <div className={overlayCls}>
+          <div role="dialog" aria-modal="true" aria-labelledby="override-title" className={cn(panelCls, 'max-w-md')}>
+            <div className="flex items-start gap-3 border-b border-line px-5 py-4">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+                <KeyRound size={18} />
+              </span>
+              <div className="min-w-0">
+                <h3 id="override-title" className="font-display text-base font-semibold leading-6 text-ink">Security bypass override code</h3>
+                <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
+                  Valid for unlocking {selectedEmp?.full_name} and resetting device bindings.
+                </p>
+              </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-950 text-cyan-300 font-mono text-2xl font-black tracking-widest flex items-center justify-between border border-slate-800">
-              <span>{generatedOverrideCode}</span>
-              <button
-                type="button"
-                onClick={copyOverrideCode}
-                className="p-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-sans font-bold flex items-center gap-1 cursor-pointer transition-colors"
+            <div className="px-5 py-5">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-subtle px-4 py-3">
+                <span className="font-mono text-2xl font-bold tracking-[0.2em] text-ink tabular-nums">{generatedOverrideCode}</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={copyOverrideCode}
+                  icon={copied ? Check : Copy}
+                >
+                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex justify-end border-t border-line bg-subtle px-5 py-3">
+              <Button
+                variant="secondary"
+                onClick={() => setIsOverrideModalOpen(false)}
+                className="w-full sm:w-auto"
               >
-                {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
+                Close
+              </Button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setIsOverrideModalOpen(false)}
-              className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer transition-colors"
-            >
-              Close
-            </button>
           </div>
         </div>,
         document.body
@@ -769,44 +734,47 @@ export default function EmployeeDirectory() {
 
       {/* DELETE MODAL — permanent removal of the employee and all their data */}
       {deleteModal.open && deleteModal.emp && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in">
-          <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-slate-100 space-y-5 my-auto">
-            <div className="flex items-start gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
-                <Trash2 size={20} />
+        <div className={overlayCls}>
+          <div role="alertdialog" aria-modal="true" aria-labelledby="delete-emp-title" className={cn(panelCls, 'max-w-md')}>
+            <div className="flex items-start gap-3 border-b border-line px-5 py-4">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-danger-50 text-danger-600" aria-hidden="true">
+                <Trash2 size={18} />
               </span>
               <div className="min-w-0">
-                <h3 className="font-display text-lg font-bold text-[#0B1B3A]">Delete employee permanently?</h3>
-                <p className="mt-1 text-sm text-slate-600">
-                  This permanently removes <strong className="text-slate-800">{deleteModal.emp.full_name}</strong> and <strong>all their data</strong> — attendance, leave, payroll, tasks, documents, face enrollment and login. <strong className="text-rose-600">This cannot be undone.</strong>
-                </p>
-                <p className="mt-2 text-xs text-slate-500">To terminate access while keeping records, use <strong>Terminate</strong> instead.</p>
+                <h3 id="delete-emp-title" className="font-display text-base font-semibold leading-6 text-ink">Delete employee permanently?</h3>
+                <p className="mt-0.5 text-[13px] leading-5 text-ink-3">This cannot be undone.</p>
               </div>
             </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-600">Type <span className="font-bold text-rose-600">DELETE</span> to confirm</label>
-              <input
-                type="text"
-                autoFocus
-                value={deleteModal.confirmText}
-                onChange={(e) => setDeleteModal((m) => ({ ...m, confirmText: e.target.value }))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-100"
-                placeholder="DELETE"
-              />
+            <div className="space-y-4 px-5 py-4">
+              <p className="text-sm leading-6 text-ink-2">
+                This permanently removes <strong className="font-semibold text-ink">{deleteModal.emp.full_name}</strong> and <strong className="font-semibold text-ink">all their data</strong> — attendance, leave, payroll, tasks, documents, face enrollment and login. <strong className="font-semibold text-danger-700">This cannot be undone.</strong>
+              </p>
+              <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-[13px] leading-5 text-ink-3">To terminate access while keeping records, use <strong className="font-semibold text-ink-2">Terminate</strong> instead.</p>
+              <div>
+                <label className={FIELD.label}>Type <span className="font-bold text-danger-700">DELETE</span> to confirm</label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={deleteModal.confirmText}
+                  onChange={(e) => setDeleteModal((m) => ({ ...m, confirmText: e.target.value }))}
+                  className={cn(FIELD.input, 'font-mono tracking-wide')}
+                  placeholder="DELETE"
+                />
+              </div>
             </div>
-            <div className="flex gap-3">
-              <button type="button" onClick={closeDeleteModal} disabled={deleteModal.loading} className="flex-1 rounded-lg border border-slate-200 bg-white py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60">
+            <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+              <Button variant="secondary" onClick={closeDeleteModal} disabled={deleteModal.loading}>
                 Cancel
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="danger"
                 onClick={confirmDelete}
                 disabled={deleteModal.loading || deleteModal.confirmText.trim().toUpperCase() !== 'DELETE'}
-                className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-rose-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                loading={deleteModal.loading}
+                icon={Trash2}
               >
-                {deleteModal.loading ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                 Delete permanently
-              </button>
+              </Button>
             </div>
           </div>
         </div>,
@@ -815,21 +783,24 @@ export default function EmployeeDirectory() {
 
       {/* VIEW DOCS MODAL */}
       {viewDocsData.isOpen && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in">
-          <div className="w-full max-w-lg bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-100 space-y-5 my-auto max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="font-display text-lg font-bold text-[#0B1B3A]">
-                  {viewDocsData.type === 'hr' ? 'HR Submitted Documentation' : 'Employee Self-Uploaded Documents'}
-                </h3>
-                <span className="text-xs text-slate-400 font-medium">{viewDocsData.employee?.full_name}</span>
+        <div className={overlayCls}>
+          <div role="dialog" aria-modal="true" aria-labelledby="view-docs-title" className={cn(panelCls, 'max-h-[90vh] max-w-lg')}>
+            <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+                  {viewDocsData.type === 'hr' ? <Paperclip size={18} /> : <FileText size={18} />}
+                </span>
+                <div className="min-w-0">
+                  <h3 id="view-docs-title" className="font-display text-base font-semibold leading-6 text-ink">
+                    {viewDocsData.type === 'hr' ? 'HR submitted documentation' : 'Employee self-uploaded documents'}
+                  </h3>
+                  <span className="mt-0.5 block truncate text-[13px] text-ink-3">{viewDocsData.employee?.full_name}</span>
+                </div>
               </div>
-              <button onClick={() => setViewDocsData({ isOpen: false, employee: null, type: 'hr' })} className="p-2 text-slate-400 hover:text-slate-700 cursor-pointer">
-                <X size={18} />
-              </button>
+              <IconButton icon={X} label="Close" size="sm" onClick={() => setViewDocsData({ isOpen: false, employee: null, type: 'hr' })} />
             </div>
 
-            <div className="space-y-2 max-h-72 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
               {viewDocsData.type === 'hr' ? (
                 (() => {
                   let docs = [];
@@ -851,79 +822,83 @@ export default function EmployeeDirectory() {
                     docs.push({ name: 'Government ID / Aadhaar Card', url: viewDocsData.employee.id_proof_url });
                   }
 
-                  if (docs.length === 0) return <p className="text-xs text-slate-400 text-center py-6">No HR documents filed.</p>;
-                  return docs.map((d, i) => {
-                    const docUrl = d.url || (typeof d === 'string' ? d : '');
-                    const docName = d.name || d.filename || (typeof d === 'string' ? d.split('/').pop() : `Document #${i + 1}`);
-                    return (
-                      <div
-                        key={i}
-                        className="p-3 bg-slate-50 hover:bg-slate-100 rounded-2xl flex items-center justify-between text-xs font-bold text-slate-800 transition-colors border border-slate-200"
-                      >
-                        <span className="truncate pr-2">{docName}</span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => viewProtectedFile(docUrl, docName)}
-                            className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                            title="View / Preview Document"
+                  if (docs.length === 0) return <EmptyState compact icon={Paperclip} title="No HR documents filed." />;
+                  return (
+                    <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+                      {docs.map((d, i) => {
+                        const docUrl = d.url || (typeof d === 'string' ? d : '');
+                        const docName = d.name || d.filename || (typeof d === 'string' ? d.split('/').pop() : `Document #${i + 1}`);
+                        return (
+                          <li
+                            key={i}
+                            className="flex items-center justify-between gap-3 px-3 py-2.5 text-[13px] transition-colors hover:bg-subtle"
                           >
-                            <Eye size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => downloadProtectedFile(docUrl, docName)}
-                            className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
-                            title="Download Document"
-                          >
-                            <ExternalLink size={15} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  });
+                            <span className="flex min-w-0 items-center gap-2.5">
+                              <FileText size={15} className="shrink-0 text-ink-4" aria-hidden="true" />
+                              <span className="truncate font-medium text-ink">{docName}</span>
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <RowIconButton
+                                icon={Eye}
+                                tone="view"
+                                onClick={() => viewProtectedFile(docUrl, docName)}
+                                label="View / Preview Document"
+                              />
+                              <RowIconButton
+                                icon={ExternalLink}
+                                onClick={() => downloadProtectedFile(docUrl, docName)}
+                                label="Download Document"
+                              />
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  );
                 })()
               ) : (
                 (() => {
                   const docs = viewDocsData.employee?.employee_uploaded_docs || [];
-                  if (docs.length === 0) return <p className="text-xs text-slate-400 text-center py-6">No employee documents uploaded.</p>;
-                  return docs.map((d, i) => {
-                    const docName = d.file_name || d.doc_name || d.name || (d.file_url ? d.file_url.split('/').pop() : `Document #${i + 1}`);
-                    const docUrl = d.file_url || '';
-                    return (
-                      <div
-                        key={d.id || i}
-                        className="p-3 bg-slate-50 hover:bg-slate-100 rounded-2xl flex items-center justify-between text-xs font-bold text-slate-800 transition-colors border border-slate-200"
-                      >
-                        <div className="flex items-center gap-2 truncate pr-2">
-                          <span className="truncate">{docName}</span>
-                          {d.uploaded_at && (
-                            <span className="text-[10px] text-slate-400 font-mono font-normal shrink-0">
-                              • {new Date(d.uploaded_at).toLocaleDateString()}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => viewProtectedFile(docUrl, docName)}
-                            className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                            title="View / Preview Document"
+                  if (docs.length === 0) return <EmptyState compact icon={FileText} title="No employee documents uploaded." />;
+                  return (
+                    <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+                      {docs.map((d, i) => {
+                        const docName = d.file_name || d.doc_name || d.name || (d.file_url ? d.file_url.split('/').pop() : `Document #${i + 1}`);
+                        const docUrl = d.file_url || '';
+                        return (
+                          <li
+                            key={d.id || i}
+                            className="flex items-center justify-between gap-3 px-3 py-2.5 text-[13px] transition-colors hover:bg-subtle"
                           >
-                            <Eye size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => downloadProtectedFile(docUrl, docName)}
-                            className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
-                            title="Download Document"
-                          >
-                            <ExternalLink size={15} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  });
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <FileText size={15} className="shrink-0 text-ink-4" aria-hidden="true" />
+                              <div className="min-w-0">
+                                <span className="block truncate font-medium text-ink">{docName}</span>
+                                {d.uploaded_at && (
+                                  <span className="block text-xs tabular-nums text-ink-3">
+                                    Uploaded {new Date(d.uploaded_at).toLocaleDateString()}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <RowIconButton
+                                icon={Eye}
+                                tone="view"
+                                onClick={() => viewProtectedFile(docUrl, docName)}
+                                label="View / Preview Document"
+                              />
+                              <RowIconButton
+                                icon={ExternalLink}
+                                onClick={() => downloadProtectedFile(docUrl, docName)}
+                                label="Download Document"
+                              />
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  );
                 })()
               )}
             </div>

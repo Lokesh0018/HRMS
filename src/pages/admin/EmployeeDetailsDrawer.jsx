@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { ProtectedAvatar } from '../../utils/fileClient';
 import { parsePhoneWithCountry, formatPhoneWithCountry } from '../../utils/countryCodes';
+import { Badge, Button, IconButton, cn } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -49,13 +50,8 @@ function age(dob) {
   return a;
 }
 
-const STATUS = {
-  Terminated: 'border-rose-200 bg-rose-50 text-rose-700',
-  Locked: 'border-amber-200 bg-amber-50 text-amber-800',
-  Pending: 'border-amber-200 bg-amber-50 text-amber-800',
-  Active: 'border-emerald-200 bg-emerald-50 text-emerald-700'
-};
-const DOT = { Terminated: 'bg-rose-500', Locked: 'bg-amber-500', Pending: 'bg-amber-400', Active: 'bg-emerald-500' };
+// Status -> Badge tone (labelled, never colour alone)
+const STATUS_TONE = { Terminated: 'danger', Locked: 'warning', Pending: 'warning', Active: 'success' };
 const statusOf = (e) => (e.status === 'Terminated' ? 'Terminated' : e.status === 'Locked' ? 'Locked' : (e.status === 'Pending' || e.status === 'Registered') ? 'Pending' : 'Active');
 
 /* ------------------------------------------------------------------ */
@@ -64,25 +60,27 @@ const statusOf = (e) => (e.status === 'Terminated' ? 'Terminated' : e.status ===
 
 function Section({ title, icon, children, action }) {
   return (
-    <section className="rounded-xl border border-[#E2E8F0] bg-white">
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
-        <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          {React.createElement(icon, { size: 13, className: 'text-[#246BDE]', 'aria-hidden': true })}
+    <section className="rounded-card border border-line bg-surface shadow-card">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand-50 text-brand-500" aria-hidden="true">
+            {React.createElement(icon, { size: 13 })}
+          </span>
           {title}
         </h3>
         {action}
       </div>
-      <dl className="divide-y divide-slate-100">{children}</dl>
+      <dl className="divide-y divide-line">{children}</dl>
     </section>
   );
 }
 
 function Row({ label, children, mono = false }) {
   return (
-    <div className="grid grid-cols-[120px_1fr] items-start gap-3 px-4 py-2.5 text-[13px] sm:grid-cols-[140px_1fr]">
-      <dt className="text-slate-500">{label}</dt>
-      <dd className={`min-w-0 break-words text-[#0F172A] ${mono ? 'font-mono text-[12px]' : ''}`}>
-        {children ?? <span className="text-slate-400">—</span>}
+    <div className="grid grid-cols-[120px_1fr] items-start gap-3 px-4 py-2.5 text-[13px] leading-5 sm:grid-cols-[140px_1fr]">
+      <dt className="text-ink-3">{label}</dt>
+      <dd className={cn('min-w-0 break-words font-medium text-ink', mono && 'font-mono text-xs')}>
+        {children ?? <span className="font-normal text-ink-4">—</span>}
       </dd>
     </div>
   );
@@ -102,7 +100,7 @@ function BankAccount({ value }) {
         onClick={() => setShown((x) => !x)}
         aria-pressed={shown}
         aria-label={shown ? 'Hide account number' : 'Show account number'}
-        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold text-[#1A56B7] transition-colors hover:bg-blue-50"
+        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-brand-600 transition-colors hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-brand-500"
       >
         {shown ? <EyeOff size={12} aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />}
         {shown ? 'Hide' : 'Show'}
@@ -121,9 +119,9 @@ function CopyButton({ value, label }) {
       onClick={() => { navigator.clipboard?.writeText(String(value)); setDone(true); setTimeout(() => setDone(false), 1800); }}
       aria-label={done ? `${label} copied` : `Copy ${label}`}
       title={done ? 'Copied' : `Copy ${label}`}
-      className="ml-1.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md align-middle text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+      className="ml-1.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md align-middle text-ink-4 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500"
     >
-      {done ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+      {done ? <Check size={12} className="text-success-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
     </button>
   );
 }
@@ -181,91 +179,78 @@ export default function EmployeeDetailsDrawer({
   return createPortal(
     <div className="fixed inset-0 z-[9000]" role="presentation">
       {/* Backdrop */}
-      <div className="shm-backdrop-fade absolute inset-0 bg-[#07152F]/45 backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
+      <div className="shm-backdrop-fade absolute inset-0 bg-brand-950/50" onClick={onClose} aria-hidden="true" />
 
       {/* Panel */}
       <aside
         role="dialog"
         aria-modal="true"
         aria-labelledby="emp-drawer-title"
-        className="shm-drawer-in absolute inset-y-0 right-0 flex w-full max-w-[520px] flex-col bg-[#F3F6FC] shadow-[-24px_0_60px_-24px_rgba(7,21,47,0.45)]"
+        className="shm-drawer-in absolute inset-y-0 right-0 flex w-full max-w-[520px] flex-col border-l border-line bg-canvas shadow-pop"
       >
-        {/* Header — navy identity card */}
-        <div className="relative shrink-0 overflow-hidden px-5 pb-5 pt-4 text-white sm:px-6" style={{ background: 'linear-gradient(120deg, #07152F 0%, #0B1B3A 55%, #102A5A 100%)' }}>
-          <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#246BDE]/25 blur-3xl" aria-hidden="true" />
-          <div className="relative flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-200">Employee details</span>
-            <button
-              ref={closeRef}
-              type="button"
-              onClick={onClose}
-              aria-label="Close details"
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
+        {/* Header — light identity card */}
+        <div className="shrink-0 border-b border-line bg-surface px-5 pb-5 pt-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-500">Employee details</span>
+            <IconButton ref={closeRef} icon={X} label="Close details" onClick={onClose} />
           </div>
 
-          <div className="relative mt-3 flex items-center gap-4">
-            <span className="rounded-full bg-white/15 p-[3px]">
-              <span className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-blue-50 text-lg font-semibold text-[#1A56B7]">
-                <ProtectedAvatar src={e.avatar_url} alt={e.full_name} fallback={(e.full_name || 'E').charAt(0).toUpperCase()} className="h-full w-full rounded-full object-cover" />
-              </span>
+          <div className="mt-2 flex items-center gap-4">
+            <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-50 text-lg font-semibold text-brand-600 ring-1 ring-inset ring-brand-100">
+              <ProtectedAvatar src={e.avatar_url} alt={e.full_name} fallback={(e.full_name || 'E').charAt(0).toUpperCase()} className="h-full w-full rounded-full object-cover" />
             </span>
             <div className="min-w-0">
-              <h2 id="emp-drawer-title" className="truncate font-display text-xl font-bold leading-tight">{e.full_name}</h2>
-              <p className="truncate text-[13px] text-slate-300">{e.designation || 'Specialist'}</p>
+              <h2 id="emp-drawer-title" className="truncate font-display text-xl font-bold leading-tight text-ink">{e.full_name}</h2>
+              <p className="mt-0.5 truncate text-[13px] text-ink-3">{e.designation || 'Specialist'}</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS[status]}`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${DOT[status]}`} aria-hidden="true" /> {pending ? 'Pending onboarding' : status}
-                </span>
-                <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-blue-100">{e.role}</span>
-                {e.employee_id && <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[11px] text-slate-200">{e.employee_id}</span>}
+                <Badge tone={STATUS_TONE[status]} dot>{pending ? 'Pending onboarding' : status}</Badge>
+                <Badge tone="brand">{e.role}</Badge>
+                {e.employee_id && <Badge tone="neutral" className="font-mono">{e.employee_id}</Badge>}
               </div>
             </div>
           </div>
 
           {/* Quick facts */}
-          <div className="relative mt-4 grid grid-cols-3 divide-x divide-white/10 rounded-xl border border-white/10 bg-white/[0.06] py-2.5 text-center">
+          <dl className="mt-4 grid grid-cols-3 divide-x divide-line rounded-lg border border-line bg-subtle py-2.5 text-center">
             <div className="px-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Tenure</p>
-              <p className="mt-0.5 truncate text-[13px] font-semibold">{isPastTab ? '—' : (tenure(joined) || '—')}</p>
+              <dt className="text-xs font-medium text-ink-3">Tenure</dt>
+              <dd className="mt-0.5 truncate text-sm font-semibold text-ink">{isPastTab ? '—' : (tenure(joined) || '—')}</dd>
             </div>
             <div className="px-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Points</p>
-              <p className="mt-0.5 text-[13px] font-semibold tabular-nums">{Number(e.reward_points || 0).toLocaleString('en-IN')}</p>
+              <dt className="text-xs font-medium text-ink-3">Points</dt>
+              <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">{Number(e.reward_points || 0).toLocaleString('en-IN')}</dd>
             </div>
             <div className="px-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Documents</p>
-              <p className="mt-0.5 text-[13px] font-semibold tabular-nums">{hrDocsCount + selfDocs.length}</p>
+              <dt className="text-xs font-medium text-ink-3">Documents</dt>
+              <dd className="mt-0.5 text-sm font-semibold tabular-nums text-ink">{hrDocsCount + selfDocs.length}</dd>
             </div>
-          </div>
+          </dl>
         </div>
 
         {/* Body */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
           {pending && (
-            <Link to={`/admin/onboard-employee?empId=${e.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900 transition-colors hover:bg-amber-100">
+            <Link to={`/admin/onboard-employee?empId=${e.id}`} className="flex items-center justify-between gap-3 rounded-card border border-warning-200 bg-warning-50 px-4 py-3 text-[13px] leading-5 text-warning-700 transition-colors hover:border-warning-600/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
               <span><strong className="font-semibold">Pending onboarding.</strong> Add documents to activate this account.</span>
-              <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#1A56B7]">Onboard <ArrowRight size={14} aria-hidden="true" /></span>
+              <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-brand-600">Onboard <ArrowRight size={14} aria-hidden="true" /></span>
             </Link>
           )}
 
           {status === 'Terminated' && (
-            <section className="rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3 text-[13px] text-rose-900">
+            <section className="rounded-card border border-danger-200 bg-danger-50 px-4 py-3 text-[13px] leading-5 text-danger-700">
               <p className="flex items-center gap-2 font-semibold"><ShieldAlert size={15} aria-hidden="true" /> Access terminated{fmtDate(e.terminated_at) ? ` on ${fmtDate(e.terminated_at)}` : ''}</p>
-              {e.termination_reason && <p className="mt-1 text-rose-800">{e.termination_reason}</p>}
+              {e.termination_reason && <p className="mt-1 opacity-90">{e.termination_reason}</p>}
             </section>
           )}
 
           <Section title="Contact" icon={Mail}>
             <Row label="Email">
-              {e.email ? <><a href={`mailto:${e.email}`} className="text-[#1A56B7] hover:underline">{e.email}</a><CopyButton value={e.email} label="email" /></> : null}
+              {e.email ? <><a href={`mailto:${e.email}`} className="text-brand-600 hover:underline">{e.email}</a><CopyButton value={e.email} label="email" /></> : null}
             </Row>
             <Row label="Phone">
-              {phoneText ? <><a href={telHref} className="tabular-nums text-[#1A56B7] hover:underline">{phoneText}</a><CopyButton value={phoneText} label="phone number" /></> : null}
+              {phoneText ? <><a href={telHref} className="tabular-nums text-brand-600 hover:underline">{phoneText}</a><CopyButton value={phoneText} label="phone number" /></> : null}
             </Row>
-            <Row label="Username">{e.username ? <span className="inline-flex items-center gap-1"><AtSign size={12} className="text-slate-400" aria-hidden="true" />{e.username}</span> : null}</Row>
+            <Row label="Username">{e.username ? <span className="inline-flex items-center gap-1"><AtSign size={12} className="text-ink-4" aria-hidden="true" />{e.username}</span> : null}</Row>
           </Section>
 
           <Section title="Employment" icon={Briefcase}>
@@ -273,23 +258,23 @@ export default function EmployeeDetailsDrawer({
             <Row label="Role">{e.role}</Row>
             <Row label="Designation">{e.designation || null}</Row>
             <Row label="Work mode">
-              <span className="inline-flex items-center gap-1.5">{React.createElement(modeIcon, { size: 13, className: 'text-slate-400', 'aria-hidden': true })}{e.work_mode || 'Onsite'}</span>
+              <span className="inline-flex items-center gap-1.5">{React.createElement(modeIcon, { size: 13, className: 'text-ink-4', 'aria-hidden': true })}{e.work_mode || 'Onsite'}</span>
             </Row>
             <Row label="Joining date">{fmtDate(e.joining_date) || null}</Row>
             <Row label="Added to system">{fmtDate(e.created_at)}</Row>
-            <Row label="Reward points"><span className="inline-flex items-center gap-1.5 tabular-nums"><Award size={13} className="text-amber-500" aria-hidden="true" />{Number(e.reward_points || 0).toLocaleString('en-IN')}</span></Row>
+            <Row label="Reward points"><span className="inline-flex items-center gap-1.5 tabular-nums"><Award size={13} className="text-warning-600" aria-hidden="true" />{Number(e.reward_points || 0).toLocaleString('en-IN')}</span></Row>
           </Section>
 
           <Section title="Personal" icon={Cake}>
-            <Row label="Date of birth">{fmtDate(e.dob) ? <>{fmtDate(e.dob)}{years !== null && <span className="text-slate-500"> · {years} yrs</span>}</> : null}</Row>
+            <Row label="Date of birth">{fmtDate(e.dob) ? <>{fmtDate(e.dob)}{years !== null && <span className="font-normal text-ink-3"> · {years} yrs</span>}</> : null}</Row>
             <Row label="Current address">
-              {e.current_address ? <span className="inline-flex items-start gap-1.5"><MapPin size={13} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" /><span className="whitespace-pre-line">{e.current_address}</span></span> : null}
+              {e.current_address ? <span className="inline-flex items-start gap-1.5"><MapPin size={13} className="mt-0.5 shrink-0 text-ink-4" aria-hidden="true" /><span className="whitespace-pre-line">{e.current_address}</span></span> : null}
             </Row>
             <Row label="Permanent address">
               {e.permanent_address
                 ? (e.permanent_address === e.current_address
-                  ? <span className="text-slate-500">Same as current address</span>
-                  : <span className="inline-flex items-start gap-1.5"><MapPin size={13} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" /><span className="whitespace-pre-line">{e.permanent_address}</span></span>)
+                  ? <span className="font-normal text-ink-3">Same as current address</span>
+                  : <span className="inline-flex items-start gap-1.5"><MapPin size={13} className="mt-0.5 shrink-0 text-ink-4" aria-hidden="true" /><span className="whitespace-pre-line">{e.permanent_address}</span></span>)
                 : null}
             </Row>
           </Section>
@@ -313,10 +298,10 @@ export default function EmployeeDetailsDrawer({
                   <Row label="Basic pay"><span className="tabular-nums">{inr(e.basic_pay)}</span></Row>
                   <Row label="HRA"><span className="tabular-nums">{inr(e.hra)}</span></Row>
                   <Row label="Other allowances"><span className="tabular-nums">{inr(e.other_allowances)}</span></Row>
-                  <Row label="PF deduction"><span className="tabular-nums text-rose-700">− {inr(e.pf)}</span></Row>
-                  <div className="grid grid-cols-[120px_1fr] gap-3 bg-[#F8FAFC] px-4 py-3 text-[13px] sm:grid-cols-[140px_1fr]">
-                    <dt className="font-semibold text-slate-700">Gross salary</dt>
-                    <dd className="font-display text-[15px] font-bold tabular-nums text-[#0B1B3A]">{inr(gross)}</dd>
+                  <Row label="PF deduction"><span className="tabular-nums text-danger-700">− {inr(e.pf)}</span></Row>
+                  <div className="grid grid-cols-[120px_1fr] gap-3 rounded-b-card bg-subtle px-4 py-3 text-[13px] sm:grid-cols-[140px_1fr]">
+                    <dt className="font-semibold text-ink-2">Gross salary</dt>
+                    <dd className="font-display text-[15px] font-bold tabular-nums text-ink">{inr(gross)}</dd>
                   </div>
                 </>
               ) : (
@@ -328,8 +313,8 @@ export default function EmployeeDetailsDrawer({
           <Section title="Device & security" icon={Cpu}>
             <Row label="Face ID">
               {Number(e.is_face_enrolled) === 1
-                ? <span className="inline-flex items-center gap-1.5 text-emerald-700"><ScanFace size={13} aria-hidden="true" /> Enrolled{fmtDate(e.face_enrolled_at) ? <span className="text-slate-500"> · {fmtDate(e.face_enrolled_at)}</span> : null}</span>
-                : <span className="inline-flex items-center gap-1.5 text-amber-700"><ScanFace size={13} aria-hidden="true" /> Not enrolled</span>}
+                ? <span className="inline-flex flex-wrap items-center gap-1.5"><Badge tone="success" icon={ScanFace} size="xs">Enrolled</Badge>{fmtDate(e.face_enrolled_at) ? <span className="font-normal text-ink-3">{fmtDate(e.face_enrolled_at)}</span> : null}</span>
+                : <Badge tone="warning" icon={ScanFace} size="xs">Not enrolled</Badge>}
             </Row>
             {e.bound_device_fingerprint ? (
               <>
@@ -344,40 +329,38 @@ export default function EmployeeDetailsDrawer({
 
           <Section title="Documents" icon={Paperclip}>
             <div className="grid grid-cols-2 gap-2 p-3">
-              <button type="button" onClick={() => onViewDocs('hr')} className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left text-[13px] transition-colors hover:border-[#BFD3F5] hover:bg-blue-50/40">
-                <span className="flex items-center gap-2 text-slate-700"><Paperclip size={14} className="text-[#246BDE]" aria-hidden="true" /> HR documents</span>
-                <span className="font-semibold tabular-nums text-[#0F172A]">{hrDocsCount}</span>
+              <button type="button" onClick={() => onViewDocs('hr')} className="flex cursor-pointer items-center justify-between rounded-lg border border-line bg-surface px-3 py-2.5 text-left text-[13px] transition-colors hover:border-brand-200 hover:bg-brand-50/50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
+                <span className="flex items-center gap-2 text-ink-2"><Paperclip size={14} className="text-brand-500" aria-hidden="true" /> HR documents</span>
+                <span className="font-semibold tabular-nums text-ink">{hrDocsCount}</span>
               </button>
-              <button type="button" onClick={() => onViewDocs('employee')} className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left text-[13px] transition-colors hover:border-emerald-200 hover:bg-emerald-50/40">
-                <span className="flex items-center gap-2 text-slate-700"><FileText size={14} className="text-emerald-600" aria-hidden="true" /> Uploads</span>
-                <span className="font-semibold tabular-nums text-[#0F172A]">{selfDocs.length}</span>
+              <button type="button" onClick={() => onViewDocs('employee')} className="flex cursor-pointer items-center justify-between rounded-lg border border-line bg-surface px-3 py-2.5 text-left text-[13px] transition-colors hover:border-brand-200 hover:bg-brand-50/50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
+                <span className="flex items-center gap-2 text-ink-2"><FileText size={14} className="text-brand-500" aria-hidden="true" /> Uploads</span>
+                <span className="font-semibold tabular-nums text-ink">{selfDocs.length}</span>
               </button>
             </div>
           </Section>
 
           {e.onboarding_reminder_sent_at && (
-            <p className="flex items-center gap-1.5 px-1 text-[11px] text-slate-500">
+            <p className="flex items-center gap-1.5 px-1 text-xs text-ink-3">
               <Clock size={12} aria-hidden="true" /> Onboarding reminder sent {fmtDate(e.onboarding_reminder_sent_at, true)}
             </p>
           )}
-          <p className="flex items-center gap-1.5 px-1 pb-1 text-[11px] text-slate-400">
+          <p className="flex items-center gap-1.5 px-1 pb-1 text-xs text-ink-3">
             <Hash size={11} aria-hidden="true" /> Record {String(e.id).slice(0, 8)}
           </p>
         </div>
 
         {/* Footer actions */}
-        <div className="shrink-0 border-t border-[#E2E8F0] bg-white px-4 py-3 sm:px-5">
+        <div className="shrink-0 border-t border-line bg-surface px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onEdit} className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#246BDE] text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7]">
-              <Edit2 size={14} aria-hidden="true" /> Edit profile
-            </button>
-            <button type="button" onClick={onUnlock} className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100">
-              <KeyRound size={14} aria-hidden="true" /> Unlock code
-            </button>
+            <Button size="lg" icon={Edit2} onClick={onEdit} className="flex-1">
+              Edit profile
+            </Button>
+            <Button size="lg" variant="secondary" icon={KeyRound} onClick={onUnlock} className="flex-1">
+              Unlock code
+            </Button>
             {!isPastTab && (
-              <button type="button" onClick={onTerminate} title="Terminate access" aria-label={`Terminate ${e.full_name}`} className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 transition-colors hover:bg-rose-100">
-                <UserX size={15} aria-hidden="true" />
-              </button>
+              <IconButton size="lg" variant="danger-soft" icon={UserX} onClick={onTerminate} label={`Terminate ${e.full_name}`} title="Terminate access" />
             )}
           </div>
         </div>

@@ -1,43 +1,28 @@
-/* Employee directory table: hover accent + Actions column pinned to the right edge */
-
-.shm-dir-row {
-  transition: background-color 160ms ease;
-}
-.shm-dir-row::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: #246BDE;
-  opacity: 0;
-  transition: opacity 160ms ease;
-}
-.shm-dir-row:hover { background: #F7FAFF; }
-.shm-dir-row:hover::before,
-.shm-dir-row:focus-within::before { opacity: 1; }
+/* Employee directory table: Actions column pinned to the right edge (colours mirror the design tokens) */
 
 /* Pinned actions: stays visible even if the table ever scrolls sideways */
 .shm-dir-sticky {
   position: sticky;
   right: 0;
   z-index: 1;
-  background: inherit;
 }
-.shm-dir-row .shm-dir-sticky { background: #fff; transition: background-color 160ms ease; }
-.shm-dir-row:hover .shm-dir-sticky { background: #F7FAFF; }
+thead .shm-dir-sticky { background: var(--color-subtle); }
+.shm-dir-row .shm-dir-sticky {
+  background: var(--color-surface);
+  transition: background-color 100ms ease;
+}
+.shm-dir-row:hover .shm-dir-sticky { background: var(--color-subtle); }
+
 /* Soft edge shadow only while the table is actually scrolled */
 .shm-dir-table .shm-dir-sticky::before {
   content: '';
   position: absolute;
-  top: -14px;
-  bottom: -14px;
+  top: 0;
+  bottom: 0;
   left: -12px;
   width: 12px;
   pointer-events: none;
-  background: linear-gradient(90deg, rgba(15, 23, 42, 0), rgba(15, 23, 42, 0.06));
+  background: linear-gradient(90deg, rgba(10, 27, 61, 0), rgba(10, 27, 61, 0.06));
   opacity: 0;
   transition: opacity 160ms ease;
 }
@@ -45,12 +30,10 @@
 
 .shm-dir-table {
   scrollbar-width: thin;
-  scrollbar-color: #CBD5E1 transparent;
+  scrollbar-color: var(--color-line-strong) transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shm-dir-row,
-  .shm-dir-row::before,
   .shm-dir-row .shm-dir-sticky,
   .shm-dir-table .shm-dir-sticky::before { transition: none; }
 }

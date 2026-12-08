@@ -14,7 +14,8 @@ import { useRealtimeEvent } from '../context/WebSocketContext';
 import LockoutModal from '../components/modals/LockoutModal';
 import FaceEnrollmentModal from '../components/modals/FaceEnrollmentModal';
 import { ProtectedAvatar } from '../utils/fileClient';
-import { DesktopHeader, MobileHeader } from './HeaderBar';
+import { DesktopHeader, MobileHeader, HeaderTools } from './HeaderBar';
+import { useAttentionCounts } from '../hooks/useAttentionCounts';
 import { TodayHolidayBanner } from '../components/common/HolidayBanner';
 import { BirthdayBanner } from '../components/common/BirthdayBanner';
 import PushNotifications from '../components/notifications/PushNotifications';
@@ -29,7 +30,8 @@ const NavItem = memo(({
   label,
   end = true,
   currentPath,
-  onItemClick
+  onItemClick,
+  badge = 0
 }) => {
   const isCurrentActive = useMemo(() => {
     if (currentPath === to) return true;
@@ -47,9 +49,14 @@ const NavItem = memo(({
       aria-current={isCurrentActive ? 'page' : undefined}
       className={`shm-nav-item cursor-pointer select-none ${isCurrentActive ? 'is-active' : ''}`}
     >
-      <Icon size={19} className="shm-nav-icon" aria-hidden="true" />
-      <span className="shm-fade-label truncate">{label}</span>
-      <span className="shm-nav-tip" role="tooltip">{label}</span>
+      <span className="relative flex shrink-0">
+        <Icon size={19} className="shm-nav-icon" aria-hidden="true" />
+        {badge > 0 && <span className="shm-nav-badge" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>}
+      </span>
+      <span className="shm-fade-label min-w-0 flex-1 truncate">{label}</span>
+      {badge > 0 && <span className="shm-nav-count" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>}
+      {badge > 0 && <span className="sr-only">, {badge} pending</span>}
+      <span className="shm-nav-tip" role="tooltip">{label}{badge > 0 ? ` · ${badge}` : ''}</span>
     </NavLink>
   );
 });
@@ -74,7 +81,7 @@ export default function Layout() {
   // Persistent Desktop Sidebar Collapse State
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {
-      return localStorage.getItem('shm_sidebar_collapsed') === 'true';
+      return localStorage.getItem('shm_sidebar_rail') !== 'false'; // compact icon rail by default
     } catch {
       return false;
     }
@@ -83,7 +90,7 @@ export default function Layout() {
   const setSidebarCollapsed = (next) => {
     setIsCollapsed(next);
     try {
-      localStorage.setItem('shm_sidebar_collapsed', String(next));
+      localStorage.setItem('shm_sidebar_rail', String(next));
     } catch { /* storage unavailable */ }
   };
 
@@ -165,6 +172,54 @@ export default function Layout() {
     return p.replace('/admin/', '').replace('/', '').replace(/-/g, ' ') || 'Workspace';
   }, [location.pathname]);
 
+  // Breadcrumb section shown before the page title in the top bar
+  const currentSection = useMemo(() => {
+    const p = location.pathname;
+    if (p === '/settings') return 'Account';
+    if (p.startsWith('/admin/') && p !== '/admin/overview' && p !== '/admin/dashboard') {
+      return user?.role === 'HR' ? 'HR operations' : 'Administration';
+    }
+    return 'Workspace';
+  }, [location.pathname, user?.role]);
+
+  // Pages this role can open (mirrors the sidebar rules) — used by the header's quick search
+  const searchPages = useMemo(() => {
+    const r = user?.role;
+    if (!r) return [];
+    const A = r === 'Admin', H = r === 'HR', S = r === 'Staff', I = r === 'Intern', Ac = r === 'Accountant';
+    const out = [];
+    const add = (cond, to, label, section = 'Workspace', keywords = '') => { if (cond) out.push({ to, label, section, keywords }); };
+    add(A, '/admin/overview', 'Overview', 'Workspace', 'dashboard home');
+    add(S || I || Ac || H, '/attendance', 'Attendance', 'Workspace', 'punch in out check');
+    add(S || I || Ac, '/tasks', 'My tasks', 'Workspace', 'reports');
+    add(S || I || Ac || H, '/pay', 'Earnings & payslips', 'Workspace', 'salary pay');
+    add(S || I || Ac || H, '/careers', 'Careers & referrals', 'Workspace', 'jobs refer');
+    add(S || I || Ac, '/rewards', I ? 'Evaluation points' : 'Performance points', 'Workspace', 'rewards');
+    add(S || I || Ac || H, '/requests', 'Leave requests', 'Workspace', 'leave apply');
+    add(true, '/leaderboard', I ? 'Intern leaderboard' : 'Leaderboard', 'Workspace', 'ranking');
+    add(Ac, '/payroll', 'Payroll', 'Workspace', 'salary');
+    const adm = A ? 'Administration' : 'HR operations';
+    add(A || H, '/admin/employees', 'Employee directory', adm, 'people staff');
+    add(A || H, '/admin/onboard-employee', 'Onboard employees', adm, 'new hire');
+    add(A || H, '/admin/attendance', 'Attendance log', adm, 'calendar check-ins');
+    add(A || H, '/admin/shifts', 'Shifts', adm, 'schedule');
+    add(A || H, '/admin/requests', 'Requests', adm, 'approvals');
+    add(A || H, '/admin/leaves', 'Leaves', adm, 'balances');
+    add(A || H, '/admin/tasks', 'Task manager', adm, 'assign');
+    add(A || H, '/admin/rewards', 'Performance points', adm, 'rewards');
+    add(A || H, '/admin/payroll', 'Payroll', adm, 'salary payslips');
+    add(A || H, '/admin/careers', 'Careers', adm, 'jobs applications');
+    add(A || H, '/admin/geo', 'Geofence', adm, 'location');
+    add(A || H, '/admin/security', 'Security', adm, 'alerts');
+    add(A, '/admin/telegram', 'Telegram & codes', adm, 'override bot');
+    add(true, '/profile', 'My profile', 'Account');
+    add(true, '/settings', 'Settings', 'Account', 'password');
+    return out;
+  }, [user?.role]);
+
+  const attention = useAttentionCounts(user?.role);
+  const isDashboard = location.pathname === '/admin/overview' || location.pathname === '/admin/dashboard' || location.pathname === '/overview';
+
   const handleNavItemClick = () => {
     setIsMobileMenuOpen(false);
   };
@@ -239,7 +294,7 @@ export default function Layout() {
   };
 
   return (
-    <div className="shm-shell flex h-screen flex-col overflow-hidden font-sans text-slate-900 md:flex-row dashboard-vibrant-canvas">
+    <div className="shm-shell flex h-screen flex-col overflow-hidden font-sans text-ink md:flex-row md:gap-3 md:p-3">
 
       {/* Global Security Barrier Overlay */}
       <LockoutModal />
@@ -273,7 +328,7 @@ export default function Layout() {
       {/* Mobile drawer backdrop */}
       {isMobileMenuOpen && (
         <div
-          className="shm-backdrop-fade fixed inset-0 z-40 bg-[#050E22]/60 backdrop-blur-[2px] md:hidden"
+          className="shm-backdrop-fade fixed inset-0 z-40 bg-brand-950/50 md:hidden"
           onClick={() => setIsMobileMenuOpen(false)}
           aria-hidden="true"
         />
@@ -282,12 +337,12 @@ export default function Layout() {
       {/* ================= SIDEBAR ================= */}
       <aside
         aria-label="Primary navigation"
-        className={`shm-side fixed inset-y-0 left-0 z-50 flex flex-col shadow-2xl select-none md:relative md:translate-x-0 md:shadow-none ${
+        className={`shm-side fixed inset-y-0 left-0 z-50 flex flex-col shadow-2xl select-none md:relative md:translate-x-0 md:rounded-[22px] md:shadow-[0_18px_40px_-20px_rgba(32,33,42,0.55)] ${
           isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         } ${isCollapsed ? 'is-collapsed' : ''}`}
       >
         {/* Brand */}
-        <div className="shm-side-brand relative flex h-[72px] shrink-0 items-center justify-between gap-2 border-b border-white/[0.07]">
+        <div className="shm-side-brand relative flex h-16 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08]">
           <button
             type="button"
             onClick={() => {
@@ -300,18 +355,18 @@ export default function Layout() {
             aria-label={isCollapsed ? 'Expand sidebar' : undefined}
             aria-expanded={isCollapsed ? false : undefined}
           >
-            <span className="shm-brand-logo inline-flex h-10 w-10 shrink-0 rounded-full bg-white">
+            <span className="shm-brand-logo inline-flex h-9 w-9 shrink-0 rounded-full bg-white">
               <img src="/logo.webp" alt="SHM HRMS logo" className="h-full w-full rounded-full object-contain" />
             </span>
             <span className="shm-fade-label min-w-0 leading-tight">
-              <span className="block truncate text-[14.5px] font-semibold tracking-tight text-white">SHM Technologies</span>
-              <span className="block truncate text-[11px] font-medium text-[#8FA5CA]">{role} workspace</span>
+              <span className="block truncate font-display text-[14px] font-semibold tracking-tight text-white">SHM Technologies</span>
+              <span className="block truncate text-xs text-[#8EA0BE]">{role === 'Admin' ? 'Administrator' : role} workspace</span>
             </span>
           </button>
           {/* Phones: close the drawer */}
           <button
             type="button"
-            className="shm-icon-btn shm-close-mobile h-9 w-9 shrink-0 text-[#8FA5CA] hover:bg-white/10 hover:text-white cursor-pointer"
+            className="shm-icon-btn shm-close-mobile h-9 w-9 shrink-0 text-[#8EA0BE] hover:bg-white/10 hover:text-white cursor-pointer"
             onClick={() => setIsMobileMenuOpen(false)}
             aria-label="Close navigation menu"
           >
@@ -320,7 +375,7 @@ export default function Layout() {
           {/* Desktop: collapse the sidebar (hidden once collapsed; the logo expands it again) */}
           <button
             type="button"
-            className="shm-icon-btn shm-side-collapse h-8 w-8 shrink-0 text-[#8FA5CA] hover:bg-white/10 hover:text-white cursor-pointer"
+            className="shm-icon-btn shm-side-collapse h-8 w-8 shrink-0 text-[#8EA0BE] hover:bg-white/10 hover:text-white cursor-pointer"
             onClick={() => setSidebarCollapsed(true)}
             aria-label="Collapse sidebar"
             aria-expanded={true}
@@ -331,7 +386,7 @@ export default function Layout() {
         </div>
 
         {/* Navigation */}
-        <nav ref={sidebarNavRef} className="shm-side-scroll flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-3 py-3">
+        <nav ref={sidebarNavRef} aria-label="Main" className="shm-side-scroll flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-3 py-3">
           <SectionLabel>Workspace</SectionLabel>
 
           {isAdmin && nav({ to: '/admin/overview', aliases: ['/admin/dashboard', '/overview'], icon: LayoutDashboard, label: 'Overview' })}
@@ -351,14 +406,14 @@ export default function Layout() {
               {nav({ to: '/admin/onboard-employee', icon: FolderPlus, label: 'Onboard Employees' })}
               {nav({ to: '/admin/attendance', aliases: ['/admin/calendar'], icon: Clock, label: 'Attendance Log' })}
               {nav({ to: '/admin/shifts', icon: CalendarClock, label: 'Shifts' })}
-              {nav({ to: '/admin/requests', icon: Inbox, label: 'Requests' })}
+              {nav({ to: '/admin/requests', icon: Inbox, label: 'Requests', badge: attention.approvals })}
               {nav({ to: '/admin/leaves', icon: Calendar, label: 'Leaves' })}
               {nav({ to: '/admin/tasks', icon: CheckSquare, label: 'Task Manager' })}
               {nav({ to: '/admin/rewards', aliases: ['/admin/performance'], icon: Award, label: 'Performance Points' })}
               {nav({ to: '/admin/payroll', icon: DollarSign, label: 'Payroll' })}
               {nav({ to: '/admin/careers', aliases: ['/admin/job-postings', '/admin/job-applications'], icon: Briefcase, label: 'Careers' })}
               {nav({ to: '/admin/geo', aliases: ['/admin/geofence'], icon: MapPin, label: 'Geofence' })}
-              {nav({ to: '/admin/security', aliases: ['/admin/security-alerts'], icon: ShieldAlert, label: 'Security' })}
+              {nav({ to: '/admin/security', aliases: ['/admin/security-alerts'], icon: ShieldAlert, label: 'Security', badge: attention.alerts })}
               {isAdmin && nav({ to: '/admin/telegram', icon: Send, label: 'Telegram & Codes' })}
             </>
           )}
@@ -368,13 +423,13 @@ export default function Layout() {
         </nav>
 
         {/* User */}
-        <div className="shrink-0 border-t border-white/[0.07] p-3">
-          <div className={`shm-user-card flex items-center gap-3 rounded-2xl p-2 ${isCollapsed ? 'md:flex-col md:gap-2' : ''}`}>
-            <button type="button" onClick={goProfile} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left cursor-pointer" title="View my profile">
-              <span className="ml-0.5 shrink-0">{avatar('h-9 w-9')}</span>
+        <div className="shrink-0 border-t border-white/[0.08] p-3">
+          <div className={`shm-user-card flex items-center gap-3 rounded-lg p-1.5 ${isCollapsed ? 'md:flex-col md:gap-2' : ''}`}>
+            <button type="button" onClick={goProfile} className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left cursor-pointer ${isCollapsed ? 'md:flex-none md:justify-center md:gap-0' : ''}`} title="View my profile">
+              <span className="shrink-0">{avatar(isCollapsed ? 'h-10 w-10' : 'h-8 w-8', 'rounded-full ring-2 ring-white/10')}</span>
               <span className="shm-fade-label min-w-0 leading-tight">
                 <span className="block truncate text-[13px] font-semibold text-white">{user.full_name}</span>
-                <span className="block truncate text-[11px] text-[#8FA5CA]">{user.employee_id || user.role}</span>
+                <span className="block truncate text-xs text-[#8EA0BE]">{user.employee_id || user.role}</span>
               </span>
             </button>
             <button
@@ -382,7 +437,7 @@ export default function Layout() {
               onClick={(e) => { e.stopPropagation(); logout(); }}
               aria-label="Sign out"
               title="Sign out"
-              className="shm-icon-btn h-9 w-9 shrink-0 text-[#8FA5CA] hover:bg-rose-500/15 hover:text-rose-200 cursor-pointer"
+              className="shm-icon-btn h-8 w-8 shrink-0 text-[#8EA0BE] hover:bg-white/10 hover:text-white cursor-pointer"
             >
               <LogOut size={17} />
             </button>
@@ -391,25 +446,37 @@ export default function Layout() {
       </aside>
 
       {/* ================= MAIN ================= */}
-      <div className="relative z-10 flex h-full flex-1 flex-col overflow-hidden">
+      <div className="shm-workspace relative z-10 flex h-full min-w-0 flex-1 flex-col overflow-hidden md:rounded-[26px]">
 
-        {/* Desktop top bar (z-30 keeps the profile menu above page content) */}
-        <div className="relative z-30 mx-auto hidden w-full max-w-[1500px] shrink-0 px-4 pt-4 md:block sm:px-6 lg:px-8">
-          <DesktopHeader
-            user={user}
-            title={currentTitle}
-            pathname={location.pathname}
-            renderAvatar={avatar}
-            onLogout={logout}
-          />
-        </div>
+        {/* Desktop top bar inside the workspace (hidden on the dashboard, whose greeting row carries the tools) */}
+        {!isDashboard && (
+          <div className="relative z-30 hidden shrink-0 px-6 md:block lg:px-8">
+            <div className="mx-auto w-full max-w-[1440px]">
+              <DesktopHeader
+                user={user}
+                title={currentTitle}
+                section={currentSection}
+                pathname={location.pathname}
+                renderAvatar={avatar}
+                onLogout={logout}
+                searchPages={searchPages}
+                counts={attention}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Scrollable content — re-keyed per route so each page fades in */}
         <main ref={mainContentRef} className="relative h-full flex-1 overflow-y-auto">
-          <div key={location.pathname} className="shm-page-enter mx-auto w-full max-w-[1500px] space-y-6 p-4 sm:p-6 lg:p-8">
+          <div key={location.pathname} className={`shm-page-enter mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-8 ${isDashboard ? 'py-5 sm:py-7' : 'pb-8 pt-5 md:pt-1'}`}>
             <BirthdayBanner />
             {!isAdmin && <TodayHolidayBanner />}
-            <Outlet context={{ profile: user }} />
+            <Outlet context={{
+              profile: user,
+              headerTools: (extra) => (
+                <HeaderTools user={user} renderAvatar={avatar} onLogout={logout} searchPages={searchPages} counts={attention} extra={extra} />
+              )
+            }} />
           </div>
         </main>
       </div>

@@ -2,10 +2,14 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Briefcase, MapPin, Clock, Search, Upload, FileText, Image as ImageIcon,
-  CheckCircle2, AlertCircle, Loader2, X, UserPlus, Users, Building2,
+  CheckCircle2, AlertCircle, X, UserPlus, Users, Building2,
   CalendarDays, Eye, Award, Hourglass, Star, Send, ListChecks,
 } from 'lucide-react';
 import { api } from '../../api/client';
+import {
+  PageHeader, Card, CardHeader, StatCard, Button, IconButton, Badge, EmptyState, Callout,
+  Skeleton, Table, THead, TH, TR, TD, FIELD, cn,
+} from '../../components/ui';
 
 const RELATIONSHIPS = ['Friend', 'Former colleague', 'Family', 'Classmate', 'Professional network', 'Other'];
 const JOB_TYPES = ['Full-Time', 'Part-Time', 'Contract', 'Internship'];
@@ -16,18 +20,15 @@ const PHOTO_MAX = 5 * 1024 * 1024;
 const NOTE_MIN = 20;
 const NOTE_MAX = 1000;
 
-const INPUT = 'h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
-const TEXTAREA = 'w-full resize-none rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-[13px] leading-relaxed text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
-const LABEL = 'mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500';
-const BTN_PRIMARY = 'inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-60';
-const BTN_GHOST = 'inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-60';
-const CARD = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
+const INPUT = FIELD.input;
+const TEXTAREA = cn(FIELD.textarea, 'min-h-0 resize-none');
+const LABEL = FIELD.label;
 
 const STATUS_META = {
-  New: { label: 'Under review', cls: 'border-blue-200 bg-blue-50 text-blue-700', dot: 'bg-blue-500' },
-  Shortlisted: { label: 'Shortlisted', cls: 'border-amber-200 bg-amber-50 text-amber-700', dot: 'bg-amber-500' },
-  Hired: { label: 'Hired', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
-  Rejected: { label: 'Not selected', cls: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
+  New: { label: 'Under review', tone: 'brand' },
+  Shortlisted: { label: 'Shortlisted', tone: 'warning' },
+  Hired: { label: 'Hired', tone: 'success' },
+  Rejected: { label: 'Not selected', tone: 'danger' },
 };
 
 const EMPTY_FORM = {
@@ -70,26 +71,8 @@ function fileExt(name) {
 }
 
 function StatusPill({ status }) {
-  const m = STATUS_META[status] || { label: status || 'Unknown', cls: 'border-slate-200 bg-slate-50 text-slate-600', dot: 'bg-slate-400' };
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${m.cls}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${m.dot}`} aria-hidden="true" />
-      {m.label}
-    </span>
-  );
-}
-
-function EmptyState({ icon, title, hint, action }) {
-  return (
-    <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
-        {icon}
-      </span>
-      <p className="text-sm font-semibold text-[#0F172A]">{title}</p>
-      {hint && <p className="max-w-sm text-xs text-slate-500">{hint}</p>}
-      {action && <div className="mt-2">{action}</div>}
-    </div>
-  );
+  const m = STATUS_META[status] || { label: status || 'Unknown', tone: 'neutral' };
+  return <Badge tone={m.tone} dot>{m.label}</Badge>;
 }
 
 function BulletSection({ title, text }) {
@@ -97,11 +80,11 @@ function BulletSection({ title, text }) {
   if (items.length === 0) return null;
   return (
     <section>
-      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{title}</h3>
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">{title}</h3>
       <ul className="space-y-1.5">
         {items.map((item, i) => (
-          <li key={i} className="flex gap-2 text-[13px] leading-relaxed text-slate-700">
-            <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#246BDE]" aria-hidden="true" />
+          <li key={i} className="flex gap-2.5 text-sm leading-6 text-ink-2">
+            <span className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" aria-hidden="true" />
             <span>{item}</span>
           </li>
         ))}
@@ -112,11 +95,21 @@ function BulletSection({ title, text }) {
 
 function JobMeta({ job }) {
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
-      {job.department && <span className="inline-flex items-center gap-1"><Building2 size={13} />{job.department}</span>}
-      {job.location && <span className="inline-flex items-center gap-1"><MapPin size={13} />{job.location}{job.work_mode ? ` · ${job.work_mode}` : ''}</span>}
-      {job.type && <span className="inline-flex items-center gap-1"><Briefcase size={13} />{job.type}</span>}
-      {job.experience && <span className="inline-flex items-center gap-1"><Clock size={13} />{job.experience}</span>}
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink-3">
+      {job.location && <span className="inline-flex items-center gap-1.5"><MapPin size={14} className="text-ink-4" aria-hidden="true" />{job.location}</span>}
+      {job.experience && <span className="inline-flex items-center gap-1.5"><Clock size={14} className="text-ink-4" aria-hidden="true" />{job.experience}</span>}
+      <span className="inline-flex items-center gap-1.5"><CalendarDays size={14} className="text-ink-4" aria-hidden="true" />Posted {formatDate(job.created_at)}</span>
+    </div>
+  );
+}
+
+function JobBadges({ job }) {
+  if (!job.department && !job.work_mode && !job.type) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {job.department && <Badge tone="neutral" icon={Building2}>{job.department}</Badge>}
+      {job.work_mode && <Badge tone="neutral">{job.work_mode}</Badge>}
+      {job.type && <Badge tone="brand" icon={Briefcase}>{job.type}</Badge>}
     </div>
   );
 }
@@ -130,29 +123,27 @@ function ModalShell({ titleId, icon, title, subtitle, onClose, closeDisabled, ma
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget && !closeDisabled) onClose(); }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`shm-menu flex max-h-[94vh] w-full ${maxW} flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl`}
+        className={`shm-menu flex max-h-[94vh] w-full ${maxW} flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card`}
       >
-        <div className="flex items-start justify-between gap-3 px-5 py-4 text-white sm:px-6" style={{ background: 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)' }}>
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15">{icon}</span>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">{icon}</span>
             <div className="min-w-0">
-              <h2 id={titleId} className="font-display text-lg font-bold leading-tight">{title}</h2>
-              {subtitle && <p className="mt-0.5 text-xs text-slate-300">{subtitle}</p>}
+              <h2 id={titleId} className="font-display text-base font-semibold leading-6 text-ink">{title}</h2>
+              {subtitle && <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{subtitle}</p>}
             </div>
           </div>
-          <button type="button" onClick={onClose} disabled={closeDisabled} aria-label="Close" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50">
-            <X size={18} />
-          </button>
+          <IconButton icon={X} label="Close" size="sm" onClick={onClose} disabled={closeDisabled} />
         </div>
         {children}
-        {footer && <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">{footer}</div>}
+        {footer && <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">{footer}</div>}
       </div>
     </div>,
     document.body
@@ -169,13 +160,13 @@ function JobDetailsModal({ job, onClose, onRefer }) {
       onClose={onClose}
       footer={(
         <>
-          <button type="button" onClick={onClose} className={BTN_GHOST}>Close</button>
-          <button type="button" onClick={() => onRefer(job)} className={BTN_PRIMARY}><UserPlus size={15} />Refer a candidate</button>
+          <Button variant="secondary" onClick={onClose}>Close</Button>
+          <Button icon={UserPlus} onClick={() => onRefer(job)}>Refer a candidate</Button>
         </>
       )}
     >
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5">
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3">
           {[
             ['Experience', job.experience],
             ['Work mode', job.work_mode],
@@ -184,16 +175,16 @@ function JobDetailsModal({ job, onClose, onRefer }) {
             ['Apply by', job.application_deadline ? formatDate(job.application_deadline) : null],
             ['Posted', formatDate(job.created_at)],
           ].filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => (
-            <div key={k} className="rounded-lg border border-slate-100 bg-[#F8FAFC] px-3 py-2">
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{k}</dt>
-              <dd className="mt-0.5 text-[13px] font-semibold text-[#0F172A]">{v}</dd>
+            <div key={k} className="bg-subtle px-3.5 py-2.5">
+              <dt className="text-xs font-medium text-ink-3">{k}</dt>
+              <dd className="mt-0.5 text-sm font-semibold text-ink">{v}</dd>
             </div>
           ))}
         </dl>
         {job.description && (
           <section>
-            <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">About the role</h3>
-            <p className="whitespace-pre-line text-[13px] leading-relaxed text-slate-700">{job.description}</p>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">About the role</h3>
+            <p className="whitespace-pre-line text-sm leading-6 text-ink-2">{job.description}</p>
           </section>
         )}
         <BulletSection title="Responsibilities" text={job.responsibilities} />
@@ -209,19 +200,19 @@ function FileDrop({ id, label, hint, accept, file, onFile, onRemove, icon, previ
   const inputRef = useRef(null);
   return (
     <div>
-      <span className={LABEL}>{label}{required && <span className="text-rose-600"> *</span>}</span>
+      <span className={LABEL}>{label}{required && <span className="ml-0.5 text-danger-600" aria-hidden="true">*</span>}</span>
       {file ? (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+        <div className="flex items-center justify-between gap-3 rounded-control border border-line-strong bg-surface px-3 py-2.5 shadow-card">
           <div className="flex min-w-0 items-center gap-2.5">
-            {preview ? <img src={preview} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-slate-200" /> : icon}
+            {preview
+              ? <img src={preview} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-line" />
+              : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">{icon}</span>}
             <div className="min-w-0">
-              <p className="truncate text-[13px] font-semibold text-[#0F172A]">{file.name}</p>
-              <p className="text-[11px] text-slate-500">{(file.size / 1024).toFixed(1)} KB</p>
+              <p className="truncate text-[13px] font-medium text-ink">{file.name}</p>
+              <p className="text-xs tabular-nums text-ink-3">{(file.size / 1024).toFixed(1)} KB</p>
             </div>
           </div>
-          <button type="button" onClick={onRemove} aria-label={`Remove ${label.toLowerCase()}`} className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100">
-            <X size={14} />
-          </button>
+          <IconButton icon={X} label={`Remove ${label.toLowerCase()}`} size="sm" variant="danger-soft" onClick={onRemove} />
         </div>
       ) : (
         <label
@@ -229,11 +220,14 @@ function FileDrop({ id, label, hint, accept, file, onFile, onRemove, icon, previ
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
-          className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 py-4 text-center transition-colors ${over ? 'border-[#246BDE] bg-blue-50' : 'border-slate-300 bg-[#F8FAFC] hover:border-[#246BDE]'}`}
+          className={cn(
+            'flex cursor-pointer flex-col items-center justify-center gap-1 rounded-control border border-dashed px-3 py-4 text-center transition-colors duration-150 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-500',
+            over ? 'border-brand-400 bg-brand-50' : 'border-line-strong bg-subtle hover:border-brand-400'
+          )}
         >
-          <Upload size={18} className="text-slate-400" />
-          <span className="text-xs font-semibold text-[#246BDE]">Drop a file or click to browse</span>
-          <span className="text-[11px] text-slate-500">{hint}</span>
+          <Upload size={18} className="text-ink-4" aria-hidden="true" />
+          <span className="text-[13px] font-medium text-brand-500">Drop a file or click to browse</span>
+          <span className="text-xs text-ink-3">{hint}</span>
           <input
             ref={inputRef}
             id={id}
@@ -245,6 +239,19 @@ function FileDrop({ id, label, hint, accept, file, onFile, onRemove, icon, previ
         </label>
       )}
     </div>
+  );
+}
+
+function FormSection({ title, description, first = false, children }) {
+  return (
+    <fieldset className={first ? '' : 'border-t border-line pt-5'}>
+      <legend className="sr-only">{title}</legend>
+      <div className="mb-3" aria-hidden="true">
+        <p className="font-display text-sm font-semibold text-ink">{title}</p>
+        {description && <p className="mt-0.5 text-[13px] text-ink-3">{description}</p>}
+      </div>
+      {children}
+    </fieldset>
   );
 }
 
@@ -351,22 +358,23 @@ function ReferModal({ job, onClose, onSubmitted, onViewReferrals }) {
   };
 
   const noteLen = form.referralNote.trim().length;
-  const err = (k) => errors[k] && <p className="mt-1 text-[11px] font-medium text-rose-600">{errors[k]}</p>;
+  const err = (k) => errors[k] && <p className={FIELD.error}>{errors[k]}</p>;
+  const req = <span className="ml-0.5 text-danger-600" aria-hidden="true">*</span>;
 
   if (successMsg) {
     return (
       <ModalShell titleId="refer-title" icon={<UserPlus size={18} />} title="Referral sent" subtitle={job.title} onClose={onClose} maxW="max-w-lg"
         footer={(
           <>
-            <button type="button" onClick={onClose} className={BTN_GHOST}>Close</button>
-            <button type="button" onClick={onViewReferrals} className={BTN_PRIMARY}><ListChecks size={15} />View my referrals</button>
+            <Button variant="secondary" onClick={onClose}>Close</Button>
+            <Button icon={ListChecks} onClick={onViewReferrals}>View my referrals</Button>
           </>
         )}
       >
-        <div className="flex flex-col items-center gap-3 px-6 py-10 text-center" role="status">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-100 bg-emerald-50 text-emerald-600"><CheckCircle2 size={24} /></span>
-          <p className="font-display text-[16px] font-bold text-[#0B1B3A]">{form.candidateName.trim()} has been referred</p>
-          <p className="max-w-sm text-xs text-slate-500">{successMsg}</p>
+        <div className="flex flex-col items-center gap-2 px-6 py-10 text-center" role="status">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-success-200 bg-success-50 text-success-700" aria-hidden="true"><CheckCircle2 size={22} /></span>
+          <p className="mt-1 font-display text-base font-semibold text-ink">{form.candidateName.trim()} has been referred</p>
+          <p className="max-w-sm text-[13px] leading-5 text-ink-3">{successMsg}</p>
         </div>
       </ModalShell>
     );
@@ -382,31 +390,27 @@ function ReferModal({ job, onClose, onSubmitted, onViewReferrals }) {
       closeDisabled={submitting}
       footer={(
         <>
-          <button type="button" onClick={onClose} disabled={submitting} className={BTN_GHOST}>Cancel</button>
-          <button type="submit" form="refer-form" disabled={submitting} className={BTN_PRIMARY}>
-            {submitting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
+          <Button type="submit" form="refer-form" disabled={submitting} loading={submitting} icon={Send}>
             {submitting ? 'Submitting...' : 'Submit referral'}
-          </button>
+          </Button>
         </>
       )}
     >
-      <form id="refer-form" onSubmit={handleSubmit} noValidate className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+      <form id="refer-form" onSubmit={handleSubmit} noValidate className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5">
         {submitError && (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
-            <AlertCircle size={15} className="mt-px shrink-0" /><span>{submitError}</span>
-          </div>
+          <Callout tone="danger" icon={AlertCircle}>{submitError}</Callout>
         )}
 
-        <fieldset>
-          <legend className="mb-3 font-display text-[14px] font-bold text-[#0B1B3A]">Candidate</legend>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <FormSection title="Candidate" description="Who you're recommending and how to reach them." first>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
-              <label htmlFor="ref-name" className={LABEL}>Full name <span className="text-rose-600">*</span></label>
+              <label htmlFor="ref-name" className={LABEL}>Full name{req}</label>
               <input id="ref-name" className={INPUT} value={form.candidateName} onChange={(e) => set('candidateName', e.target.value)} placeholder="Candidate's full name" />
               {err('candidateName')}
             </div>
             <div>
-              <label htmlFor="ref-email" className={LABEL}>Email <span className="text-rose-600">*</span></label>
+              <label htmlFor="ref-email" className={LABEL}>Email{req}</label>
               <input id="ref-email" type="email" className={INPUT} value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="name@example.com" />
               {err('email')}
             </div>
@@ -432,33 +436,31 @@ function ReferModal({ job, onClose, onSubmitted, onViewReferrals }) {
               <textarea id="ref-summary" rows={2} className={TEXTAREA} value={form.coverNote} onChange={(e) => set('coverNote', e.target.value)} placeholder="A short summary of their background (optional)" />
             </div>
           </div>
-        </fieldset>
+        </FormSection>
 
-        <fieldset className="border-t border-slate-100 pt-4">
-          <legend className="mb-3 font-display text-[14px] font-bold text-[#0B1B3A]">Your recommendation</legend>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <FormSection title="Your recommendation" description="Tell the hiring team why they'd be a strong fit.">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
-              <label htmlFor="ref-rel" className={LABEL}>How do you know them? <span className="text-rose-600">*</span></label>
-              <select id="ref-rel" className={`${INPUT} cursor-pointer`} value={form.relationship} onChange={(e) => set('relationship', e.target.value)}>
+              <label htmlFor="ref-rel" className={LABEL}>How do you know them?{req}</label>
+              <select id="ref-rel" className={FIELD.select} value={form.relationship} onChange={(e) => set('relationship', e.target.value)}>
                 <option value="">Select relationship</option>
                 {RELATIONSHIPS.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
               {err('relationship')}
             </div>
             <div className="md:col-span-2">
-              <label htmlFor="ref-note" className={LABEL}>Why do you recommend them? <span className="text-rose-600">*</span></label>
+              <label htmlFor="ref-note" className={LABEL}>Why do you recommend them?{req}</label>
               <textarea id="ref-note" rows={3} maxLength={NOTE_MAX} className={TEXTAREA} value={form.referralNote} onChange={(e) => set('referralNote', e.target.value)} placeholder="Their strengths, what you've seen them do, why they'd fit this role" />
-              <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
-                {errors.referralNote ? <span className="font-medium text-rose-600">{errors.referralNote}</span> : <span className="text-slate-500">Minimum {NOTE_MIN} characters.</span>}
-                <span className={`tabular-nums ${noteLen < NOTE_MIN ? 'text-slate-400' : 'text-emerald-600'}`}>{noteLen}/{NOTE_MAX}</span>
+              <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+                {errors.referralNote ? <span className="font-medium text-danger-700">{errors.referralNote}</span> : <span className="text-ink-3">Minimum {NOTE_MIN} characters.</span>}
+                <span className={`tabular-nums ${noteLen < NOTE_MIN ? 'text-ink-3' : 'font-medium text-success-700'}`}>{noteLen}/{NOTE_MAX}</span>
               </div>
             </div>
           </div>
-        </fieldset>
+        </FormSection>
 
-        <fieldset className="border-t border-slate-100 pt-4">
-          <legend className="mb-3 font-display text-[14px] font-bold text-[#0B1B3A]">Documents</legend>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <FormSection title="Documents">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
               <FileDrop id="ref-resume" label="Resume" required hint="PDF, DOC or DOCX · up to 10MB" accept=".pdf,.doc,.docx" file={resumeFile} onFile={pickResume} onRemove={() => setResumeFile(null)} icon={<FileText size={18} />} />
               {err('resume')}
@@ -468,20 +470,19 @@ function ReferModal({ job, onClose, onSubmitted, onViewReferrals }) {
               {err('photo')}
             </div>
           </div>
-        </fieldset>
+        </FormSection>
 
         {customFields.length > 0 && (
-          <fieldset className="border-t border-slate-100 pt-4">
-            <legend className="mb-3 font-display text-[14px] font-bold text-[#0B1B3A]">Role questions</legend>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <FormSection title="Role questions">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {customFields.map((f) => {
                 const fid = `ref-custom-${f.id}`;
                 const value = form.customResponses[f.id] || '';
                 return (
                   <div key={f.id} className={f.type === 'textarea' ? 'md:col-span-2' : ''}>
-                    <label htmlFor={fid} className={LABEL}>{f.label}{f.required && <span className="text-rose-600"> *</span>}</label>
+                    <label htmlFor={fid} className={LABEL}>{f.label}{f.required && req}</label>
                     {f.type === 'select' ? (
-                      <select id={fid} className={`${INPUT} cursor-pointer`} value={value} onChange={(e) => setCustom(f.id, e.target.value)}>
+                      <select id={fid} className={FIELD.select} value={value} onChange={(e) => setCustom(f.id, e.target.value)}>
                         <option value="">Select option</option>
                         {(f.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
                       </select>
@@ -495,24 +496,22 @@ function ReferModal({ job, onClose, onSubmitted, onViewReferrals }) {
                 );
               })}
             </div>
-          </fieldset>
+          </FormSection>
         )}
       </form>
     </ModalShell>
   );
 }
 
-function StatCard({ label, value, icon, tone }) {
+function InlineError({ message, onRetry }) {
   return (
-    <div className={`${CARD} p-4 sm:p-5`}>
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
-          <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#0F172A]">{value}</p>
-        </div>
-        <span className={`flex h-10 w-10 items-center justify-center rounded-lg border ${tone}`}>{icon}</span>
-      </div>
-    </div>
+    <Callout
+      tone="danger"
+      icon={AlertCircle}
+      action={<Button variant="link" size="sm" className="text-danger-700 hover:text-danger-700" onClick={onRetry}>Retry</Button>}
+    >
+      {message}
+    </Callout>
   );
 }
 
@@ -589,19 +588,13 @@ export default function Careers() {
   ];
 
   return (
-    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
-      <div className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#246BDE]/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-[#246BDE]/20 blur-3xl" />
-        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
-              <UserPlus size={12} />Referrals
-            </span>
-            <h1 className="mt-2 font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Careers &amp; referrals</h1>
-            <p className="mt-1 text-xs text-slate-300 lg:text-sm">Know someone great? Refer them for an open role.</p>
-          </div>
-          <div className="inline-flex w-full rounded-lg border border-white/15 bg-white/10 p-0.5 sm:w-auto" role="tablist" aria-label="Careers sections">
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        eyebrow="Referrals"
+        title="Careers & referrals"
+        description="Know someone great? Refer them for an open role and track how their application progresses."
+        tabs={(
+          <div className="flex border-b border-line" role="tablist" aria-label="Careers sections">
             {tabs.map((t) => (
               <button
                 key={t.key}
@@ -609,32 +602,40 @@ export default function Careers() {
                 role="tab"
                 aria-selected={tab === t.key}
                 onClick={() => setTab(t.key)}
-                className={`inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-md px-4 text-xs sm:flex-none ${tab === t.key ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'text-slate-200 hover:bg-white/10'}`}
+                className={cn(
+                  '-mb-px inline-flex h-10 cursor-pointer items-center gap-2 border-b-2 px-3 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500',
+                  tab === t.key ? 'border-brand-500 font-semibold text-ink' : 'border-transparent font-medium text-ink-3 hover:text-ink'
+                )}
               >
                 {t.label}
-                <span className={`rounded-full px-1.5 py-px text-[10px] font-semibold tabular-nums ${tab === t.key ? 'bg-blue-50 text-[#246BDE]' : 'bg-white/15 text-white'}`}>{t.count}</span>
+                <span className={cn('rounded-full px-1.5 text-[11px] font-semibold tabular-nums', tab === t.key ? 'bg-brand-50 text-brand-600' : 'bg-muted text-ink-3')}>{t.count}</span>
               </button>
             ))}
           </div>
-        </div>
-      </div>
+        )}
+      />
 
       {tab === 'roles' ? (
-        <div className="flex flex-col gap-4">
-          <div className={`${CARD} flex flex-col gap-3 p-3 sm:flex-row sm:items-center`}>
+        <Card>
+          <CardHeader
+            icon={Briefcase}
+            title="Open roles"
+            description={jobsLoading || jobsError ? 'Current openings across the company' : `${filteredJobs.length} open role${filteredJobs.length === 1 ? '' : 's'}${filteredJobs.length !== jobs.length ? ` of ${jobs.length}` : ''}`}
+          />
+          <div className="flex flex-col gap-2 border-b border-line px-5 py-3 sm:flex-row sm:items-center">
             <div className="relative flex-1">
               <label htmlFor="job-search" className="sr-only">Search roles</label>
-              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input id="job-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search title, location or keyword" className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15" />
+              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
+              <input id="job-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search title, location or keyword" className={cn(FIELD.input, 'pl-9')} />
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:flex">
+            <div className="grid grid-cols-2 gap-2 sm:flex">
               <label htmlFor="job-dept" className="sr-only">Department</label>
-              <select id="job-dept" value={dept} onChange={(e) => setDept(e.target.value)} className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs text-slate-700 outline-none focus:border-[#246BDE] sm:w-44">
+              <select id="job-dept" value={dept} onChange={(e) => setDept(e.target.value)} className={cn(FIELD.select, 'sm:w-48')}>
                 <option value="all">All departments</option>
                 {departments.map((d) => <option key={d} value={d}>{d}</option>)}
               </select>
               <label htmlFor="job-type" className="sr-only">Job type</label>
-              <select id="job-type" value={type} onChange={(e) => setType(e.target.value)} className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs text-slate-700 outline-none focus:border-[#246BDE] sm:w-36">
+              <select id="job-type" value={type} onChange={(e) => setType(e.target.value)} className={cn(FIELD.select, 'sm:w-40')}>
                 <option value="all">All types</option>
                 {types.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
@@ -642,139 +643,123 @@ export default function Careers() {
           </div>
 
           {jobsLoading ? (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <div key={i} className={`${CARD} space-y-3 p-5`}>
-                  <div className="h-4 w-2/3 animate-pulse rounded-lg bg-slate-100" />
-                  <div className="h-3 w-1/2 animate-pulse rounded-lg bg-slate-100" />
-                  <div className="h-10 w-full animate-pulse rounded-lg bg-slate-100" />
-                  <div className="h-9 w-full animate-pulse rounded-lg bg-slate-100" />
-                </div>
+            <ul className="divide-y divide-line" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <li key={i} className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-center">
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-1/3" />
+                    <Skeleton className="h-3 w-1/2" />
+                    <Skeleton className="h-3 w-2/3" />
+                  </div>
+                  <Skeleton className="h-8 w-44" />
+                </li>
               ))}
-            </div>
+            </ul>
           ) : jobsError ? (
-            <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
-              <AlertCircle size={15} className="mt-px shrink-0" /><span>{jobsError}</span>
-              <button type="button" onClick={loadJobs} className="ml-auto cursor-pointer font-semibold underline">Retry</button>
-            </div>
+            <div className="p-5"><InlineError message={jobsError} onRetry={loadJobs} /></div>
           ) : filteredJobs.length === 0 ? (
-            <div className={CARD}>
-              <EmptyState
-                icon={<Briefcase size={18} />}
-                title={jobs.length === 0 ? 'No open roles right now' : 'No roles match your filters'}
-                hint={jobs.length === 0 ? 'New openings will appear here as soon as they are posted.' : 'Try a different search, department or type.'}
-                action={jobs.length > 0 && <button type="button" onClick={() => { setSearch(''); setDept('all'); setType('all'); }} className={BTN_GHOST}>Clear filters</button>}
-              />
-            </div>
+            <EmptyState
+              icon={Briefcase}
+              title={jobs.length === 0 ? 'No open roles right now' : 'No roles match your filters'}
+              description={jobs.length === 0 ? 'New openings will appear here as soon as they are posted.' : 'Try a different search, department or type.'}
+              action={jobs.length > 0 && <Button variant="secondary" size="sm" onClick={() => { setSearch(''); setDept('all'); setType('all'); }}>Clear filters</Button>}
+            />
           ) : (
-            <>
-              <p className="text-xs text-slate-500">{filteredJobs.length} open role{filteredJobs.length === 1 ? '' : 's'}</p>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {filteredJobs.map((job) => (
-                  <article key={job.id} className={`${CARD} flex flex-col p-5`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{job.title}</h2>
-                      {job.type && <span className="shrink-0 rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#1A56B7]">{job.type}</span>}
+            <ul className="divide-y divide-line">
+              {filteredJobs.map((job) => (
+                <li key={job.id}>
+                  <article className="flex flex-col gap-4 px-5 py-4 transition-colors duration-100 hover:bg-subtle/70 md:flex-row md:items-center md:gap-6">
+                    <div className="min-w-0 flex-1">
+                      <h2 className="font-display text-[15px] font-semibold leading-6 text-ink">{job.title}</h2>
+                      <div className="mt-1.5"><JobBadges job={job} /></div>
+                      <div className="mt-2"><JobMeta job={job} /></div>
+                      {job.description && <p className="mt-2 line-clamp-2 max-w-3xl text-[13px] leading-5 text-ink-3">{job.description}</p>}
                     </div>
-                    <div className="mt-2"><JobMeta job={job} /></div>
-                    {job.description && <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-600">{job.description}</p>}
-                    <p className="mt-3 inline-flex items-center gap-1 text-[11px] text-slate-400"><CalendarDays size={12} />Posted {formatDate(job.created_at)}</p>
-                    <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
-                      <button type="button" onClick={() => setDetailsJob(job)} className={BTN_GHOST}><Eye size={15} />View details</button>
-                      <button type="button" onClick={() => openRefer(job)} className={BTN_PRIMARY}><UserPlus size={15} />Refer</button>
+                    <div className="flex shrink-0 gap-2">
+                      <Button variant="secondary" size="sm" icon={Eye} className="flex-1 md:flex-none" onClick={() => setDetailsJob(job)}>View details</Button>
+                      <Button size="sm" icon={UserPlus} className="flex-1 md:flex-none" onClick={() => openRefer(job)}>Refer</Button>
                     </div>
                   </article>
-                ))}
-              </div>
-            </>
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
+        </Card>
       ) : (
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5">
-            <StatCard label="Total referred" value={stats.total} icon={<Users size={18} />} tone="border-blue-100 bg-blue-50 text-[#246BDE]" />
-            <StatCard label="In review" value={stats.review} icon={<Hourglass size={18} />} tone="border-indigo-100 bg-indigo-50 text-indigo-600" />
-            <StatCard label="Shortlisted" value={stats.shortlisted} icon={<Star size={18} />} tone="border-amber-100 bg-amber-50 text-amber-600" />
-            <StatCard label="Hired" value={stats.hired} icon={<Award size={18} />} tone="border-emerald-100 bg-emerald-50 text-emerald-600" />
-          </div>
+        <div className="flex flex-col gap-6">
+          <section className="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-label="Referral summary">
+            <StatCard label="Total referred" value={stats.total} icon={Users} tone="brand" />
+            <StatCard label="In review" value={stats.review} icon={Hourglass} tone="neutral" />
+            <StatCard label="Shortlisted" value={stats.shortlisted} icon={Star} tone="warning" />
+            <StatCard label="Hired" value={stats.hired} icon={Award} tone="success" />
+          </section>
 
-          <div className={CARD}>
-            <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-4">
-              <ListChecks size={18} className="text-[#246BDE]" />
-              <div>
-                <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">My referrals</h2>
-                <p className="text-xs text-slate-500">Track the people you've recommended.</p>
-              </div>
-            </div>
+          <Card>
+            <CardHeader icon={ListChecks} title="My referrals" description="Track the people you've recommended." />
 
             {refLoading ? (
-              <div className="space-y-3 p-5">
-                {[0, 1, 2].map((i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />)}
+              <div className="space-y-3 p-5" aria-hidden="true">
+                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full rounded-lg" />)}
               </div>
             ) : refError ? (
-              <div className="p-5">
-                <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
-                  <AlertCircle size={15} className="mt-px shrink-0" /><span>{refError}</span>
-                  <button type="button" onClick={loadReferrals} className="ml-auto cursor-pointer font-semibold underline">Retry</button>
-                </div>
-              </div>
+              <div className="p-5"><InlineError message={refError} onRetry={loadReferrals} /></div>
             ) : referrals.length === 0 ? (
               <EmptyState
-                icon={<UserPlus size={18} />}
+                icon={UserPlus}
                 title="You haven't referred anyone yet"
-                hint="Browse open roles and recommend someone you'd love to work with."
-                action={<button type="button" onClick={() => setTab('roles')} className={BTN_PRIMARY}><Briefcase size={15} />See open roles</button>}
+                description="Browse open roles and recommend someone you'd love to work with."
+                action={<Button size="sm" icon={Briefcase} onClick={() => setTab('roles')}>See open roles</Button>}
               />
             ) : (
               <>
                 <div className="hidden md:block">
-                  <table className="w-full text-left">
-                    <thead className="bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <Table caption="My referrals">
+                    <THead>
                       <tr>
-                        <th className="px-5 py-2.5">Candidate</th>
-                        <th className="px-5 py-2.5">Role</th>
-                        <th className="px-5 py-2.5">Relationship</th>
-                        <th className="px-5 py-2.5">Referred on</th>
-                        <th className="px-5 py-2.5">Status</th>
+                        <TH>Candidate</TH>
+                        <TH>Role</TH>
+                        <TH>Relationship</TH>
+                        <TH>Referred on</TH>
+                        <TH>Status</TH>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    </THead>
+                    <tbody>
                       {referrals.map((r) => (
-                        <tr key={r.id} className="hover:bg-slate-50/70">
-                          <td className="px-5 py-3">
-                            <p className="text-[13px] font-semibold text-[#0F172A]">{r.candidate_name}</p>
-                            <p className="text-xs text-slate-500">{r.email}</p>
-                          </td>
-                          <td className="px-5 py-3">
-                            <p className="text-[13px] font-medium text-[#0F172A]">{r.job_title || '—'}</p>
-                            <p className="text-xs text-slate-500">{[r.job_department, r.job_location].filter(Boolean).join(' · ')}</p>
-                          </td>
-                          <td className="px-5 py-3 text-xs text-slate-600">{r.referral_relationship || '—'}</td>
-                          <td className="px-5 py-3 text-xs tabular-nums text-slate-600">{formatDate(r.created_at)}</td>
-                          <td className="px-5 py-3"><StatusPill status={r.status} /></td>
-                        </tr>
+                        <TR key={r.id}>
+                          <TD>
+                            <p className="font-medium text-ink">{r.candidate_name}</p>
+                            <p className="text-xs text-ink-3">{r.email}</p>
+                          </TD>
+                          <TD>
+                            <p className="text-ink">{r.job_title || '—'}</p>
+                            <p className="text-xs text-ink-3">{[r.job_department, r.job_location].filter(Boolean).join(' · ')}</p>
+                          </TD>
+                          <TD className="text-[13px]">{r.referral_relationship || '—'}</TD>
+                          <TD className="text-[13px] tabular-nums">{formatDate(r.created_at)}</TD>
+                          <TD><StatusPill status={r.status} /></TD>
+                        </TR>
                       ))}
                     </tbody>
-                  </table>
+                  </Table>
                 </div>
-                <ul className="divide-y divide-slate-100 md:hidden">
+                <ul className="divide-y divide-line md:hidden">
                   {referrals.map((r) => (
-                    <li key={r.id} className="space-y-2 px-4 py-3.5">
-                      <div className="flex items-start justify-between gap-2">
+                    <li key={r.id} className="space-y-1.5 px-5 py-3">
+                      <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="truncate text-[13px] font-semibold text-[#0F172A]">{r.candidate_name}</p>
-                          <p className="truncate text-xs text-slate-500">{r.email}</p>
+                          <p className="truncate text-sm font-medium text-ink">{r.candidate_name}</p>
+                          <p className="truncate text-xs text-ink-3">{r.email}</p>
                         </div>
                         <StatusPill status={r.status} />
                       </div>
-                      <p className="text-xs text-slate-600"><span className="font-medium text-[#0F172A]">{r.job_title || '—'}</span>{r.job_department ? ` · ${r.job_department}` : ''}</p>
-                      <p className="text-[11px] text-slate-500">{r.referral_relationship || '—'} · Referred {formatDate(r.created_at)}</p>
+                      <p className="text-[13px] text-ink-2"><span className="font-medium text-ink">{r.job_title || '—'}</span>{r.job_department ? ` · ${r.job_department}` : ''}</p>
+                      <p className="text-xs text-ink-3">{r.referral_relationship || '—'} · Referred {formatDate(r.created_at)}</p>
                     </li>
                   ))}
                 </ul>
               </>
             )}
-          </div>
+          </Card>
         </div>
       )}
 

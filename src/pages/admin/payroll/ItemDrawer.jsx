@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../../api/client';
 import { Modal, AuditList, Alert, Chip, FIELD, PRIMARY_BTN, GHOST_BTN, StatusPill } from './ui';
+import { Badge, DescriptionList, cn, FIELD as UI_FIELD } from '../../../components/ui';
 import { inr, num, getPath } from './format';
 
 const EARN = [
@@ -25,23 +26,20 @@ const cleanCustom = (list) => list.map((c) => ({ label: c.label.trim(), amount: 
 
 function Block({ title, children, className = '' }) {
   return (
-    <section className={`rounded-xl border border-slate-200 bg-white ${className}`}>
-      <h3 className="border-b border-slate-100 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-600">{title}</h3>
-      <div className="px-4 py-3">{children}</div>
+    <section className={cn('min-w-0 overflow-hidden rounded-card border border-line bg-surface', className)}>
+      <h3 className="border-b border-line bg-subtle px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.06em] text-ink-3">{title}</h3>
+      <div className="p-4">{children}</div>
     </section>
   );
 }
 
-function Facts({ rows }) {
+function Facts({ rows, wide = false }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
-      {rows.map(([k, v]) => (
-        <div key={k} className="min-w-0">
-          <dt className="text-[11px] font-medium leading-tight text-slate-500">{k}</dt>
-          <dd className="mt-0.5 break-words font-semibold tabular-nums text-[#0F172A]">{v}</dd>
-        </div>
-      ))}
-    </dl>
+    <DescriptionList
+      columns={wide ? 3 : 2}
+      className={cn('grid-cols-2 gap-x-4 gap-y-3 tabular-nums', wide && 'lg:grid-cols-4')}
+      items={rows.map(([label, value]) => ({ label, value }))}
+    />
   );
 }
 
@@ -52,20 +50,20 @@ function EditRow({ field, label, calc, final, overridden, value, editable, onCha
   const changed = overridden || dirty;
   const inputId = `pf-${field.replace('.', '-')}`;
   return (
-    <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-lg px-2 py-1.5 sm:grid-cols-[minmax(7rem,1fr)_5.5rem_7rem_2rem] ${changed ? 'bg-amber-50 ring-1 ring-amber-200' : ''}`}>
-      <label htmlFor={inputId} className="min-w-0 text-xs text-slate-700">
+    <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-lg px-2 py-1.5 sm:grid-cols-[minmax(7rem,1fr)_5.5rem_7rem_2rem] ${changed ? 'bg-warning-50 ring-1 ring-inset ring-warning-200' : ''}`}>
+      <label htmlFor={inputId} className="min-w-0 text-[13px] text-ink-2">
         <span className="block break-words leading-snug" title={label}>{label}</span>
-        {changed && <span className="block text-[10.5px] font-medium text-amber-700">was {fmt(calc)}</span>}
+        {changed && <span className="block text-[11px] font-medium text-warning-700">was {fmt(calc)}</span>}
       </label>
-      <span className="hidden text-right font-mono text-[11.5px] tabular-nums text-slate-500 sm:block" title="Calculated">{fmt(calc)}</span>
+      <span className="hidden text-right text-xs tabular-nums text-ink-3 sm:block" title="Calculated">{fmt(calc)}</span>
       {editable ? (
-        <input id={inputId} type="number" step="any" value={value} onChange={(e) => onChange(field, e.target.value)} className={`${FIELD} h-9 text-right font-mono tabular-nums`} />
+        <input id={inputId} type="number" step="any" value={value} onChange={(e) => onChange(field, e.target.value)} className={`${FIELD} text-right tabular-nums`} />
       ) : (
-        <span id={inputId} className="text-right font-mono text-[13px] font-semibold tabular-nums text-[#0F172A]">{fmt(final)}</span>
+        <span id={inputId} className="text-right text-[13px] font-semibold tabular-nums text-ink">{fmt(final)}</span>
       )}
       <span className="col-start-2 flex justify-end sm:col-start-auto">
         {editable && changed && (
-          <button type="button" onClick={() => onReset(field)} aria-label={`Reset ${label} to calculated`} title="Reset to calculated" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-amber-700 hover:bg-amber-100">
+          <button type="button" onClick={() => onReset(field)} aria-label={`Reset ${label} to calculated`} title="Reset to calculated" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-control text-warning-700 transition-colors hover:bg-warning-200/50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
             <RotateCcw size={14} aria-hidden="true" />
           </button>
         )}
@@ -76,30 +74,30 @@ function EditRow({ field, label, calc, final, overridden, value, editable, onCha
 
 function CustomRows({ title, structureItems, rows, setRows, editable, idPrefix }) {
   return (
-    <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2">
-      <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">{title}</p>
+    <div className="mt-3 space-y-2 border-t border-line pt-3">
+      <p className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-3">{title}</p>
       {structureItems.map((c, i) => (
-        <div key={`s${i}`} className="flex items-center justify-between gap-2 px-2 text-xs text-slate-600">
+        <div key={`s${i}`} className="flex items-center justify-between gap-2 px-2 text-[13px] text-ink-2">
           <span className="flex min-w-0 flex-wrap items-center gap-1.5"><span className="break-words leading-snug">{c.label}</span><Chip>Structure</Chip></span>
-          <span className="font-mono tabular-nums">{inr(c.amount)}</span>
+          <span className="tabular-nums">{inr(c.amount)}</span>
         </div>
       ))}
       {rows.map((c, i) => (
         <div key={i} className="flex items-center gap-2">
           <label htmlFor={`${idPrefix}-l-${i}`} className="sr-only">Label</label>
-          <input id={`${idPrefix}-l-${i}`} type="text" placeholder="Label" value={c.label} disabled={!editable} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)))} className={`${FIELD} h-9 min-w-0 flex-1`} />
+          <input id={`${idPrefix}-l-${i}`} type="text" placeholder="Label" value={c.label} disabled={!editable} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)))} className={`${FIELD} min-w-0 flex-1`} />
           <label htmlFor={`${idPrefix}-a-${i}`} className="sr-only">Amount</label>
-          <input id={`${idPrefix}-a-${i}`} type="number" step="any" value={c.amount} disabled={!editable} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: e.target.value } : r)))} className={`${FIELD} h-9 w-28 shrink-0 text-right font-mono tabular-nums`} />
+          <input id={`${idPrefix}-a-${i}`} type="number" step="any" value={c.amount} disabled={!editable} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: e.target.value } : r)))} className={`${FIELD} w-28 shrink-0 text-right tabular-nums`} />
           {editable && (
-            <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label="Remove row" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50">
+            <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label="Remove row" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control text-danger-600 transition-colors hover:bg-danger-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
               <Trash2 size={14} aria-hidden="true" />
             </button>
           )}
         </div>
       ))}
-      {!structureItems.length && !rows.length && <p className="px-2 text-[11.5px] text-slate-400">None</p>}
+      {!structureItems.length && !rows.length && <p className="px-2 text-[13px] text-ink-3">None</p>}
       {editable && (
-        <button type="button" onClick={() => setRows([...rows, { label: '', amount: 0 }])} className={`${GHOST_BTN} h-8 px-3`}>
+        <button type="button" onClick={() => setRows([...rows, { label: '', amount: 0 }])} className={`${GHOST_BTN} h-8 px-3 text-[13px]`}>
           <Plus size={13} aria-hidden="true" /> Add row
         </button>
       )}
@@ -176,7 +174,7 @@ function ItemForm({ item, month, editable, onSaved }) {
     <form id="payroll-item-form" onSubmit={save} className="space-y-4">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Block title="Attendance" className="md:col-span-2">
-          <Facts rows={[
+          <Facts wide rows={[
             ['Calendar days', num(a.calendarDays)], ['Working days (month)', num(a.workingDaysInMonth)], ['Scheduled working', num(a.scheduledWorkingDays)],
             ['Employed days', num(a.employedCalendarDays)], ['Not employed', num(a.notEmployedDays)], ['Present', num(a.presentDays)],
             ['Absent', num(a.absentDays)], ['Half days', num(a.halfDays)], ['Paid leave (PL)', num(a.paidLeaveDays)],
@@ -188,16 +186,16 @@ function ItemForm({ item, month, editable, onSaved }) {
 
         <Block title="Late penalty">
           <Facts rows={[['Carry in', num(r.lateCarryIn)], ['Carry out', num(r.lateCarryOut)], ['Applies', r.penaltyApplies ? 'Yes' : 'No']]} />
-          <div className="mt-2 space-y-1">{LATE.map(([f, l]) => row(f, l))}</div>
+          <div className="mt-4 space-y-1">{LATE.map(([f, l]) => row(f, l))}</div>
         </Block>
 
         <Block title="Leave">
           <Facts rows={[['Deductible days', num(r.deductibleDays)], ['Leave available', num(r.leaveAvailable)], ['Proration', num(r.prorationFactor)]]} />
-          <div className="mt-2 space-y-1">{LEAVE.map(([f, l]) => row(f, l))}</div>
+          <div className="mt-4 space-y-1">{LEAVE.map(([f, l]) => row(f, l))}</div>
         </Block>
 
         <Block title={`Earnings · ${inr(r.gross)}`}>
-          <p className="mb-1 hidden grid-cols-[minmax(7rem,1fr)_5.5rem_7rem_2rem] gap-x-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 sm:grid">
+          <p className="mb-1 hidden grid-cols-[minmax(7rem,1fr)_5.5rem_7rem_2rem] gap-x-2 px-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-3 sm:grid">
             <span>Component</span><span className="text-right">Calculated</span><span className="text-right">Final</span><span />
           </p>
           <div className="space-y-1">{EARN.map(([f, l]) => row(f, l))}</div>
@@ -205,7 +203,7 @@ function ItemForm({ item, month, editable, onSaved }) {
         </Block>
 
         <Block title={`Deductions · ${inr(r.totalDeductions)}`}>
-          <p className="mb-1 hidden grid-cols-[minmax(7rem,1fr)_5.5rem_7rem_2rem] gap-x-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 sm:grid">
+          <p className="mb-1 hidden grid-cols-[minmax(7rem,1fr)_5.5rem_7rem_2rem] gap-x-2 px-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-3 sm:grid">
             <span>Component</span><span className="text-right">Calculated</span><span className="text-right">Final</span><span />
           </p>
           <div className="space-y-1">{DED.map(([f, l]) => row(f, l))}</div>
@@ -213,31 +211,31 @@ function ItemForm({ item, month, editable, onSaved }) {
         </Block>
 
         <Block title="Net pay" className="md:col-span-2">
-          <Facts rows={[
+          <Facts wide rows={[
             ['Monthly gross', inr(r.monthlyGross)], ['Divisor', num(r.divisor)], ['Daily rate', inr(r.dailyRate)],
             ['Gross', inr(r.gross)], ['Deductions', inr(r.totalDeductions)], ['Computed net', inr(r.computedNet)],
             ['Adjustments', inr(r.adjustmentsTotal)], ['Calculated net', inr(calc.net)], ['Final net', inr(r.net)]
           ]} />
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 border-t border-line pt-4 md:grid-cols-2">
             <div>
-              <label htmlFor="pf-net-override" className="mb-1.5 block text-xs font-medium text-slate-700">Net override (blank = use computed)</label>
-              <input id="pf-net-override" type="number" step="any" value={netOverride} disabled={!editable} onChange={(e) => setNetOverride(e.target.value)} className={`${FIELD} font-mono tabular-nums ${ov.netOverride != null ? 'border-amber-300 bg-amber-50' : ''}`} />
+              <label htmlFor="pf-net-override" className={UI_FIELD.label}>Net override (blank = use computed)</label>
+              <input id="pf-net-override" type="number" step="any" value={netOverride} disabled={!editable} onChange={(e) => setNetOverride(e.target.value)} className={`${FIELD} tabular-nums ${ov.netOverride != null ? 'border-warning-200 bg-warning-50' : ''}`} />
             </div>
             <div>
-              <label htmlFor="pf-remarks" className="mb-1.5 block text-xs font-medium text-slate-700">Remarks</label>
+              <label htmlFor="pf-remarks" className={UI_FIELD.label}>Remarks</label>
               <input id="pf-remarks" type="text" value={remarks} disabled={!editable} onChange={(e) => setRemarks(e.target.value)} className={FIELD} />
             </div>
             {editable && (
               <div className="md:col-span-2">
-                <label htmlFor="pf-reason" className="mb-1.5 block text-xs font-medium text-slate-700">Reason for change <span className="text-rose-500" aria-hidden="true">*</span></label>
-                <textarea id="pf-reason" rows={2} required value={reason} onChange={(e) => setReason(e.target.value)} className={`${FIELD} h-auto py-2`} placeholder="Recorded in the audit log" />
+                <label htmlFor="pf-reason" className={UI_FIELD.label}>Reason for change <span className="text-danger-600" aria-hidden="true">*</span></label>
+                <textarea id="pf-reason" rows={2} required value={reason} onChange={(e) => setReason(e.target.value)} className={UI_FIELD.textarea} placeholder="Recorded in the audit log" />
               </div>
             )}
           </div>
         </Block>
       </div>
       {error && <Alert>{error}</Alert>}
-      {saving && <p role="status" className="flex items-center gap-2 text-xs text-slate-500"><Loader2 size={14} className="animate-spin" aria-hidden="true" />Saving…</p>}
+      {saving && <p role="status" className="flex items-center gap-2 text-[13px] text-ink-3"><Loader2 size={14} className="animate-spin" aria-hidden="true" />Saving…</p>}
     </form>
   );
 }
@@ -261,16 +259,16 @@ export default function ItemDrawer({ item, month, runStatus, editable, startEdit
       onClose={onClose}
       width="max-w-4xl"
       headerExtra={(
-        <div className="relative mt-3 flex flex-wrap items-center gap-2 text-[11.5px] text-slate-300">
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-ink-3">
           <StatusPill status={runStatus} />
-          {!editable && <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/30 bg-amber-400/15 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-amber-200"><Lock size={10} aria-hidden="true" /> Read-only</span>}
+          {!editable && <Badge tone="neutral" icon={Lock}>Read-only</Badge>}
+          {item.structure?.configured === false && <Badge tone="warning" icon={AlertTriangle}>No salary structure</Badge>}
           {emp.joining_date && <span>Joined {emp.joining_date}</span>}
           {emp.exit_date && <span>· Exit {emp.exit_date}</span>}
-          {item.structure?.configured === false && <span className="inline-flex items-center gap-1 text-amber-200"><AlertTriangle size={12} aria-hidden="true" /> No salary structure</span>}
           {(
-            <div className="ml-auto inline-flex rounded-lg border border-white/15 bg-white/10 p-0.5" role="tablist">
+            <div className="ml-auto inline-flex items-center gap-0.5 rounded-control bg-muted p-0.5" role="tablist">
               {[['details', 'Details'], ['audit', 'Audit']].map(([k, l]) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`h-7 cursor-pointer rounded-md px-3 text-xs ${tab === k ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'text-slate-200 hover:bg-white/10'}`}>{l}</button>
+                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`h-7 cursor-pointer rounded-[6px] px-3 text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 ${tab === k ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'}`}>{l}</button>
               ))}
             </div>
           )}

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { ZoomIn, ZoomOut, RotateCcw, Check, X, Move, Sparkles } from 'lucide-react';
+import { ZoomIn, ZoomOut, RotateCcw, Check, X, Move } from 'lucide-react';
+import { Button, IconButton } from '../ui';
 
 /**
  * WhatsApp-Style Profile Photo Adjuster Modal
@@ -224,28 +225,26 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
   const totalScale = baseScale * zoom;
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-in fade-in duration-200 select-none overflow-y-auto">
-      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xl w-full max-w-md my-auto overflow-hidden flex flex-col animate-in zoom-in-95 duration-200 max-h-[92vh]">
-        
+    <div className="fixed inset-0 z-[9999] flex select-none items-end justify-center overflow-y-auto bg-brand-950/50 sm:items-center sm:p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="photo-adjuster-title"
+        className="shm-menu my-auto flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:max-w-[440px] sm:rounded-card"
+      >
+
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/60 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
-              <Move size={16} />
-            </div>
-            <div>
-              <h3 className="text-base font-extrabold text-slate-900 leading-tight">Adjust Photo</h3>
-              <p className="text-xs text-slate-500 font-medium">Drag & zoom to position your profile photo</p>
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+              <Move size={18} />
+            </span>
+            <div className="min-w-0">
+              <h3 id="photo-adjuster-title" className="font-display text-base font-semibold leading-6 text-ink">Adjust photo</h3>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">Drag and zoom to position your profile photo</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
-            title="Cancel"
-          >
-            <X size={18} />
-          </button>
+          <IconButton icon={X} label="Cancel" size="sm" onClick={onCancel} />
         </div>
 
         {/* Interactive Cropper Area */}
@@ -259,7 +258,7 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className={`relative h-64 sm:h-76 w-full bg-slate-950 overflow-hidden flex items-center justify-center cursor-grab shrink-0 ${
+          className={`relative flex h-64 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden bg-brand-950 sm:h-76 ${
             isDragging ? 'cursor-grabbing' : ''
           }`}
         >
@@ -280,9 +279,9 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
             className="pointer-events-none select-none"
           />
 
-          {/* WhatsApp-Style Dark Mask with Fixed Squircle Cutout */}
+          {/* Dark mask with fixed rounded-square cutout */}
           <div
-            className="absolute pointer-events-none rounded-3xl border-2 border-white/90 shadow-2xl transition-all"
+            className="pointer-events-none absolute rounded-3xl border-2 border-white/90"
             style={{
               width: `${CROP_SIZE}px`,
               height: `${CROP_SIZE}px`,
@@ -290,12 +289,12 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
             }}
           >
             {/* Subtle Grid Guidelines */}
-            <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none opacity-30">
-              <div className="border-r border-b border-white/50" />
-              <div className="border-r border-b border-white/50" />
+            <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 opacity-30">
+              <div className="border-b border-r border-white/50" />
+              <div className="border-b border-r border-white/50" />
               <div className="border-b border-white/50" />
-              <div className="border-r border-b border-white/50" />
-              <div className="border-r border-b border-white/50" />
+              <div className="border-b border-r border-white/50" />
+              <div className="border-b border-r border-white/50" />
               <div className="border-b border-white/50" />
               <div className="border-r border-white/50" />
               <div className="border-r border-white/50" />
@@ -304,24 +303,17 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
           </div>
 
           {/* Hint Overlay */}
-          <div className="absolute top-3 inset-x-0 flex justify-center pointer-events-none">
-            <span className="text-[11px] font-bold text-white/80 bg-black/40 backdrop-blur-xs px-3 py-1 rounded-full shadow-xs">
+          <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
+            <span className="rounded-full bg-black/55 px-3 py-1 text-[11px] font-medium text-white">
               Drag to reposition • Scroll to zoom
             </span>
           </div>
         </div>
 
         {/* Zoom & Reset Controls */}
-        <div className="p-4 sm:p-5 bg-slate-50/50 border-t border-slate-100 space-y-4 shrink-0">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => handleZoomChange(zoom - 0.2)}
-              className="p-2 text-slate-600 hover:text-blue-600 hover:bg-white rounded-xl border border-slate-200/80 shadow-2xs transition-all cursor-pointer active:scale-95"
-              title="Zoom Out"
-            >
-              <ZoomOut size={16} />
-            </button>
+        <div className="shrink-0 px-5 py-4">
+          <div className="flex items-center gap-2">
+            <IconButton icon={ZoomOut} label="Zoom Out" variant="secondary" size="sm" onClick={() => handleZoomChange(zoom - 0.2)} />
 
             <input
               type="range"
@@ -330,46 +322,24 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
               step="0.01"
               value={zoom}
               onChange={(e) => handleZoomChange(parseFloat(e.target.value))}
-              className="flex-1 h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600 focus:outline-none"
+              aria-label="Zoom"
+              className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-brand-500 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-500"
             />
 
-            <button
-              type="button"
-              onClick={() => handleZoomChange(zoom + 0.2)}
-              className="p-2 text-slate-600 hover:text-blue-600 hover:bg-white rounded-xl border border-slate-200/80 shadow-2xs transition-all cursor-pointer active:scale-95"
-              title="Zoom In"
-            >
-              <ZoomIn size={16} />
-            </button>
+            <IconButton icon={ZoomIn} label="Zoom In" variant="secondary" size="sm" onClick={() => handleZoomChange(zoom + 0.2)} />
 
-            <button
-              type="button"
-              onClick={handleReset}
-              className="p-2 text-slate-600 hover:text-blue-600 hover:bg-white rounded-xl border border-slate-200/80 shadow-2xs transition-all cursor-pointer active:scale-95 ml-1"
-              title="Reset Position"
-            >
-              <RotateCcw size={16} />
-            </button>
+            <IconButton icon={RotateCcw} label="Reset Position" variant="ghost" size="sm" className="ml-1" onClick={handleReset} />
           </div>
+        </div>
 
-          {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-3 pt-1">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm transition-all cursor-pointer active:scale-98"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyCrop}
-              className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md shadow-blue-500/20 transition-all cursor-pointer"
-            >
-              <Check size={16} className="stroke-[3]" />
-              <span>Apply & Save</span>
-            </button>
-          </div>
+        {/* Action Buttons */}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-subtle px-5 py-3">
+          <Button variant="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button variant="primary" icon={Check} onClick={handleApplyCrop}>
+            Apply &amp; save
+          </Button>
         </div>
 
       </div>

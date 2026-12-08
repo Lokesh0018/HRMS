@@ -7,12 +7,23 @@ import {
 import { api } from '../../api/client';
 import { getCurrentPosition, calculateDistance } from '../../utils/geo';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
+import {
+  PageHeader, Card, CardHeader, CardBody, Button, IconButton, Badge, Callout,
+  EmptyState, Skeleton, Field, Input, Table, THead, TH, TR, TD, cn
+} from '../../components/ui';
 
-/* ---------------- Presentation constants (no behaviour) ---------------- */
-const CARD = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
-const FIELD = 'h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
-const PRIMARY_BTN = 'inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-60';
-const GHOST_BTN = 'inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-60';
+/* ---------------- Presentation helpers (no behaviour) ---------------- */
+function ConfigTile({ icon, label, children, className }) {
+  const Icon = icon;
+  return (
+    <div className={cn('rounded-lg border border-line bg-subtle px-4 py-3', className)}>
+      <dt className="flex items-center gap-1.5 text-xs font-medium text-ink-3">
+        {Icon && <Icon size={13} aria-hidden="true" />}{label}
+      </dt>
+      <dd className="mt-1">{children}</dd>
+    </div>
+  );
+}
 
 export default function GeoConfig() {
 
@@ -202,65 +213,43 @@ export default function GeoConfig() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
+    <div className="flex flex-col gap-6">
 
-      {/* ================= Banner ================= */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
-        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
-        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
-        <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-          <div className="max-w-2xl space-y-1.5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
-              <Radar size={12} className="text-blue-300" aria-hidden="true" /> Office geofence
-            </div>
-            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Geofence settings</h1>
-            <p className="text-xs text-slate-300 lg:text-sm">
-              Set the office coordinates and allowed check-in radius, and review past changes.
-            </p>
-          </div>
-
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            {!isEditing && activeConfig && (
-              <button
-                type="button"
-                onClick={() => setIsEditing(true)}
-                className={`${PRIMARY_BTN} flex-1 sm:flex-none`}
-              >
-                <Edit3 size={15} aria-hidden="true" />
-                Edit geofence
-              </button>
-            )}
-            <button
-              type="button"
+      {/* ================= Page header ================= */}
+      <PageHeader
+        eyebrow="Office geofence"
+        title="Geofence settings"
+        description="Set the office coordinates and allowed check-in radius, and review past changes."
+        meta={activeConfig ? (
+          activeConfig.isActive
+            ? <Badge tone="success" dot>Active &amp; enforcing</Badge>
+            : <Badge tone="warning" dot>Disabled (location recorded only)</Badge>
+        ) : null}
+        actions={
+          <>
+            <IconButton
+              icon={RefreshCw}
+              label="Reload configuration"
+              variant="secondary"
               onClick={fetchConfig}
-              aria-label="Reload configuration"
-              title="Reload config"
-              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </section>
+              className={loading ? '[&>svg]:animate-spin' : ''}
+            />
+            {!isEditing && activeConfig && (
+              <Button icon={Edit3} onClick={() => setIsEditing(true)} className="flex-1 sm:flex-none">
+                Edit geofence
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {message.text && (
-        <div
-          role={message.type === 'error' ? 'alert' : 'status'}
-          className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${
-            message.type === 'error'
-              ? 'border-rose-200 bg-rose-50 text-rose-800'
-              : message.type === 'info'
-                ? 'border-blue-200 bg-blue-50 text-blue-800'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-          }`}
+        <Callout
+          tone={message.type === 'error' ? 'danger' : message.type === 'info' ? 'info' : 'success'}
+          icon={message.type === 'error' ? AlertCircle : message.type === 'info' ? Navigation : CheckCircle2}
         >
-          {message.type === 'error'
-            ? <AlertCircle size={16} className="shrink-0 text-rose-600" aria-hidden="true" />
-            : message.type === 'info'
-              ? <Navigation size={16} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
-              : <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden="true" />}
-          <span className="min-w-0 break-words">{message.text}</span>
-        </div>
+          <span className="break-words">{message.text}</span>
+        </Callout>
       )}
 
       {/* ================= Main grid ================= */}
@@ -269,320 +258,293 @@ export default function GeoConfig() {
         {/* Left: active config / edit form */}
         <div className="lg:col-span-7">
           {loading && !activeConfig && !isEditing ? (
-            <div className={`${CARD} space-y-4 p-5`} aria-hidden="true">
-              <div className="h-6 w-56 animate-pulse rounded-lg bg-slate-100" />
-              <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
+            <Card className="space-y-4 p-5" aria-hidden="true">
+              <Skeleton className="h-6 w-56" />
+              <Skeleton className="h-16" />
               <div className="grid grid-cols-2 gap-4">
-                <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
-                <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
+                <Skeleton className="h-16" />
+                <Skeleton className="h-16" />
               </div>
-              <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
-            </div>
+              <Skeleton className="h-16" />
+            </Card>
           ) : !isEditing && activeConfig ? (
-            <section className={CARD}>
-              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <ShieldCheck size={18} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">Active office geofence</h2>
-                    <p className="text-xs text-slate-500">Check-ins are only allowed inside this perimeter.</p>
+            <Card>
+              <CardHeader
+                icon={ShieldCheck}
+                title="Active office geofence"
+                description="Check-ins are only allowed inside this perimeter."
+              />
+              <CardBody>
+                <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <ConfigTile icon={Building2} label="Office name" className="sm:col-span-2">
+                    <span className="font-display text-lg font-bold text-ink">{activeConfig.name}</span>
+                  </ConfigTile>
+                  <ConfigTile icon={Globe} label="Latitude">
+                    <span className="break-all font-mono text-[15px] font-semibold tabular-nums text-ink">{activeConfig.latitude}° N</span>
+                  </ConfigTile>
+                  <ConfigTile icon={Globe} label="Longitude">
+                    <span className="break-all font-mono text-[15px] font-semibold tabular-nums text-ink">{activeConfig.longitude}° E</span>
+                  </ConfigTile>
+                  <div className="flex items-center justify-between rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 sm:col-span-2">
+                    <div>
+                      <dt className="text-xs font-medium text-brand-600">Permitted radius</dt>
+                      <dd className="mt-0.5 font-display text-xl font-bold tabular-nums text-ink">{activeConfig.radiusMeters} meters</dd>
+                    </div>
+                    <span className="flex h-10 w-10 items-center justify-center rounded-lg border border-brand-100 bg-surface text-brand-500" aria-hidden="true">
+                      <Compass size={20} />
+                    </span>
                   </div>
-                </div>
-                {activeConfig.isActive ? (
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />Active & enforcing
-                  </span>
-                ) : (
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />Disabled (location recorded only)
-                  </span>
-                )}
-              </div>
-
-              <dl className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
-                <div className="rounded-lg border border-slate-100 bg-[#F8FAFC] px-4 py-3 sm:col-span-2">
-                  <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500"><Building2 size={13} aria-hidden="true" />Office name</dt>
-                  <dd className="mt-1 font-display text-lg font-bold text-[#0B1B3A]">{activeConfig.name}</dd>
-                </div>
-                <div className="rounded-lg border border-slate-100 bg-[#F8FAFC] px-4 py-3">
-                  <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500"><Globe size={13} aria-hidden="true" />Latitude</dt>
-                  <dd className="mt-1 break-all font-mono text-[15px] font-semibold tabular-nums text-[#0F172A]">{activeConfig.latitude}° N</dd>
-                </div>
-                <div className="rounded-lg border border-slate-100 bg-[#F8FAFC] px-4 py-3">
-                  <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500"><Globe size={13} aria-hidden="true" />Longitude</dt>
-                  <dd className="mt-1 break-all font-mono text-[15px] font-semibold tabular-nums text-[#0F172A]">{activeConfig.longitude}° E</dd>
-                </div>
-                <div className="flex items-center justify-between rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 sm:col-span-2">
-                  <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#1A56B7]">Permitted radius</dt>
-                    <dd className="mt-0.5 font-display text-xl font-bold tabular-nums text-[#0B1B3A]">{activeConfig.radiusMeters} meters</dd>
-                  </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-lg border border-blue-100 bg-white text-[#246BDE]" aria-hidden="true">
-                    <Compass size={20} />
-                  </span>
-                </div>
-              </dl>
-            </section>
+                </dl>
+              </CardBody>
+            </Card>
           ) : (
             /* Edit / setup form */
-            <section className={CARD}>
-              <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <MapPin size={18} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">Update geofence</h2>
-                    <p className="text-xs text-slate-500">Saving records the change in history.</p>
-                  </div>
-                </div>
-                {activeConfig && (
-                  <button type="button" onClick={() => setIsEditing(false)} className={`${GHOST_BTN} h-9 px-3`}>
-                    Cancel
-                  </button>
-                )}
-              </div>
+            <Card>
+              <CardHeader
+                icon={MapPin}
+                title="Update geofence"
+                description="Saving records the change in history."
+              />
 
-              <form onSubmit={handleSave} className="space-y-4 p-5">
-                <div>
-                  <label htmlFor="geo-name" className="mb-1.5 block text-xs font-medium text-slate-700">Office name <span className="text-rose-500" aria-hidden="true">*</span></label>
-                  <input
-                    id="geo-name"
-                    type="text"
-                    required
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="e.g. Shm Technologies Global HQ"
-                    className={FIELD}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="geo-lat" className="mb-1.5 block text-xs font-medium text-slate-700">Latitude <span className="text-rose-500" aria-hidden="true">*</span></label>
-                    <input
-                      id="geo-lat"
+              <form onSubmit={handleSave}>
+                <div className="space-y-5 p-5">
+                  <Field label="Office name" required htmlFor="geo-name">
+                    <Input
+                      id="geo-name"
                       type="text"
                       required
-                      inputMode="decimal"
-                      value={form.latitude}
-                      onChange={(e) => setForm({ ...form, latitude: e.target.value })}
-                      placeholder="e.g. 17.81514200"
-                      className={`${FIELD} font-mono tabular-nums`}
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="e.g. Shm Technologies Global HQ"
                     />
-                  </div>
+                  </Field>
+
                   <div>
-                    <label htmlFor="geo-lng" className="mb-1.5 block text-xs font-medium text-slate-700">Longitude <span className="text-rose-500" aria-hidden="true">*</span></label>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <Field label="Latitude" required htmlFor="geo-lat">
+                        <Input
+                          id="geo-lat"
+                          type="text"
+                          required
+                          inputMode="decimal"
+                          value={form.latitude}
+                          onChange={(e) => setForm({ ...form, latitude: e.target.value })}
+                          placeholder="e.g. 17.81514200"
+                          className="font-mono tabular-nums"
+                        />
+                      </Field>
+                      <Field label="Longitude" required htmlFor="geo-lng">
+                        <Input
+                          id="geo-lng"
+                          type="text"
+                          required
+                          inputMode="decimal"
+                          value={form.longitude}
+                          onChange={(e) => setForm({ ...form, longitude: e.target.value })}
+                          placeholder="e.g. 83.35707400"
+                          className="font-mono tabular-nums"
+                        />
+                      </Field>
+                    </div>
+
+                    <Button
+                      variant="secondary"
+                      icon={Navigation}
+                      onClick={handleCaptureCurrent}
+                      disabled={capturing}
+                      loading={capturing}
+                      className="mt-3 w-full"
+                    >
+                      Use my current location
+                    </Button>
+                  </div>
+
+                  <div className="rounded-lg border border-line bg-subtle px-4 py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <label htmlFor="geo-radius" className="text-[13px] font-medium text-ink-2">Allowed radius</label>
+                      <span className="rounded-md bg-surface px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-ink ring-1 ring-line">{form.radiusMeters}m</span>
+                    </div>
                     <input
-                      id="geo-lng"
-                      type="text"
-                      required
-                      inputMode="decimal"
-                      value={form.longitude}
-                      onChange={(e) => setForm({ ...form, longitude: e.target.value })}
-                      placeholder="e.g. 83.35707400"
-                      className={`${FIELD} font-mono tabular-nums`}
+                      id="geo-radius"
+                      type="range"
+                      min={50}
+                      max={2000}
+                      step={25}
+                      value={form.radiusMeters}
+                      onChange={(e) => setForm({ ...form, radiusMeters: parseInt(e.target.value) })}
+                      className="mt-3 w-full cursor-pointer accent-brand-500"
                     />
+                    <div className="mt-1 flex justify-between text-[11px] text-ink-3">
+                      <span>50m (Strict)</span>
+                      <span>500m (Standard)</span>
+                      <span>2000m (Wide campus)</span>
+                    </div>
                   </div>
+
+                  <label htmlFor="geo-active" className="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-subtle px-4 py-3 transition-colors hover:bg-muted">
+                    <input
+                      id="geo-active"
+                      type="checkbox"
+                      checked={Boolean(form.isActive)}
+                      onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+                      className="mt-0.5 h-4 w-4 cursor-pointer accent-brand-500"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-medium text-ink">Enforce geofence on punch-in / punch-out</span>
+                      <span className="mt-0.5 block text-xs text-ink-3">When off, employees can punch from anywhere; their location is still recorded.</span>
+                    </span>
+                  </label>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleCaptureCurrent}
-                  disabled={capturing}
-                  className={`${GHOST_BTN} w-full`}
-                >
-                  {capturing ? <Loader2 size={15} className="animate-spin text-[#246BDE]" aria-hidden="true" /> : <Navigation size={15} className="text-[#246BDE]" aria-hidden="true" />}
-                  Use my current location
-                </button>
-
-                <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-4 py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <label htmlFor="geo-radius" className="text-xs font-medium text-slate-700">Allowed radius</label>
-                    <span className="rounded-md bg-white px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-[#0B1B3A] ring-1 ring-slate-200">{form.radiusMeters}m</span>
-                  </div>
-                  <input
-                    id="geo-radius"
-                    type="range"
-                    min={50}
-                    max={2000}
-                    step={25}
-                    value={form.radiusMeters}
-                    onChange={(e) => setForm({ ...form, radiusMeters: parseInt(e.target.value) })}
-                    className="mt-3 w-full cursor-pointer accent-[#246BDE]"
-                  />
-                  <div className="mt-1 flex justify-between font-mono text-[10.5px] text-slate-500">
-                    <span>50m (Strict)</span>
-                    <span>500m (Standard)</span>
-                    <span>2000m (Wide campus)</span>
-                  </div>
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-subtle px-5 py-3">
+                  {activeConfig && (
+                    <Button variant="secondary" onClick={() => setIsEditing(false)}>Cancel</Button>
+                  )}
+                  <Button type="submit" icon={Save} disabled={saving} loading={saving}>
+                    Save geofence
+                  </Button>
                 </div>
-
-                <label htmlFor="geo-active" className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-[#F8FAFC] px-4 py-3">
-                  <input
-                    id="geo-active"
-                    type="checkbox"
-                    checked={Boolean(form.isActive)}
-                    onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                    className="mt-0.5 h-4 w-4 cursor-pointer accent-[#246BDE]"
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-xs font-medium text-slate-700">Enforce geofence on punch-in / punch-out</span>
-                    <span className="block text-[11px] text-slate-500">When off, employees can punch from anywhere; their location is still recorded.</span>
-                  </span>
-                </label>
-
-                <button type="submit" disabled={saving} className={`${PRIMARY_BTN} w-full`}>
-                  {saving ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}
-                  Save geofence
-                </button>
               </form>
-            </section>
+            </Card>
           )}
         </div>
 
         {/* Right: live distance tester */}
         <div className="lg:col-span-5">
-          <section className={CARD}>
-            <div className="flex items-center gap-2.5 border-b border-slate-100 px-5 py-4">
-              <Radar size={18} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
-              <div className="min-w-0">
-                <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">Test your distance</h2>
-                <p className="text-xs text-slate-500">Simulate a check-in from this browser's location against the active geofence.</p>
-              </div>
-            </div>
+          <Card>
+            <CardHeader
+              icon={Radar}
+              title="Test your distance"
+              description="Simulate a check-in from this browser's location against the active geofence."
+            />
 
-            <div className="space-y-3 p-5">
-              <button
-                type="button"
+            <CardBody className="space-y-3">
+              <Button
+                variant="secondary"
+                icon={Navigation}
                 onClick={handleTestGeofence}
                 disabled={testing}
-                className={`${PRIMARY_BTN} w-full`}
+                loading={testing}
+                className="w-full"
               >
-                {testing ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Navigation size={15} aria-hidden="true" />}
                 <span className="truncate">{testing ? (refiningStatus || 'Testing current distance...') : 'Test current distance'}</span>
-              </button>
+              </Button>
 
               {testing && refiningStatus && (
-                <div role="status" className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800">
-                  <Loader2 size={14} className="shrink-0 animate-spin text-[#246BDE]" aria-hidden="true" />
-                  <span className="font-mono text-[11px] font-medium">{refiningStatus}</span>
+                <div role="status" className="flex items-center gap-2 rounded-lg border border-info-200 bg-info-50 px-3.5 py-2.5 text-xs text-info-700">
+                  <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden="true" />
+                  <span className="font-mono font-medium">{refiningStatus}</span>
                 </div>
               )}
 
               {testResult && (
-                <div
-                  role="status"
-                  className={`overflow-hidden rounded-lg border text-xs ${testResult.isInside ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}
-                >
-                  <div className={`flex items-center justify-between gap-3 border-b px-4 py-3 ${testResult.isInside ? 'border-emerald-200 text-emerald-800' : 'border-rose-200 text-rose-800'}`}>
-                    <span className="flex items-center gap-2 font-semibold">
-                      {testResult.isInside ? <CheckCircle2 size={16} className="text-emerald-600" aria-hidden="true" /> : <AlertCircle size={16} className="text-rose-600" aria-hidden="true" />}
+                <div role="status" className="overflow-hidden rounded-lg border border-line">
+                  <div className="flex items-center justify-between gap-3 border-b border-line bg-subtle px-4 py-3">
+                    <span className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
                       Measured distance
+                      <Badge tone={testResult.isInside ? 'success' : 'danger'} icon={testResult.isInside ? CheckCircle2 : AlertCircle}>
+                        {testResult.isInside ? 'Inside' : 'Outside'}
+                      </Badge>
                     </span>
-                    <span className="font-display text-base font-bold tabular-nums">{testResult.dist} meters</span>
+                    <span className="font-display text-base font-bold tabular-nums text-ink">{testResult.dist} meters</span>
                   </div>
 
-                  <dl className="space-y-1.5 bg-white px-4 py-3 text-[11px]">
-                    <div className="flex items-start justify-between gap-3">
-                      <dt className="text-slate-500">Sample coordinates</dt>
-                      <dd className="text-right font-mono font-medium text-[#0F172A]">[{Number(testResult.userLat).toFixed(5)}, {Number(testResult.userLng).toFixed(5)}]</dd>
+                  <dl className="divide-y divide-line text-[13px]">
+                    <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                      <dt className="text-ink-3">Sample coordinates</dt>
+                      <dd className="text-right font-mono text-xs font-medium text-ink">[{Number(testResult.userLat).toFixed(5)}, {Number(testResult.userLng).toFixed(5)}]</dd>
                     </div>
-                    <div className="flex items-start justify-between gap-3">
-                      <dt className="text-slate-500">GPS accuracy</dt>
-                      <dd className="font-mono font-medium text-[#1A56B7]">±{Math.round(testResult.accuracy)}m</dd>
+                    <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                      <dt className="text-ink-3">GPS accuracy</dt>
+                      <dd className="font-mono text-xs font-medium text-ink">±{Math.round(testResult.accuracy)}m</dd>
                     </div>
-                    <div className="flex items-start justify-between gap-3">
-                      <dt className="text-slate-500">Target office</dt>
-                      <dd className="text-right font-mono font-medium text-[#0F172A]">[{Number(testResult.officeLat).toFixed(5)}, {Number(testResult.officeLng).toFixed(5)}] ({testResult.officeRadius}m)</dd>
+                    <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                      <dt className="text-ink-3">Target office</dt>
+                      <dd className="text-right font-mono text-xs font-medium text-ink">[{Number(testResult.officeLat).toFixed(5)}, {Number(testResult.officeLng).toFixed(5)}] ({testResult.officeRadius}m)</dd>
                     </div>
                   </dl>
 
-                  <p className={`border-t px-4 py-2.5 text-[11.5px] font-medium leading-relaxed ${testResult.isInside ? 'border-emerald-200 text-emerald-800' : 'border-rose-200 text-rose-800'}`}>
+                  <p className={cn('border-t px-4 py-2.5 text-[13px] font-medium leading-5', testResult.isInside ? 'border-success-200 bg-success-50 text-success-700' : 'border-danger-200 bg-danger-50 text-danger-700')}>
                     {testResult.isInside
-                      ? `✅ Within perimeter bounds (${testResult.dist}m ≤ ${testResult.officeRadius}m). Check-in would succeed.`
-                      : `⚠️ Out of range (${testResult.dist}m > ${testResult.officeRadius}m). Check-in would be blocked.`}
+                      ? `Within perimeter bounds (${testResult.dist}m ≤ ${testResult.officeRadius}m). Check-in would succeed.`
+                      : `Out of range (${testResult.dist}m > ${testResult.officeRadius}m). Check-in would be blocked.`}
                   </p>
                 </div>
               )}
-            </div>
-          </section>
+            </CardBody>
+          </Card>
         </div>
       </div>
 
       {/* ================= History ================= */}
-      <section className={CARD}>
-        <div className="flex flex-col gap-1 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <History size={18} className="shrink-0 text-[#246BDE]" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">Configuration history</h2>
-              <p className="text-xs text-slate-500">Previous coordinates, radius changes and who made them.</p>
-            </div>
-          </div>
-          <span className="text-xs text-slate-500">{historyList.length} archived entries</span>
-        </div>
+      <Card>
+        <CardHeader
+          icon={History}
+          title="Configuration history"
+          description="Previous coordinates, radius changes and who made them."
+          actions={<Badge tone="neutral">{historyList.length} archived entries</Badge>}
+        />
 
         {historyList.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]"><History size={20} aria-hidden="true" /></span>
-            <p className="mt-3 text-sm font-semibold text-[#0F172A]">No previous configuration changes recorded yet.</p>
-            <p className="mt-1 text-xs text-slate-500">Future updates will be logged here.</p>
-          </div>
+          <EmptyState
+            icon={History}
+            title="No previous configuration changes recorded yet."
+            description="Future updates will be logged here."
+          />
         ) : (
           <>
             {/* Desktop table */}
             <div className="hidden md:block">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th scope="col" className="px-5 py-3">Name</th>
-                    <th scope="col" className="px-5 py-3">Coordinates</th>
-                    <th scope="col" className="px-5 py-3">Radius</th>
-                    <th scope="col" className="px-5 py-3">Changed by</th>
-                    <th scope="col" className="px-5 py-3">Date</th>
-                    <th scope="col" className="px-5 py-3">Time</th>
+              <Table caption="Geofence configuration history">
+                <THead>
+                  <tr>
+                    <TH>Name</TH>
+                    <TH>Coordinates</TH>
+                    <TH>Radius</TH>
+                    <TH>Changed by</TH>
+                    <TH>Date</TH>
+                    <TH>Time</TH>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
+                </THead>
+                <tbody>
                   {historyList.map((h) => {
                     const entryDate = new Date(h.created_at);
                     return (
-                      <tr key={h.id} className="transition-colors hover:bg-slate-50/70">
-                        <td className="px-5 py-3">
-                          <p className="font-semibold text-[#0F172A]">{h.name}</p>
-                          <p className="text-[11px] text-slate-500">Office perimeter</p>
-                        </td>
-                        <td className="px-5 py-3 font-mono text-[11.5px] text-slate-700">[{h.latitude}° N, {h.longitude}° E]</td>
-                        <td className="px-5 py-3">
-                          <span className="rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#1A56B7] ring-1 ring-blue-100">{h.radius_meters}m</span>
-                        </td>
-                        <td className="px-5 py-3">
-                          <p className="font-medium text-slate-800">{h.changed_by_name || 'Administrator'}</p>
-                          <p className="text-[11px] text-slate-500">{h.changed_by_role || 'Admin'}</p>
-                        </td>
-                        <td className="px-5 py-3 tabular-nums text-slate-600">{entryDate.toLocaleDateString()}</td>
-                        <td className="px-5 py-3 tabular-nums text-slate-500">{entryDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</td>
-                      </tr>
+                      <TR key={h.id}>
+                        <TD>
+                          <p className="font-medium text-ink">{h.name}</p>
+                          <p className="text-xs text-ink-3">Office perimeter</p>
+                        </TD>
+                        <TD className="font-mono text-xs">[{h.latitude}° N, {h.longitude}° E]</TD>
+                        <TD><Badge tone="brand" className="font-mono">{h.radius_meters}m</Badge></TD>
+                        <TD>
+                          <p className="font-medium text-ink">{h.changed_by_name || 'Administrator'}</p>
+                          <p className="text-xs text-ink-3">{h.changed_by_role || 'Admin'}</p>
+                        </TD>
+                        <TD className="tabular-nums">{entryDate.toLocaleDateString()}</TD>
+                        <TD className="tabular-nums text-ink-3">{entryDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</TD>
+                      </TR>
                     );
                   })}
                 </tbody>
-              </table>
+              </Table>
             </div>
 
             {/* Mobile list */}
-            <ul className="divide-y divide-slate-100 md:hidden">
+            <ul className="divide-y divide-line md:hidden">
               {historyList.map((h) => {
                 const entryDate = new Date(h.created_at);
                 return (
-                  <li key={h.id} className="space-y-2 px-4 py-3.5">
+                  <li key={h.id} className="space-y-2 px-5 py-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-[13px] font-semibold text-[#0F172A]">{h.name}</p>
-                        <p className="text-[11px] text-slate-500">Office perimeter</p>
+                        <p className="truncate text-sm font-medium text-ink">{h.name}</p>
+                        <p className="text-xs text-ink-3">Office perimeter</p>
                       </div>
-                      <span className="shrink-0 rounded-md bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#1A56B7] ring-1 ring-blue-100">{h.radius_meters}m</span>
+                      <Badge tone="brand" className="font-mono">{h.radius_meters}m</Badge>
                     </div>
-                    <p className="break-all font-mono text-[11.5px] text-slate-700">[{h.latitude}° N, {h.longitude}° E]</p>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                    <p className="break-all font-mono text-xs text-ink-2">[{h.latitude}° N, {h.longitude}° E]</p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
                       <span className="inline-flex items-center gap-1"><User size={12} aria-hidden="true" />{h.changed_by_name || 'Administrator'} · {h.changed_by_role || 'Admin'}</span>
                       <span className="inline-flex items-center gap-1"><Calendar size={12} aria-hidden="true" />{entryDate.toLocaleDateString()}</span>
                       <span className="inline-flex items-center gap-1 tabular-nums"><Clock size={12} aria-hidden="true" />{entryDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
@@ -593,7 +555,7 @@ export default function GeoConfig() {
             </ul>
           </>
         )}
-      </section>
+      </Card>
 
     </div>
   );

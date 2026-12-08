@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { UserPlus, AlertTriangle, Loader2, X, AtSign, IndianRupee, BadgeCheck } from 'lucide-react';
+import { UserPlus, AlertTriangle, X, AtSign, IndianRupee, BadgeCheck } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -13,6 +13,8 @@ import {
   sanitizeDesignation
 } from '../../utils/validation';
 import { COUNTRY_CODES } from '../../utils/countryCodes';
+import { Button, IconButton, SectionLabel, FIELD, cn } from '../ui';
+import { CONTROL } from '../ui/tokens';
 
 const INITIAL_FORM = {
   fullName: '',
@@ -32,19 +34,19 @@ const INITIAL_FORM = {
   otherAllowances: 8000
 };
 
-// Base look only (no width/padding) so per-field width & padding never fight each other
-const fieldBase = 'h-10 rounded-lg border border-slate-200 bg-[#F8FAFC] text-[13px] text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
+// Base look only (no padding) so per-field padding never fights the shared control style
+const fieldBase = cn(CONTROL, 'h-9');
 const input = `${fieldBase} w-full px-3`;
-const label = 'mb-1.5 block text-xs font-medium text-slate-700';
+const label = FIELD.label;
 
 function Field({ id, text, required, hint, children }) {
   return (
-    <div>
+    <div className="min-w-0">
       <label htmlFor={id} className={label}>
-        {text}{required && <span className="text-rose-500" aria-hidden="true"> *</span>}
+        {text}{required && <span className="ml-0.5 text-danger-600" aria-hidden="true">*</span>}
       </label>
       {children}
-      {hint && <span className="mt-1 block text-[11px] text-slate-400">{hint}</span>}
+      {hint && <span className={cn(FIELD.hint, 'block')}>{hint}</span>}
     </div>
   );
 }
@@ -172,49 +174,42 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget && !submitting) onClose(); }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-emp-title"
-        className="shm-menu flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl"
+        className="shm-menu flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card"
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF4FD] text-[#246BDE] ring-1 ring-inset ring-[#DCE7FA]" aria-hidden="true">
-              <UserPlus size={19} />
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+              <UserPlus size={18} />
             </span>
             <div className="min-w-0">
-              <h2 id="add-emp-title" className="font-display text-lg font-bold leading-tight text-[#0B1B3A]">Add employee</h2>
-              <p className="mt-0.5 text-xs text-slate-500">New employees start as <strong className="font-semibold text-amber-700">Pending</strong> until they’re onboarded with documents.</p>
+              <h2 id="add-emp-title" className="font-display text-base font-semibold leading-6 text-ink">Add employee</h2>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">New employees start as <strong className="font-semibold text-warning-700">Pending</strong> until they’re onboarded with documents.</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label="Close"
-            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
+          <IconButton icon={X} label="Close" size="sm" onClick={onClose} disabled={submitting} />
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
             {error && (
-              <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
-                <AlertTriangle size={15} className="mt-px shrink-0 text-rose-600" aria-hidden="true" />
+              <div role="alert" className="flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
+                <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>{error}</span>
               </div>
             )}
 
             {/* Personal & role */}
-            <fieldset className="space-y-4">
-              <legend className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Personal &amp; role details</legend>
+            <fieldset className="space-y-3">
+              <legend className="sr-only">Personal &amp; role details</legend>
+              <SectionLabel>Personal &amp; role details</SectionLabel>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="ae-name" text="Full legal name" required>
                   <input id="ae-name" ref={firstFieldRef} type="text" maxLength={60} autoComplete="off" value={form.fullName} onChange={(e) => set({ fullName: sanitizeFullName(e.target.value) })} placeholder="e.g. Priya Sharma" className={input} />
@@ -224,17 +219,17 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
                 </Field>
                 <Field id="ae-username" text="Username" hint="Filled in from the email if left blank.">
                   <div className="relative">
-                    <AtSign size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <AtSign size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
                     <input id="ae-username" type="text" autoComplete="off" value={form.username} onChange={(e) => set({ username: e.target.value.toLowerCase().replace(/\s+/g, '_') })} placeholder="priya_sharma" className={`${fieldBase} w-full pl-8 pr-3`} />
                   </div>
                 </Field>
                 <Field id="ae-phone" text="Phone" required>
-                  <div className="flex h-10 w-full min-w-0 items-stretch overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC] transition-colors focus-within:border-[#246BDE] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#246BDE]/15">
+                  <div className="flex h-9 w-full min-w-0 items-stretch overflow-hidden rounded-control border border-line-strong bg-surface shadow-card transition-[border-color,box-shadow] duration-150 hover:border-ink-4 focus-within:border-brand-400 focus-within:ring-4 focus-within:ring-brand-500/12">
                     <select
                       aria-label="Country code"
                       value={form.countryCode}
                       onChange={(e) => set({ countryCode: e.target.value })}
-                      className="w-[88px] shrink-0 cursor-pointer border-r border-slate-200 bg-transparent pl-2.5 pr-1 text-[13px] text-slate-800 outline-none"
+                      className="w-[88px] shrink-0 cursor-pointer border-r border-line bg-subtle pl-2.5 pr-1 text-sm text-ink-2 outline-none"
                     >
                       {COUNTRY_CODES.map((c) => <option key={c.code} value={c.code}>{c.flag} {c.code}</option>)}
                     </select>
@@ -247,7 +242,7 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
                       value={form.phone}
                       onChange={(e) => set({ phone: sanitizePhone(e.target.value) })}
                       placeholder="9876543210"
-                      className="w-0 min-w-0 flex-1 bg-transparent px-3 font-mono text-[13px] tabular-nums text-slate-900 outline-none placeholder:text-slate-400"
+                      className="w-0 min-w-0 flex-1 bg-transparent px-3 font-mono text-sm tabular-nums text-ink outline-none placeholder:text-ink-4"
                     />
                   </div>
                 </Field>
@@ -282,7 +277,7 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
                   hint={isAdmin ? 'Auto-filled with the next ID — edit it to set a custom unique ID.' : 'Assigned automatically.'}
                 >
                   <div className="relative">
-                    <BadgeCheck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <BadgeCheck size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
                     <input
                       id="ae-empid"
                       type="text"
@@ -292,7 +287,7 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
                       value={isAdmin ? form.employeeId : (suggestedId || 'Auto-generated')}
                       onChange={(e) => set({ employeeId: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '') })}
                       placeholder={suggestedId || 'SHM_001'}
-                      className={`${fieldBase} w-full pl-8 pr-3 font-mono tracking-wide ${isAdmin ? '' : 'cursor-not-allowed text-slate-500'}`}
+                      className={`${fieldBase} w-full pl-8 pr-3 font-mono tracking-wide ${isAdmin ? '' : 'read-only:cursor-not-allowed read-only:bg-subtle read-only:text-ink-3'}`}
                     />
                   </div>
                 </Field>
@@ -301,9 +296,10 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
 
             {/* Salary (not for interns) */}
             {!isIntern && (
-              <fieldset className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
-                <legend className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Monthly salary (INR)</legend>
-                <div className="mt-1 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <fieldset className="border-t border-line pt-5">
+                <legend className="sr-only">Monthly salary (INR)</legend>
+                <SectionLabel className="mb-3">Monthly salary (INR)</SectionLabel>
+                <div className="grid grid-cols-2 gap-3 rounded-lg border border-line bg-subtle p-4 sm:grid-cols-4">
                   {[
                     ['basicPay', 'Basic pay'],
                     ['hra', 'HRA'],
@@ -312,8 +308,8 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
                   ].map(([k, t]) => (
                     <Field key={k} id={`ae-${k}`} text={t} required>
                       <div className="relative">
-                        <IndianRupee size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                        <input id={`ae-${k}`} type="number" min="0" inputMode="numeric" value={form[k]} onChange={(e) => set({ [k]: e.target.value })} className={`${fieldBase} w-full bg-white pl-7 pr-2 font-mono tabular-nums`} />
+                        <IndianRupee size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
+                        <input id={`ae-${k}`} type="number" min="0" inputMode="numeric" value={form[k]} onChange={(e) => set({ [k]: e.target.value })} className={`${fieldBase} w-full pl-7 pr-2 font-mono tabular-nums`} />
                       </div>
                     </Field>
                   ))}
@@ -323,14 +319,13 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
           </div>
 
           {/* Footer */}
-          <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
-            <button type="button" onClick={onClose} disabled={submitting} className="h-10 cursor-pointer rounded-lg border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50">
+          <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>
               Cancel
-            </button>
-            <button type="submit" disabled={submitting} aria-busy={submitting} className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] disabled:opacity-60">
-              {submitting ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserPlus size={15} aria-hidden="true" />}
+            </Button>
+            <Button type="submit" disabled={submitting} aria-busy={submitting} loading={submitting} icon={UserPlus}>
               {submitting ? 'Adding…' : 'Add employee'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

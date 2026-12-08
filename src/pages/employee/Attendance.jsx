@@ -2,9 +2,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MapPin, Clock, ShieldCheck, AlertTriangle, CheckCircle,
-  Loader2, LogIn, LogOut, Navigation, Cpu, Globe, RefreshCw,
-  Sparkles, CheckCircle2, Radar, Compass, FileText, Send, X,
-  AlertCircle, ChevronRight, Lock, Check, UserCheck, Filter, Calendar, CalendarOff
+  Loader2, LogIn, LogOut, Navigation, RefreshCw, CheckCircle2, Radar, FileText, Send, X,
+  AlertCircle, Filter, Calendar, CalendarOff, ScanFace
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -14,6 +13,11 @@ import { getDeviceFingerprint } from '../../utils/deviceFingerprint';
 import FaceAttendanceModal from '../../components/modals/FaceAttendanceModal';
 import { useTodayHoliday } from '../../hooks/useTodayHoliday';
 import { getIndianTodayStr, formatISTTime, formatISTTime12h } from '../../utils/timezone';
+import {
+  PageHeader, Card, CardHeader, CardBody, CardFooter, Button, IconButton, Badge, Callout,
+  DescriptionList, SectionLabel, EmptyState, Skeleton, Toolbar, Table, THead, TH, TR, TD, Field,
+  FIELD, buttonClass
+} from '../../components/ui';
 
 // Helper to normalize any date representation (ISO string, Date object, YYYY-MM-DD) to local calendar 'YYYY-MM-DD'
 function normalizeToLocalDateStr(dateVal) {
@@ -79,20 +83,16 @@ function formatIsoToIst12h(isoStr) {
 }
 
 // Presentation constants (visual only)
-const CARD = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
-const STAT_LABEL = 'block text-[11px] font-semibold uppercase tracking-wider text-slate-500';
-const PILL = 'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold';
-const BTN = 'inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-50';
-const BTN_SM = 'inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-50';
-const BTN_GHOST = 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50';
-const FIELD_LABEL = 'mb-1.5 block text-xs font-semibold text-slate-700';
-const INPUT = 'h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
-const TEXTAREA = 'w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-[13px] leading-relaxed text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
-const OVERLAY = 'fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4';
-const PANEL = 'shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl';
-const MODAL_HEADER_BG = 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)';
-const CLOSE_BTN = 'flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white';
-const FOOTER = 'flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6';
+const STATUS_TONE = {
+  Present: 'success', 'On Time': 'success', Late: 'warning', 'Half Day': 'warning', Absent: 'danger',
+  Holiday: 'brand', Leave: 'neutral', 'On Leave': 'neutral'
+};
+const REQUEST_TONE = { Approved: 'success', Completed: 'brand', Pending: 'warning', Rejected: 'danger' };
+const READONLY = 'read-only:cursor-not-allowed read-only:bg-subtle read-only:text-ink-3';
+const OVERLAY = 'fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4';
+const PANEL = 'shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card';
+const MODAL_HEADER = 'flex items-start justify-between gap-4 border-b border-line px-5 py-4';
+const MODAL_FOOTER = 'flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end';
 
 export default function Attendance() {
   const { user } = useAuth();
@@ -905,298 +905,311 @@ export default function Attendance() {
     };
   }, [isCheckedIn, isCheckedOut, todayAttendance, currentTime, todayRequests, user, myShift]);
 
-  return (
-    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
+  // ---- Presentation-only mappings (status → badge tone) ----
+  const punchTone = punchInState.pending
+    ? 'brand'
+    : (punchInState.rejected || punchInState.requiresRequest)
+      ? 'danger'
+      : String(punchInState.badgeColor || '').includes('amber')
+        ? 'warning'
+        : 'success';
+  const checkInBadgeText = todayAttendance?.status || punchInState.statusText;
+  const checkInTone = todayAttendance?.status ? (STATUS_TONE[todayAttendance.status] || 'neutral') : punchTone;
+  const checkoutTone = isCheckedOut
+    ? 'success'
+    : checkoutState.approved || checkoutState.canCheckout
+      ? 'success'
+      : checkoutState.pending
+        ? 'brand'
+        : checkoutState.rejected
+          ? 'danger'
+          : 'neutral';
+  const geoRadius = geoConfig?.radius_meters || 500;
+  const insideGeofence = distanceToOffice !== null && distanceToOffice <= geoRadius;
+  const fieldVisitTone = todayFieldVisit?.status === 'Approved' ? 'success' : todayFieldVisit?.status === 'Pending' ? 'warning' : 'neutral';
+  const requestRows = [
+    ...filteredActiveRequests.map((req) => ({ req, active: true })),
+    ...filteredPastRequests.map((req) => ({ req, active: false }))
+  ];
 
-      {/* Banner */}
-      <div
-        className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm"
-        style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}
-      >
-        <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-[#246BDE]/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-[#246BDE]/20 blur-3xl" />
-        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 space-y-2">
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
-              <Clock size={12} />
-              Attendance
-            </span>
-            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">
-              Smart geofenced check-in
-            </h1>
-            <p className="text-xs text-slate-300 lg:text-sm">
-              Real-time GPS geofence and registered device verification are active.
-            </p>
-          </div>
-          <button
-            type="button"
+  return (
+    <div className="flex flex-col gap-6">
+
+      <PageHeader
+        eyebrow="Attendance"
+        title="Today's attendance"
+        description="Punch in and out with face verification. GPS geofence and registered-device checks run on every punch."
+        meta={
+          <>
+            <Badge tone="neutral" icon={Calendar}>
+              {currentTime.toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short', month: 'short', day: 'numeric' })}
+            </Badge>
+            <Badge tone="neutral" icon={Clock}>
+              <span className="tabular-nums">
+                {currentTime.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
+              </span>
+            </Badge>
+            {user?.role !== 'Admin' && (
+              <Badge tone={myShift ? 'brand' : 'neutral'}>
+                {myShift
+                  ? `${myShift.name} · ${formatTime12h(myShift.start_time)} – ${formatTime12h(myShift.end_time)}`
+                  : 'No shift assigned'}
+              </Badge>
+            )}
+          </>
+        }
+        actions={
+          <Button
+            variant="secondary"
+            icon={Navigation}
+            loading={locating}
             onClick={handleCheckLocation}
             disabled={locating}
-            className="inline-flex h-10 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+            className="w-full sm:w-auto"
           >
-            {locating ? <Loader2 size={15} className="animate-spin" /> : <Navigation size={15} />}
-            <span>Verify current location</span>
-          </button>
-        </div>
-      </div>
+            Verify current location
+          </Button>
+        }
+      />
 
       {/* Messages */}
       {message.text && (
-        <div
-          role={message.type === 'error' ? 'alert' : 'status'}
-          className={`flex items-start gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${message.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-700' :
-            message.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' :
-              'border-blue-200 bg-blue-50 text-[#1A56B7]'
-            }`}
+        <Callout
+          tone={message.type === 'error' ? 'danger' : message.type === 'success' ? 'success' : 'info'}
+          icon={message.type === 'error' ? AlertTriangle : message.type === 'success' ? CheckCircle2 : Navigation}
         >
-          {message.type === 'error' ? <AlertTriangle size={16} className="mt-0.5 shrink-0" /> :
-            message.type === 'success' ? <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> :
-              <Navigation size={16} className="mt-0.5 shrink-0" />}
-          <span className="leading-relaxed">{message.text}</span>
-        </div>
+          {message.text}
+        </Callout>
       )}
 
       {/* Main Punch Card */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
 
-        {/* Punch In / Out Action Panel (2 Cols) */}
-        <div className={`${CARD} flex flex-col justify-between lg:col-span-2`}>
-          <div>
-            <div className="flex flex-col gap-2.5 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <div className="flex items-center gap-2.5">
-                <Clock size={18} className="text-[#246BDE]" />
-                <div>
-                  <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">Today's session</h2>
-                  <p className="text-xs text-slate-500">Punch in and out with face verification</p>
-                </div>
+        {/* Today's session (2 cols) */}
+        <Card className="lg:col-span-2">
+          <CardHeader
+            icon={Clock}
+            title="Today's session"
+            description="Punch in and out with face verification"
+          />
+
+          <CardBody className="space-y-6">
+            {/* Check-in · Check-out · Work hours */}
+            <div className="grid grid-cols-1 divide-y divide-line rounded-lg border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <div className="min-w-0 p-4">
+                <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-3">
+                  <LogIn size={14} className="text-success-600" aria-hidden="true" />
+                  Check in
+                </p>
+                <p className="mt-2 font-display text-[28px] font-bold leading-none tracking-tight tabular-nums text-ink">
+                  {todayAttendance?.check_in_time
+                    ? formatIsoToIst12h(todayAttendance.check_in_time)
+                    : '--:--'}
+                </p>
+                <Badge tone={checkInTone} dot className="mt-3 max-w-full whitespace-normal! text-left">
+                  {checkInBadgeText}
+                </Badge>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-slate-200 bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700">
-                  {currentTime.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
-                </span>
-                <span className="rounded-full border border-slate-200 bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                  {currentTime.toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short', month: 'short', day: 'numeric' })}
-                </span>
+
+              <div className="min-w-0 p-4">
+                <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-3">
+                  <LogOut size={14} className="text-ink-3" aria-hidden="true" />
+                  Check out
+                </p>
+                <p className="mt-2 font-display text-[28px] font-bold leading-none tracking-tight tabular-nums text-ink">
+                  {todayAttendance?.check_out_time
+                    ? formatIsoToIst12h(todayAttendance.check_out_time)
+                    : '--:--'}
+                </p>
+                <Badge tone={checkoutTone} className="mt-3 max-w-full whitespace-normal! text-left">
+                  {isCheckedOut ? 'Completed' : checkoutState.text}
+                </Badge>
+              </div>
+
+              <div className="min-w-0 p-4">
+                <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-3">
+                  <Clock size={14} className="text-brand-500" aria-hidden="true" />
+                  Work hours
+                </p>
+                <p className="mt-2 font-display text-[28px] font-bold leading-none tracking-tight tabular-nums text-brand-600">
+                  {(() => {
+                    // Exact worked time as "Xh Ym": live while checked in, fixed once checked out.
+                    let mins = 0;
+                    const inT = todayAttendance?.check_in_time ? new Date(todayAttendance.check_in_time).getTime() : NaN;
+                    if (!isNaN(inT)) {
+                      const endT = todayAttendance?.check_out_time ? new Date(todayAttendance.check_out_time).getTime() : currentTime.getTime();
+                      mins = Math.max(0, Math.floor((endT - inT) / 60000));
+                    } else if (todayAttendance?.working_hours) {
+                      mins = Math.round(Number(todayAttendance.working_hours) * 60) || 0;
+                    }
+                    return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
+                  })()}
+                </p>
+                <p className="mt-3 text-xs font-medium leading-5 tabular-nums text-ink-3">
+                  {isCheckedOut ? 'Verified Duration' : checkoutState.remainingStr ? `${myShift?.duration_hours || 8}h Remaining: ${checkoutState.remainingStr}` : 'Verified Duration'}
+                </p>
               </div>
             </div>
 
-            <div className="space-y-5 px-5 py-5 sm:px-6">
-              {/* Status Timeline */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-                <div className="min-w-0 rounded-xl border border-[#E2E8F0] bg-white p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={STAT_LABEL}>Check in</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-100 bg-emerald-50 text-emerald-600"><LogIn size={15} /></span>
-                  </div>
-                  <span className="mt-1 block font-display text-2xl font-bold tabular-nums text-[#0F172A]">
-                    {todayAttendance?.check_in_time
-                      ? formatIsoToIst12h(todayAttendance.check_in_time)
-                      : '--:--'}
-                  </span>
-                  <span className={`mt-2 inline-block max-w-full break-words rounded-full px-2 py-0.5 text-[11px] font-semibold ${todayAttendance?.status === 'Late' ? 'bg-amber-100 text-amber-800' :
-                    todayAttendance?.status === 'Present' ? 'bg-emerald-100 text-emerald-800' : punchInState.badgeColor
-                    }`}>
-                    {todayAttendance?.status || punchInState.statusText}
-                  </span>
-                </div>
-
-                <div className="min-w-0 rounded-xl border border-[#E2E8F0] bg-white p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={STAT_LABEL}>Check out</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-100 bg-amber-50 text-amber-600"><LogOut size={15} /></span>
-                  </div>
-                  <span className="mt-1 block font-display text-2xl font-bold tabular-nums text-[#0F172A]">
-                    {todayAttendance?.check_out_time
-                      ? formatIsoToIst12h(todayAttendance.check_out_time)
-                      : '--:--'}
-                  </span>
-                  <span className="mt-2 inline-block max-w-full break-words rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                    {isCheckedOut ? 'Completed' : checkoutState.text}
-                  </span>
-                </div>
-
-                <div className="min-w-0 rounded-xl border border-[#E2E8F0] bg-white p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={STAT_LABEL}>Work hours</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-100 bg-blue-50 text-[#246BDE]"><Clock size={15} /></span>
-                  </div>
-                  <span className="mt-1 block font-display text-2xl font-bold tabular-nums text-[#246BDE]">
-                    {(() => {
-                      // Exact worked time as "Xh Ym": live while checked in, fixed once checked out.
-                      let mins = 0;
-                      const inT = todayAttendance?.check_in_time ? new Date(todayAttendance.check_in_time).getTime() : NaN;
-                      if (!isNaN(inT)) {
-                        const endT = todayAttendance?.check_out_time ? new Date(todayAttendance.check_out_time).getTime() : currentTime.getTime();
-                        mins = Math.max(0, Math.floor((endT - inT) / 60000));
-                      } else if (todayAttendance?.working_hours) {
-                        mins = Math.round(Number(todayAttendance.working_hours) * 60) || 0;
-                      }
-                      return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
-                    })()}
-                  </span>
-                  <span className="mt-2 inline-block max-w-full break-words rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                    {isCheckedOut ? 'Verified Duration' : checkoutState.remainingStr ? `${myShift?.duration_hours || 8}h Remaining: ${checkoutState.remainingStr}` : 'Verified Duration'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Dynamic Shift & Attendance Timing Rules (Authoritative Employee Shift) */}
-              {user?.role !== 'Admin' && (
-                <div className="space-y-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                    <div className="flex items-center gap-2">
-                      <Clock size={14} className="text-[#246BDE]" />
-                      <span className="text-xs font-semibold text-[#0F172A]">
-                        {myShift ? myShift.name : 'No Shift Assigned'}
-                      </span>
-                      {myShift?.is_overnight && (
-                        <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                          Overnight
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-xs font-semibold tabular-nums text-slate-700">
+            {/* Shift timing rules (authoritative employee shift) */}
+            {user?.role !== 'Admin' && (
+              <div className="space-y-4">
+                <SectionLabel
+                  action={
+                    <span className="flex items-center gap-2 text-[13px] font-medium tabular-nums text-ink-2">
+                      {myShift?.is_overnight && <Badge tone="navy" size="xs">Overnight</Badge>}
                       {myShift
                         ? `${formatTime12h(myShift.start_time)} – ${formatTime12h(myShift.end_time)}`
                         : 'No Schedule'}
                     </span>
-                  </div>
+                  }
+                >
+                  {myShift ? `Shift rules · ${myShift.name}` : 'No Shift Assigned'}
+                </SectionLabel>
 
-                  {myShift ? (
-                    <div className="grid grid-cols-1 gap-2 text-[11px] text-slate-700 sm:grid-cols-3">
-                      <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-emerald-900">
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"></span>
-                        <span><strong className="font-semibold">{myShift.policy?.on_time_window || `${formatTime12h(myShift.start_time)} – ${formatTime12h(myShift.on_time_cutoff)}`}:</strong> On Time</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-amber-900">
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"></span>
-                        <span><strong className="font-semibold">{myShift.policy?.late_window || `${formatTime12h(myShift.on_time_cutoff)} – ${formatTime12h(myShift.late_cutoff)}`}:</strong> Late</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-rose-900">
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500"></span>
-                        <span><strong className="font-semibold">{myShift.policy?.out_of_time_threshold || `After ${formatTime12h(myShift.out_of_time_cutoff || myShift.late_cutoff)}`}:</strong> Request Punch In</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="py-0.5 text-[11px] text-slate-500">
-                      No shift assigned. Please contact HR or Administrator for shift assignment.
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+                {myShift ? (
+                  <DescriptionList
+                    columns={3}
+                    items={[
+                      {
+                        label: 'On time',
+                        value: (
+                          <span className="inline-flex items-center gap-2 tabular-nums">
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success-600" aria-hidden="true" />
+                            {myShift.policy?.on_time_window || `${formatTime12h(myShift.start_time)} – ${formatTime12h(myShift.on_time_cutoff)}`}
+                          </span>
+                        )
+                      },
+                      {
+                        label: 'Late',
+                        value: (
+                          <span className="inline-flex items-center gap-2 tabular-nums">
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning-600" aria-hidden="true" />
+                            {myShift.policy?.late_window || `${formatTime12h(myShift.on_time_cutoff)} – ${formatTime12h(myShift.late_cutoff)}`}
+                          </span>
+                        )
+                      },
+                      {
+                        label: 'Request punch in',
+                        value: (
+                          <span className="inline-flex items-center gap-2 tabular-nums">
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger-600" aria-hidden="true" />
+                            {myShift.policy?.out_of_time_threshold || `After ${formatTime12h(myShift.out_of_time_cutoff || myShift.late_cutoff)}`}
+                          </span>
+                        )
+                      }
+                    ]}
+                  />
+                ) : (
+                  <p className="text-[13px] text-ink-3">
+                    No shift assigned. Please contact HR or Administrator for shift assignment.
+                  </p>
+                )}
+              </div>
+            )}
+          </CardBody>
 
-          {/* Action Buttons */}
-          <div className="space-y-3 border-t border-slate-100 px-5 py-4 sm:px-6">
+          {/* Action area */}
+          <div className="space-y-3 border-t border-line bg-subtle px-5 py-4">
 
-            {/* Active Field Visit Status Banner (Staff, Interns, Accountant & HR) */}
+            {/* Active Field Visit Status (Staff, Interns, Accountant & HR) */}
             {isFieldVisitRole && todayFieldVisit && (
-              <div className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs ${todayFieldVisit.status === 'Approved'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                  : todayFieldVisit.status === 'Pending'
-                    ? 'border-amber-200 bg-amber-50 text-amber-900'
-                    : 'border-slate-200 bg-slate-50 text-slate-700'
-                }`}>
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white ring-1 ring-slate-200">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
                     <MapPin size={15} />
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <strong className="text-xs font-semibold">
+                      <strong className="text-sm font-semibold text-ink">
                         {todayFieldVisit.status === 'Approved'
                           ? 'Field Visit Approved for Today'
                           : todayFieldVisit.status === 'Pending'
                             ? 'Field Visit Request Pending Review'
                             : `Field Visit ${todayFieldVisit.status}`}
                       </strong>
-                      <span className={`${PILL} ${todayFieldVisit.status === 'Approved'
-                          ? 'border-emerald-200 bg-white text-emerald-700'
-                          : todayFieldVisit.status === 'Pending'
-                            ? 'border-amber-200 bg-white text-amber-700'
-                            : 'border-slate-200 bg-white text-slate-600'
-                        }`}>
-                        <span className={`h-1.5 w-1.5 rounded-full ${todayFieldVisit.status === 'Approved' ? 'bg-emerald-500' : todayFieldVisit.status === 'Pending' ? 'bg-amber-500' : 'bg-slate-400'}`} />
-                        {todayFieldVisit.status}
-                      </span>
+                      <Badge tone={fieldVisitTone} dot size="xs">{todayFieldVisit.status}</Badge>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-600">
-                      Client: <strong className="font-semibold">{todayFieldVisit.client_name}</strong> {todayFieldVisit.status === 'Approved' ? '• Geofence exception active for approved destination' : '• Awaiting Admin authorization'}
+                    <p className="mt-0.5 text-[13px] text-ink-3">
+                      Client: <strong className="font-medium text-ink-2">{todayFieldVisit.client_name}</strong> {todayFieldVisit.status === 'Approved' ? '• Geofence exception active for approved destination' : '• Awaiting Admin authorization'}
                     </p>
                   </div>
                 </div>
 
                 {todayFieldVisit.status === 'Approved' && (
-                  <span className="hidden shrink-0 rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white sm:inline-flex">
+                  <Badge tone="success" icon={ShieldCheck} className="hidden sm:inline-flex">
                     Location Authorized
-                  </span>
+                  </Badge>
                 )}
               </div>
             )}
 
             <div className="flex flex-col gap-3 sm:flex-row">
               {!isCheckedIn && todayHoliday ? (
-                <div role="status" className="flex w-full items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-4 text-amber-900">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-amber-600 ring-1 ring-amber-200" aria-hidden="true">
+                <div role="status" className="flex w-full items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
                     <CalendarOff size={18} />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#0B1B3A]">Punch-in is closed today</p>
-                    <p className="text-xs text-amber-900/80">{todayHoliday.isSunday ? 'Sunday is a weekly off.' : `${todayHoliday.name} is a company holiday.`} See you on the next working day.</p>
+                    <p className="text-sm font-semibold text-ink">Punch-in is closed today</p>
+                    <p className="text-[13px] text-ink-3">{todayHoliday.isSunday ? 'Sunday is a weekly off.' : `${todayHoliday.name} is a company holiday.`} See you on the next working day.</p>
                   </div>
                 </div>
               ) : !isCheckedIn ? (
                 punchInState.canPunchIn ? (
                   <div className="flex w-full flex-col gap-3 sm:flex-row">
-                    <button
-                      type="button"
+                    <Button
+                      size="lg"
+                      icon={LogIn}
+                      loading={loading}
                       onClick={promptFaceCheckIn}
                       disabled={loading}
-                      className={`${BTN} flex-1 bg-[#246BDE] text-sm text-white hover:bg-[#1A56B7]`}
+                      className="h-11 flex-1"
                     >
-                      {loading ? <Loader2 size={17} className="animate-spin" /> : <LogIn size={17} />}
-                      <span>Punch in with face check</span>
-                    </button>
+                      Punch in with face check
+                    </Button>
 
                     {/* Field Visit Button for Staff, Interns, Accountant & HR */}
                     {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        icon={MapPin}
                         onClick={handleOpenFieldVisitModal}
-                        className={`${BTN} ${BTN_GHOST}`}
+                        className="h-11"
                       >
-                        <MapPin size={16} className="text-[#246BDE]" />
-                        <span>Field visit</span>
-                      </button>
+                        Field visit
+                      </Button>
                     )}
                   </div>
                 ) : (
                   <div className="w-full space-y-2">
                     <div className="flex flex-col gap-3 sm:flex-row">
-                      <button
-                        type="button"
+                      <Button
+                        size="lg"
+                        icon={Send}
+                        loading={submittingRequest}
                         onClick={() => openRequestModal('Late Punch-In')}
                         disabled={submittingRequest || punchInState.pending}
-                        className={`${BTN} flex-1 bg-rose-600 text-sm text-white hover:bg-rose-700`}
+                        className="h-11 flex-1"
                       >
-                        {submittingRequest ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}
-                        <span>{punchInState.pending ? 'Late punch-in pending review' : 'Request punch-in (admin approval)'}</span>
-                      </button>
+                        {punchInState.pending ? 'Late punch-in pending review' : 'Request punch-in (admin approval)'}
+                      </Button>
 
                       {/* Field Visit Button */}
                       {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="lg"
+                          icon={MapPin}
                           onClick={handleOpenFieldVisitModal}
-                          className={`${BTN} ${BTN_GHOST}`}
+                          className="h-11"
                         >
-                          <MapPin size={16} className="text-[#246BDE]" />
-                          <span>Field visit</span>
-                        </button>
+                          Field visit
+                        </Button>
                       )}
                     </div>
-                    <p className="text-center text-[11px] text-slate-500">
+                    <p className="text-center text-[13px] text-ink-3">
                       Normal punch-in is closed after {myShift?.policy?.out_of_time_threshold ? myShift.policy.out_of_time_threshold.replace(/^After\s*/i, '') : (punchInState.cutoffTimeStr || 'shift cutoff')}. Submit a Late Punch-In request for Admin approval.
                     </p>
                   </div>
@@ -1204,253 +1217,229 @@ export default function Attendance() {
               ) : !isCheckedOut ? (
                 <div className="w-full space-y-2">
                   <div className="flex flex-col gap-3 sm:flex-row">
-                    <button
-                      type="button"
+                    <Button
+                      variant="navy"
+                      size="lg"
+                      icon={LogOut}
+                      loading={loading}
                       onClick={promptFaceCheckOut}
                       disabled={loading || !checkoutState.canCheckout}
-                      className={`${BTN} flex-1 bg-[#0B1B3A] text-sm text-white hover:bg-[#102A5A]`}
+                      className="h-11 flex-1"
                     >
-                      {loading ? <Loader2 size={17} className="animate-spin" /> : <LogOut size={17} />}
-                      <span>Punch out with face check</span>
-                    </button>
+                      Punch out with face check
+                    </Button>
 
                     {/* Field Visit Punch-Out Button for Staff, Interns, Accountant & HR */}
                     {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        icon={MapPin}
                         onClick={handleOpenFieldVisitModal}
-                        className={`${BTN} ${BTN_GHOST}`}
                         title="Request Field Visit authorization for Punch-Out at your client location"
+                        className="h-11"
                       >
-                        <MapPin size={16} className="text-[#246BDE]" />
-                        <span>Field visit</span>
-                      </button>
+                        Field visit
+                      </Button>
                     )}
 
                     {checkoutState.requiresEarlyRequest && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        icon={Send}
                         onClick={() => openRequestModal('Early Check-Out')}
                         disabled={checkoutState.pending}
-                        className={`${BTN} border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100`}
+                        className="h-11"
                       >
-                        <Send size={15} />
-                        <span>{checkoutState.pending ? 'Early check-out pending' : 'Request early check-out'}</span>
-                      </button>
+                        {checkoutState.pending ? 'Early check-out pending' : 'Request early check-out'}
+                      </Button>
                     )}
                   </div>
 
                   {checkoutState.requiresEarlyRequest && (
-                    <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-slate-500">
-                      <Clock size={12} className="shrink-0" />
-                      <span>Normal checkout available after 8 hours ({checkoutState.eligibleTime?.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true })}). Remaining: <strong className="font-semibold tabular-nums text-slate-700">{checkoutState.remainingStr}</strong>.</span>
+                    <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-ink-3">
+                      <Clock size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Normal checkout available after 8 hours ({checkoutState.eligibleTime?.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true })}). Remaining: <strong className="font-semibold tabular-nums text-ink-2">{checkoutState.remainingStr}</strong>.</span>
                     </p>
                   )}
 
                   {/* Offsite guidance hint when outside office and no approved field visit exists */}
                   {distanceToOffice !== null && geoConfig && distanceToOffice > (geoConfig.radius_meters || 500) && (!todayFieldVisit || todayFieldVisit.status !== 'Approved') && isFieldVisitRole && (
-                    <p className="flex items-start justify-center gap-1.5 text-center text-[11px] text-slate-500">
-                      <MapPin size={12} className="mt-0.5 shrink-0" />
-                      <span>You are currently outside the office geofence ({distanceToOffice}m away). If you are punching out from a client location, click <strong className="font-semibold text-slate-700">Field Visit</strong> to submit authorization for this destination.</span>
+                    <p className="flex items-start justify-center gap-1.5 text-center text-[13px] text-ink-3">
+                      <MapPin size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      <span>You are currently outside the office geofence ({distanceToOffice}m away). If you are punching out from a client location, click <strong className="font-semibold text-ink-2">Field Visit</strong> to submit authorization for this destination.</span>
                     </p>
                   )}
                 </div>
               ) : (
-                <div role="status" className="flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm font-semibold text-emerald-700">
-                  <CheckCircle2 size={18} />
+                <div role="status" className="flex w-full items-center justify-center gap-2 rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm font-semibold text-success-700">
+                  <CheckCircle2 size={18} aria-hidden="true" />
                   <span>Attendance complete for today</span>
                 </div>
               )}
             </div>
           </div>
-        </div>
+        </Card>
 
-        {/* Geofence & Hardware Panel (1 Col) */}
+        {/* Geofence & verification (1 col) */}
         <div className="flex flex-col gap-6">
-          <div className={CARD}>
-            <div className="flex items-center gap-2.5 border-b border-slate-100 px-5 py-4">
-              <Radar size={18} className="text-[#246BDE]" />
-              <div>
-                <h3 className="font-display text-[16px] font-bold text-[#0B1B3A]">Office geofence</h3>
-                <p className="text-xs text-slate-500">Your distance from the office zone</p>
-              </div>
-            </div>
-
-            <div className="space-y-3 px-5 py-4">
-              <div className="space-y-1 rounded-lg border border-slate-200 bg-[#F8FAFC] p-3.5">
-                <span className={STAT_LABEL}>Office zone</span>
-                <p className="text-sm font-semibold text-[#0F172A]">{geoConfig?.name || 'Shm Technologies HQ'}</p>
-                <div className="flex items-center justify-between pt-1 text-xs text-slate-500">
-                  <span>Allowed radius</span>
-                  <span className="font-semibold tabular-nums text-[#246BDE]">{geoConfig?.radius_meters || 500}m</span>
-                </div>
-              </div>
+          <Card>
+            <CardHeader
+              icon={Radar}
+              title="Office geofence"
+              description="Your distance from the office zone"
+            />
+            <CardBody className="space-y-4">
+              <DescriptionList
+                columns={2}
+                items={[
+                  { label: 'Office zone', value: geoConfig?.name || 'Shm Technologies HQ' },
+                  { label: 'Allowed radius', value: <span className="tabular-nums">{geoConfig?.radius_meters || 500}m</span> }
+                ]}
+              />
 
               {distanceToOffice !== null && (
-                <div className={`rounded-lg border p-3.5 ${distanceToOffice <= (geoConfig?.radius_meters || 500)
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-rose-200 bg-rose-50 text-rose-800'
+                <div className={`rounded-lg border p-3.5 ${insideGeofence
+                  ? 'border-success-200 bg-success-50 text-success-700'
+                  : 'border-danger-200 bg-danger-50 text-danger-700'
                   }`}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold">Calculated distance</span>
-                    <span className="text-sm font-bold tabular-nums">{distanceToOffice} meters</span>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[13px] font-medium">Calculated distance</span>
+                    <span className="font-display text-base font-bold tabular-nums">{distanceToOffice} meters</span>
                   </div>
-                  <p className="mt-1 flex items-center gap-1.5 text-[11px] leading-relaxed">
-                    {distanceToOffice <= (geoConfig?.radius_meters || 500)
-                      ? <><CheckCircle size={12} className="shrink-0" /><span>Within authorized geofence perimeter.</span></>
-                      : <><AlertTriangle size={12} className="shrink-0" /><span>Out of geofence bounds! Check-in will be restricted.</span></>}
+                  <p className="mt-1 flex items-center gap-1.5 text-xs leading-5">
+                    {insideGeofence
+                      ? <><CheckCircle size={13} className="shrink-0" aria-hidden="true" /><span>Within authorized geofence perimeter.</span></>
+                      : <><AlertTriangle size={13} className="shrink-0" aria-hidden="true" /><span>Out of geofence bounds! Check-in will be restricted.</span></>}
                   </p>
                 </div>
               )}
+            </CardBody>
+            <CardFooter className="justify-start">
+              <ShieldCheck size={14} className="shrink-0 text-brand-500" aria-hidden="true" />
+              <span>Biometrics, GPS & registered machine verified on punch.</span>
+            </CardFooter>
+          </Card>
 
-              <div className="flex items-center gap-2 pt-1 text-[11px] text-slate-500">
-                <ShieldCheck size={14} className="shrink-0 text-[#246BDE]" />
-                <span>Biometrics, GPS & registered machine verified on punch.</span>
-              </div>
-            </div>
-          </div>
-
-          <div className={`${CARD} space-y-2 p-5`}>
-            <span className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-100 bg-indigo-50 text-indigo-600"><Cpu size={15} /></span>
-              <span className="font-display text-[15px] font-bold text-[#0B1B3A]">Face verification</span>
-            </span>
-            <p className="text-xs leading-relaxed text-slate-600">
-              Every punch verifies against your enrolled facial biometric signature in our secure database. Wrong face or proxy punch attempts are blocked.
-            </p>
-          </div>
+          <Card>
+            <CardHeader icon={ScanFace} title="Face verification" divider={false} />
+            <CardBody className="pt-2">
+              <p className="text-[13px] leading-5 text-ink-3">
+                Every punch verifies against your enrolled facial biometric signature in our secure database. Wrong face or proxy punch attempts are blocked.
+              </p>
+            </CardBody>
+          </Card>
         </div>
 
       </div>
 
-      {/* Attendance Requests History Section */}
-      <div className={CARD}>
-        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-2.5">
-            <FileText size={18} className="text-[#246BDE]" />
-            <div>
-              <h2 className="font-display text-[16px] font-bold text-[#0B1B3A]">My attendance requests</h2>
-              <p className="text-xs text-slate-500">Admin-authorized exception requests for timing windows.</p>
-            </div>
-          </div>
+      {/* Attendance Requests History */}
+      <Card>
+        <CardHeader
+          icon={FileText}
+          title="My attendance requests"
+          description="Admin-authorized exception requests for timing windows."
+          actions={
+            <>
+              <Button variant="secondary" size="sm" icon={LogIn} onClick={() => openRequestModal('Late Punch-In')}>
+                Late punch-in
+              </Button>
+              <Button variant="secondary" size="sm" icon={LogOut} onClick={() => openRequestModal('Early Check-Out')}>
+                Early check-out
+              </Button>
+            </>
+          }
+        />
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Filter Dropdown (Today [Default] | All Time | Specific Date) */}
-            <div className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5">
-              <Filter size={13} className="text-slate-400" />
-              <label htmlFor="att-request-filter" className="sr-only">Filter requests</label>
-              <select
-                id="att-request-filter"
-                value={requestFilter}
-                onChange={(e) => setRequestFilter(e.target.value)}
-                className="cursor-pointer bg-transparent text-xs font-semibold text-slate-700 outline-none"
-              >
-                <option value="today">Today</option>
-                <option value="all">All Time</option>
-                <option value="specific">Specific Date</option>
-              </select>
-              {requestFilter === 'specific' && (
-                <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
-                  <Calendar size={12} className="text-[#246BDE]" />
-                  <label htmlFor="att-request-date" className="sr-only">Request date</label>
-                  <input
-                    id="att-request-date"
-                    type="date"
-                    value={specificFilterDate}
-                    onChange={(e) => setSpecificFilterDate(e.target.value)}
-                    className="cursor-pointer bg-transparent text-[11px] font-semibold text-slate-900 outline-none"
-                  />
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => openRequestModal('Late Punch-In')}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#246BDE]"
+        <Toolbar>
+          {/* Filter (Today [Default] | All Time | Specific Date) */}
+          <div className="flex items-center gap-2">
+            <Filter size={14} className="text-ink-3" aria-hidden="true" />
+            <label htmlFor="att-request-filter" className="sr-only">Filter requests</label>
+            <select
+              id="att-request-filter"
+              value={requestFilter}
+              onChange={(e) => setRequestFilter(e.target.value)}
+              className={`${FIELD.select} h-8 w-auto text-[13px]`}
             >
-              <LogIn size={13} className="text-[#246BDE]" />
-              Late punch-in
-            </button>
-            <button
-              type="button"
-              onClick={() => openRequestModal('Early Check-Out')}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#246BDE]"
-            >
-              <LogOut size={13} className="text-amber-600" />
-              Early check-out
-            </button>
+              <option value="today">Today</option>
+              <option value="all">All Time</option>
+              <option value="specific">Specific Date</option>
+            </select>
           </div>
-        </div>
-
-        <div className="px-5 py-5 sm:px-6">
-          {filteredActiveRequests.length === 0 && filteredPastRequests.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
-                <FileText size={18} />
-              </span>
-              <p className="mt-3 text-sm font-semibold text-[#0F172A]">No requests</p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {requestFilter === 'today'
-                  ? 'No attendance exception requests for today.'
-                  : requestFilter === 'specific'
-                    ? `No attendance exception requests found for ${specificFilterDate}.`
-                    : 'No attendance exception requests submitted yet.'}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {/* Active Requests */}
-              {filteredActiveRequests.map((req) => (
-                <div key={req.id} className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className={`${PILL} border-amber-200 bg-amber-50 text-amber-700`}>
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                      {req.type} • Pending Review
-                    </span>
-                    <span className="text-[11px] font-semibold tabular-nums text-slate-500">
-                      {req.date_str || normalizeToLocalDateStr(req.date)} ({req.requested_time})
-                    </span>
-                  </div>
-                  <p className="break-anywhere text-xs leading-relaxed text-slate-700">
-                    "{req.reason}"
-                  </p>
-                  <div className="flex items-center gap-1 pt-1 text-[11px] font-medium text-amber-700">
-                    <Clock size={11} />
-                    <span>Submitted to Admin for review.</span>
-                  </div>
-                </div>
-              ))}
-
-              {/* Past Requests */}
-              {filteredPastRequests.map((req) => (
-                <div key={req.id} className="space-y-2 rounded-xl border border-[#E2E8F0] bg-white p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className={`${PILL} ${req.status === 'Approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' :
-                      req.status === 'Completed' ? 'border-blue-200 bg-blue-50 text-[#1A56B7]' :
-                        'border-rose-200 bg-rose-50 text-rose-700'
-                      }`}>
-                      <span className={`h-1.5 w-1.5 rounded-full ${req.status === 'Approved' ? 'bg-emerald-500' : req.status === 'Completed' ? 'bg-[#246BDE]' : 'bg-rose-500'}`} />
-                      {req.type} • {req.status}
-                    </span>
-                    <span className="text-[11px] font-semibold tabular-nums text-slate-500">
-                      {req.date_str || normalizeToLocalDateStr(req.date)} ({req.requested_time})
-                    </span>
-                  </div>
-                  <p className="break-anywhere text-xs leading-relaxed text-slate-700">
-                    "{req.reason}"
-                  </p>
-                  {req.admin_remarks && (
-                    <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-2.5 text-[11px] text-slate-600">
-                      <strong className="font-semibold text-slate-800">Admin Remark:</strong> {req.admin_remarks}
-                    </div>
-                  )}
-                </div>
-              ))}
+          {requestFilter === 'specific' && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="att-request-date" className="sr-only">Request date</label>
+              <input
+                id="att-request-date"
+                type="date"
+                value={specificFilterDate}
+                onChange={(e) => setSpecificFilterDate(e.target.value)}
+                className={`${FIELD.input} h-8 w-auto cursor-pointer text-[13px]`}
+              />
             </div>
           )}
-        </div>
-      </div>
+          <span className="ml-auto text-xs text-ink-3 tabular-nums">
+            {requestRows.length} {requestRows.length === 1 ? 'request' : 'requests'}
+          </span>
+        </Toolbar>
+
+        {filteredActiveRequests.length === 0 && filteredPastRequests.length === 0 ? (
+          <EmptyState
+            icon={FileText}
+            title="No requests"
+            description={
+              requestFilter === 'today'
+                ? 'No attendance exception requests for today.'
+                : requestFilter === 'specific'
+                  ? `No attendance exception requests found for ${specificFilterDate}.`
+                  : 'No attendance exception requests submitted yet.'
+            }
+          />
+        ) : (
+          <Table caption="My attendance requests">
+            <THead>
+              <tr>
+                <TH>Request</TH>
+                <TH>Date</TH>
+                <TH>Time</TH>
+                <TH>Reason</TH>
+                <TH>Status</TH>
+              </tr>
+            </THead>
+            <tbody>
+              {requestRows.map(({ req, active }) => (
+                <TR key={`${active ? 'a' : 'p'}-${req.id}`}>
+                  <TD className="whitespace-nowrap font-medium text-ink">{req.type}</TD>
+                  <TD className="whitespace-nowrap tabular-nums">{req.date_str || normalizeToLocalDateStr(req.date)}</TD>
+                  <TD className="whitespace-nowrap tabular-nums">{req.requested_time}</TD>
+                  <TD className="min-w-[220px] max-w-[420px]">
+                    <p className="break-anywhere text-[13px] leading-5 text-ink-2">"{req.reason}"</p>
+                    {active ? (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-ink-3">
+                        <Clock size={12} aria-hidden="true" />
+                        <span>Submitted to Admin for review.</span>
+                      </p>
+                    ) : req.admin_remarks ? (
+                      <p className="mt-1 text-xs leading-5 text-ink-3">
+                        <strong className="font-semibold text-ink-2">Admin Remark:</strong> {req.admin_remarks}
+                      </p>
+                    ) : null}
+                  </TD>
+                  <TD className="whitespace-nowrap">
+                    {active ? (
+                      <Badge tone="warning" dot>Pending Review</Badge>
+                    ) : (
+                      <Badge tone={REQUEST_TONE[req.status] || 'danger'} dot>{req.status}</Badge>
+                    )}
+                  </TD>
+                </TR>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
 
       {/* ========================================================================= */}
       {/* Attendance Exception Request Modal (Late Punch-In / Early Check-Out) */}
@@ -1460,36 +1449,31 @@ export default function Attendance() {
           className={OVERLAY}
           onClick={(e) => { if (e.target === e.currentTarget && !submittingRequest) setRequestModal({ ...requestModal, isOpen: false }); }}
         >
-          <div role="dialog" aria-modal="true" aria-labelledby="att-request-title" className={`${PANEL} max-w-lg`}>
-            <div className="flex items-start justify-between gap-3 px-5 py-4 text-white sm:px-6" style={{ background: MODAL_HEADER_BG }}>
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15">
+          <div role="dialog" aria-modal="true" aria-labelledby="att-request-title" className={`${PANEL} sm:max-w-lg`}>
+            <div className={MODAL_HEADER}>
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
                   <Send size={17} />
                 </span>
                 <div className="min-w-0">
-                  <h3 id="att-request-title" className="font-display text-lg font-bold leading-tight">
+                  <h2 id="att-request-title" className="font-display text-base font-semibold leading-6 text-ink">
                     Request {requestModal.type}
-                  </h3>
-                  <p className="text-xs text-slate-300">Admin authorization request</p>
+                  </h2>
+                  <p className="mt-0.5 text-[13px] leading-5 text-ink-3">Admin authorization request</p>
                 </div>
               </div>
-              <button
-                type="button"
+              <IconButton
+                icon={X}
+                label="Close"
+                size="sm"
                 onClick={() => setRequestModal({ ...requestModal, isOpen: false })}
-                aria-label="Close"
-                className={CLOSE_BTN}
-              >
-                <X size={18} />
-              </button>
+              />
             </div>
 
             <form onSubmit={handleSubmitAttendanceRequest} className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="att-req-date" className={FIELD_LABEL}>
-                      Date
-                    </label>
+                  <Field label="Date" htmlFor="att-req-date">
                     <input
                       id="att-req-date"
                       type="date"
@@ -1497,14 +1481,15 @@ export default function Attendance() {
                       onChange={(e) => setRequestModal({ ...requestModal, date: e.target.value })}
                       required
                       readOnly={requestModal.type === 'Late Punch-In'}
-                      className={`${INPUT} ${requestModal.type === 'Late Punch-In' ? 'cursor-not-allowed bg-slate-100 text-slate-600' : ''}`}
+                      className={`${FIELD.input} ${READONLY}`}
                     />
-                  </div>
+                  </Field>
 
-                  <div>
-                    <label htmlFor="att-req-time" className={FIELD_LABEL}>
-                      {requestModal.type === 'Late Punch-In' ? 'Punch-in time' : 'Requested time'}
-                    </label>
+                  <Field
+                    label={requestModal.type === 'Late Punch-In' ? 'Punch-in time' : 'Requested time'}
+                    htmlFor="att-req-time"
+                    hint={requestModal.type === 'Late Punch-In' ? 'Recorded when you submit. After approval your working time counts from this moment.' : undefined}
+                  >
                     <input
                       id="att-req-time"
                       type="text"
@@ -1513,26 +1498,23 @@ export default function Attendance() {
                       placeholder="e.g. 09:30 AM or 03:30 PM"
                       required
                       readOnly={requestModal.type === 'Late Punch-In'}
-                      className={`${INPUT} ${requestModal.type === 'Late Punch-In' ? 'cursor-not-allowed bg-slate-100 text-slate-600' : ''}`}
+                      className={`${FIELD.input} ${READONLY}`}
                     />
-                    {requestModal.type === 'Late Punch-In' && (
-                      <p className="mt-1 text-[11px] leading-snug text-slate-500">Recorded when you submit. After approval your working time counts from this moment.</p>
-                    )}
-                  </div>
+                  </Field>
                 </div>
 
                 {requestModal.type === 'Late Punch-In' && (
                   <div
                     role="status"
-                    className={`flex flex-col gap-2 rounded-lg border px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
-                      requestModal.locError ? 'border-rose-200 bg-rose-50 text-rose-700'
-                        : requestModal.coords ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                        : 'border-slate-200 bg-[#F8FAFC] text-slate-600'}`}
+                    className={`flex flex-col gap-2 rounded-lg border px-3.5 py-3 text-[13px] leading-5 sm:flex-row sm:items-center sm:justify-between ${
+                      requestModal.locError ? 'border-danger-200 bg-danger-50 text-danger-700'
+                        : requestModal.coords ? 'border-success-200 bg-success-50 text-success-700'
+                        : 'border-line bg-subtle text-ink-2'}`}
                   >
                     <span className="flex items-start gap-2">
-                      {requestModal.locating ? <Loader2 size={15} className="mt-px shrink-0 animate-spin" aria-hidden="true" />
-                        : requestModal.locError ? <AlertTriangle size={15} className="mt-px shrink-0" aria-hidden="true" />
-                        : <MapPin size={15} className="mt-px shrink-0" aria-hidden="true" />}
+                      {requestModal.locating ? <Loader2 size={15} className="mt-0.5 shrink-0 animate-spin" aria-hidden="true" />
+                        : requestModal.locError ? <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                        : <MapPin size={15} className="mt-0.5 shrink-0" aria-hidden="true" />}
                       <span>
                         {requestModal.locating ? 'Getting your current location…'
                           : requestModal.locError ? requestModal.locError
@@ -1541,17 +1523,14 @@ export default function Attendance() {
                       </span>
                     </span>
                     {!requestModal.locating && (
-                      <button type="button" onClick={captureRequestLocation} className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 self-start rounded-lg border border-current/20 bg-white px-2.5 text-[11px] font-semibold hover:bg-white/70 sm:self-auto">
-                        <RefreshCw size={12} aria-hidden="true" />{requestModal.coords ? 'Refresh' : 'Try again'}
-                      </button>
+                      <Button variant="secondary" size="xs" icon={RefreshCw} onClick={captureRequestLocation} className="self-start sm:self-auto">
+                        {requestModal.coords ? 'Refresh' : 'Try again'}
+                      </Button>
                     )}
                   </div>
                 )}
 
-                <div>
-                  <label htmlFor="att-req-reason" className={FIELD_LABEL}>
-                    Reason for {requestModal.type}
-                  </label>
+                <Field label={`Reason for ${requestModal.type}`} htmlFor="att-req-reason">
                   <textarea
                     id="att-req-reason"
                     rows={3}
@@ -1560,38 +1539,37 @@ export default function Attendance() {
                     onChange={(e) => setRequestModal({ ...requestModal, reason: e.target.value })}
                     placeholder={`Explain why you need ${requestModal.type.toLowerCase()} authorization...`}
                     required
-                    className={TEXTAREA}
+                    className={FIELD.textarea}
                   />
-                  <p className="mt-1 text-right text-[11px] tabular-nums text-slate-400">{(requestModal.reason || '').length}/500</p>
-                </div>
+                  <p className="mt-1.5 text-right text-xs tabular-nums text-ink-3">{(requestModal.reason || '').length}/500</p>
+                </Field>
 
-                <div className="space-y-1 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-[11px] text-[#0B1B3A]">
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    <ShieldCheck size={14} className="text-[#246BDE]" />
+                <div className="rounded-lg border border-line bg-subtle px-4 py-3 text-[13px] leading-5">
+                  <p className="flex items-center gap-1.5 font-semibold text-ink">
+                    <ShieldCheck size={14} className="text-brand-500" aria-hidden="true" />
                     <span>Security and approval</span>
-                  </div>
-                  <p className="leading-relaxed text-slate-600">
-                    This request will be sent directly to <strong>Admin</strong> for evaluation. If approved, time restrictions are lifted, but <strong>Face Recognition, Geolocation, and Registered Device</strong> security checks still apply.
+                  </p>
+                  <p className="mt-1 text-ink-3">
+                    This request will be sent directly to <strong className="font-semibold text-ink-2">Admin</strong> for evaluation. If approved, time restrictions are lifted, but <strong className="font-semibold text-ink-2">Face Recognition, Geolocation, and Registered Device</strong> security checks still apply.
                   </p>
                 </div>
               </div>
 
-              <div className={FOOTER}>
-                <button
-                  type="button"
+              <div className={MODAL_FOOTER}>
+                <Button
+                  variant="secondary"
                   onClick={() => setRequestModal({ ...requestModal, isOpen: false })}
-                  className={`${BTN_SM} ${BTN_GHOST}`}
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
+                  icon={Send}
+                  loading={submittingRequest}
                   disabled={submittingRequest || (requestModal.type === 'Late Punch-In' && (requestModal.locating || !requestModal.coords))}
-                  className={`${BTN_SM} bg-[#246BDE] text-white hover:bg-[#1A56B7]`}
                 >
-                  {submittingRequest ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                  <span>Submit request</span>
-                </button>
+                  Submit request
+                </Button>
               </div>
             </form>
           </div>
@@ -1606,100 +1584,92 @@ export default function Attendance() {
           className={OVERLAY}
           onClick={(e) => { if (e.target === e.currentTarget && !submittingFieldVisit) setFieldVisitModal({ ...fieldVisitModal, isOpen: false }); }}
         >
-          <div role="dialog" aria-modal="true" aria-labelledby="att-fv-title" className={`${PANEL} max-w-2xl`}>
-            <div className="flex items-start justify-between gap-3 px-5 py-4 text-white sm:px-6" style={{ background: MODAL_HEADER_BG }}>
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15">
+          <div role="dialog" aria-modal="true" aria-labelledby="att-fv-title" className={`${PANEL} sm:max-w-2xl`}>
+            <div className={MODAL_HEADER}>
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
                   <MapPin size={17} />
                 </span>
                 <div className="min-w-0">
-                  <h3 id="att-fv-title" className="font-display text-lg font-bold leading-tight">
+                  <h2 id="att-fv-title" className="font-display text-base font-semibold leading-6 text-ink">
                     Field visit request
-                  </h3>
-                  <p className="text-xs text-slate-300">On-duty permission request</p>
+                  </h2>
+                  <p className="mt-0.5 text-[13px] leading-5 text-ink-3">On-duty permission request</p>
                 </div>
               </div>
-              <button
-                type="button"
+              <IconButton
+                icon={X}
+                label="Close"
+                size="sm"
                 onClick={() => setFieldVisitModal({ ...fieldVisitModal, isOpen: false })}
-                aria-label="Close"
-                className={CLOSE_BTN}
-              >
-                <X size={18} />
-              </button>
+              />
             </div>
 
             <form onSubmit={handleSubmitFieldVisit} className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
                 {/* Error Display */}
                 {fieldVisitModal.error && (
-                  <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
-                    <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                  <div role="alert" className="flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-[13px] font-medium leading-5 text-danger-700">
+                    <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
                     <span>{fieldVisitModal.error}</span>
                   </div>
                 )}
 
-                {/* Location Capture Pod */}
-                <div className="space-y-2.5 rounded-lg border border-slate-200 bg-[#F8FAFC] p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      <MapPin size={13} className="text-[#246BDE]" />
-                      <span>Current location</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleRecaptureFieldVisitLocation}
-                      disabled={fieldVisitModal.locating}
-                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-[#246BDE] hover:bg-blue-50 hover:text-[#1A56B7] disabled:opacity-50"
-                    >
-                      <RefreshCw size={11} className={fieldVisitModal.locating ? 'animate-spin' : ''} />
-                      <span>{fieldVisitModal.locating ? 'Locating...' : 'Refresh GPS'}</span>
-                    </button>
-                  </div>
+                {/* Location capture */}
+                <div className="space-y-3 rounded-lg border border-line bg-subtle p-4">
+                  <SectionLabel
+                    action={
+                      <button
+                        type="button"
+                        onClick={handleRecaptureFieldVisitLocation}
+                        disabled={fieldVisitModal.locating}
+                        className={buttonClass({ variant: 'ghost', size: 'xs', className: 'text-brand-500 hover:text-brand-600' })}
+                      >
+                        <RefreshCw size={12} className={fieldVisitModal.locating ? 'animate-spin' : ''} aria-hidden="true" />
+                        <span>{fieldVisitModal.locating ? 'Locating...' : 'Refresh GPS'}</span>
+                      </button>
+                    }
+                  >
+                    Current location
+                  </SectionLabel>
 
                   {fieldVisitModal.locating ? (
                     <div className="space-y-2">
                       <div className="grid grid-cols-2 gap-2">
-                        <div className="h-12 animate-pulse rounded-lg bg-slate-100" />
-                        <div className="h-12 animate-pulse rounded-lg bg-slate-100" />
+                        <Skeleton className="h-14 rounded-lg" />
+                        <Skeleton className="h-14 rounded-lg" />
                       </div>
-                      <p className="flex items-center justify-center gap-2 text-xs text-slate-500">
-                        <Loader2 size={14} className="animate-spin text-[#246BDE]" />
+                      <p className="flex items-center justify-center gap-2 text-[13px] text-ink-3">
+                        <Loader2 size={14} className="animate-spin text-brand-500" aria-hidden="true" />
                         <span>Capturing high-accuracy device coordinates...</span>
                       </p>
                     </div>
                   ) : fieldVisitModal.coords ? (
-                    <div className="space-y-1.5">
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Latitude</span>
-                          <strong className="font-semibold tabular-nums text-slate-900">{fieldVisitModal.coords.latitude.toFixed(6)}</strong>
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="rounded-lg border border-line bg-surface p-3">
+                          <span className="block text-xs font-medium text-ink-3">Latitude</span>
+                          <strong className="mt-0.5 block text-sm font-semibold tabular-nums text-ink">{fieldVisitModal.coords.latitude.toFixed(6)}</strong>
                         </div>
-                        <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Longitude</span>
-                          <strong className="font-semibold tabular-nums text-slate-900">{fieldVisitModal.coords.longitude.toFixed(6)}</strong>
+                        <div className="rounded-lg border border-line bg-surface p-3">
+                          <span className="block text-xs font-medium text-ink-3">Longitude</span>
+                          <strong className="mt-0.5 block text-sm font-semibold tabular-nums text-ink">{fieldVisitModal.coords.longitude.toFixed(6)}</strong>
                         </div>
                       </div>
-                      <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
-                        <span className="flex items-center gap-1 font-semibold text-emerald-700">
-                          <CheckCircle2 size={12} />
-                          <span>Device GPS locked</span>
-                        </span>
-                        <span>Accuracy: ±{Math.round(fieldVisitModal.coords.accuracy || 10)}m</span>
+                      <div className="flex items-center justify-between gap-3 text-xs text-ink-3">
+                        <Badge tone="success" icon={CheckCircle2} size="xs">Device GPS locked</Badge>
+                        <span className="tabular-nums">Accuracy: ±{Math.round(fieldVisitModal.coords.accuracy || 10)}m</span>
                       </div>
                     </div>
                   ) : (
-                    <div className="py-2 text-center text-xs font-medium text-rose-600">
+                    <p className="py-1 text-center text-[13px] font-medium text-danger-700">
                       Location not captured. Click "Refresh GPS" to grant location access.
-                    </div>
+                    </p>
                   )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div>
-                    <label htmlFor="att-fv-client" className={FIELD_LABEL}>
-                      Client / destination name <span className="text-rose-500">*</span>
-                    </label>
+                  <Field label="Client / destination name" required htmlFor="att-fv-client">
                     <input
                       id="att-fv-client"
                       type="text"
@@ -1707,14 +1677,11 @@ export default function Attendance() {
                       value={fieldVisitModal.clientName}
                       onChange={(e) => setFieldVisitModal({ ...fieldVisitModal, clientName: e.target.value })}
                       required
-                      className={INPUT}
+                      className={FIELD.input}
                     />
-                  </div>
+                  </Field>
 
-                  <div>
-                    <label htmlFor="att-fv-details" className={FIELD_LABEL}>
-                      Client / company details (optional)
-                    </label>
+                  <Field label="Client / company details (optional)" htmlFor="att-fv-details">
                     <input
                       id="att-fv-details"
                       type="text"
@@ -1722,15 +1689,12 @@ export default function Attendance() {
                       placeholder="e.g. Building A, 4th Floor, Electronic City"
                       value={fieldVisitModal.clientDetails}
                       onChange={(e) => setFieldVisitModal({ ...fieldVisitModal, clientDetails: e.target.value })}
-                      className={INPUT}
+                      className={FIELD.input}
                     />
-                  </div>
+                  </Field>
                 </div>
 
-                <div>
-                  <label htmlFor="att-fv-reason" className={FIELD_LABEL}>
-                    Reason for field visit <span className="text-rose-500">*</span>
-                  </label>
+                <Field label="Reason for field visit" required htmlFor="att-fv-reason">
                   <textarea
                     id="att-fv-reason"
                     rows={3}
@@ -1739,38 +1703,37 @@ export default function Attendance() {
                     value={fieldVisitModal.reason}
                     onChange={(e) => setFieldVisitModal({ ...fieldVisitModal, reason: e.target.value })}
                     required
-                    className={TEXTAREA}
+                    className={FIELD.textarea}
                   />
-                  <p className="mt-1 text-right text-[11px] tabular-nums text-slate-400">{(fieldVisitModal.reason || '').length}/1000</p>
-                </div>
+                  <p className="mt-1.5 text-right text-xs tabular-nums text-ink-3">{(fieldVisitModal.reason || '').length}/1000</p>
+                </Field>
 
-                <div className="space-y-1 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-[11px] text-[#0B1B3A]">
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    <ShieldCheck size={14} className="text-[#246BDE]" />
+                <div className="rounded-lg border border-line bg-subtle px-4 py-3 text-[13px] leading-5">
+                  <p className="flex items-center gap-1.5 font-semibold text-ink">
+                    <ShieldCheck size={14} className="text-brand-500" aria-hidden="true" />
                     <span>How field visit attendance works</span>
-                  </div>
-                  <p className="leading-relaxed text-slate-600">
-                    Once Admin/HR approves this request, you will be authorized to perform <strong>Biometric Face Punch-In and Punch-Out</strong> from this client location for today.
+                  </p>
+                  <p className="mt-1 text-ink-3">
+                    Once Admin/HR approves this request, you will be authorized to perform <strong className="font-semibold text-ink-2">Biometric Face Punch-In and Punch-Out</strong> from this client location for today.
                   </p>
                 </div>
               </div>
 
-              <div className={FOOTER}>
-                <button
-                  type="button"
+              <div className={MODAL_FOOTER}>
+                <Button
+                  variant="secondary"
                   onClick={() => setFieldVisitModal({ ...fieldVisitModal, isOpen: false })}
-                  className={`${BTN_SM} ${BTN_GHOST}`}
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
+                  icon={Send}
+                  loading={submittingFieldVisit}
                   disabled={submittingFieldVisit || fieldVisitModal.locating || !fieldVisitModal.coords}
-                  className={`${BTN_SM} bg-[#246BDE] text-white hover:bg-[#1A56B7]`}
                 >
-                  {submittingFieldVisit ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                  <span>Submit field visit request</span>
-                </button>
+                  Submit field visit request
+                </Button>
               </div>
             </form>
           </div>

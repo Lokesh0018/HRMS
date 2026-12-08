@@ -6,15 +6,26 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
+import {
+  PageHeader, Card, CardHeader, StatCard, Button, Badge, Callout, EmptyState, Skeleton,
+  Table, THead, TH, TR, TD, Field, FIELD, Toolbar, SectionLabel, cn
+} from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
 /* Presentation helpers                                                */
 /* ------------------------------------------------------------------ */
 
-const FIELD =
-  'h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
-
-const LABEL = 'mb-1.5 block text-xs font-semibold text-slate-700';
+// Chart palette mirrors the design tokens (royal / navy / royal300 / greys) — no off-brand hues.
+const C = {
+  navy: '#0A1B3D',
+  royal: '#1560D0',
+  royal300: '#7EAAEE',
+  royal200: '#BCD3F6',
+  grid: '#EDF1F7',
+  axis: '#E2E8F0',
+  label: '#64748B'
+};
+const SERIES_PALETTE = [C.royal, C.navy, C.royal300, '#94A3B8', '#3F7FE0', '#475569', C.royal200, '#CBD5E1'];
 
 const BADGE_ICONS = {
   'Deliverable Quality & Bug-Free Execution': Star,
@@ -26,20 +37,20 @@ const BADGE_ICONS = {
 };
 
 const MEDAL = {
-  1: 'bg-amber-400 text-[#3B2A00]',
-  2: 'bg-slate-300 text-slate-800',
-  3: 'bg-orange-300 text-orange-950'
+  1: 'bg-brand-900 text-white',
+  2: 'bg-brand-500 text-white',
+  3: 'bg-brand-100 text-brand-700'
 };
 
 const ROLE_TONE = {
-  Intern: 'border-sky-100 bg-sky-50 text-sky-700',
-  Staff: 'border-blue-100 bg-blue-50 text-[#1A56B7]'
+  Intern: 'neutral',
+  Staff: 'brand'
 };
 
 function RankChip({ rank }) {
   return (
     <span
-      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold tabular-nums ${MEDAL[rank] || 'bg-slate-100 text-slate-600'}`}
+      className={cn('inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold tabular-nums', MEDAL[rank] || 'bg-muted text-ink-3')}
       aria-label={`Rank ${rank}`}
     >
       {rank <= 3 ? <span>{rank}</span> : <span>#{rank}</span>}
@@ -48,46 +59,10 @@ function RankChip({ rank }) {
 }
 
 function RoleChip({ role }) {
-  return (
-    <span className={`inline-flex rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold ${ROLE_TONE[role] || 'border-slate-200 bg-slate-50 text-slate-600'}`}>
-      {role}
-    </span>
-  );
+  return <Badge tone={ROLE_TONE[role] || 'neutral'} size="xs">{role}</Badge>;
 }
 
-function StatCard({ icon, tone, label, value, note, loading }) {
-  return (
-    <div className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
-          {loading
-            ? <span className="mt-1.5 block h-7 w-16 animate-pulse rounded-md bg-slate-100" />
-            : <p className="mt-1 truncate font-display text-2xl font-bold tabular-nums text-[#0F172A]">{value}</p>}
-        </div>
-        <span className={`hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border sm:flex ${tone}`}>
-          {React.createElement(icon, { size: 19, 'aria-hidden': true })}
-        </span>
-      </div>
-      <p className="mt-3 truncate border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">{note}</p>
-    </div>
-  );
-}
-
-function CardHeader({ icon, title, subtitle, children }) {
-  return (
-    <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-      <div className="flex min-w-0 items-start gap-2.5">
-        {React.createElement(icon, { size: 18, className: 'mt-0.5 shrink-0 text-[#246BDE]', 'aria-hidden': true })}
-        <div className="min-w-0">
-          <h2 className="font-display text-[16px] font-bold leading-snug text-[#0B1B3A]">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
-        </div>
-      </div>
-      {children}
-    </div>
-  );
-}
+const FILTER_CONTROL = 'h-8 w-auto text-[13px]';
 
 export default function PerformancePointsManager() {
 
@@ -403,134 +378,118 @@ export default function PerformancePointsManager() {
   const earnersCount = graphData.ranking.filter((e) => e.period_points > 0).length;
   const periodTitle = graphData.periodConfig?.title || 'the selected period';
 
+  // Presentation only: map each series to a token-palette colour (stable by series order).
+  const seriesColor = {};
+  (graphData.employeeSeries || []).forEach((emp, idx) => {
+    seriesColor[emp.id] = SERIES_PALETTE[idx % SERIES_PALETTE.length];
+  });
+  const colorFor = (id) => seriesColor[id] || '#94A3B8';
+
   return (
-    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
+    <div className="flex flex-col gap-6">
 
-      {/* ================= Banner ================= */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
-        <div className="pointer-events-none absolute -right-16 -top-24 h-96 w-96 rounded-full bg-[#246BDE]/20 blur-3xl" aria-hidden="true" />
-        <div className="pointer-events-none absolute -bottom-20 right-1/3 h-64 w-64 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
-
-        <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-          <div className="max-w-2xl space-y-1.5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200">
-              <TrendingUp size={12} className="text-blue-300" aria-hidden="true" />
-              Merit and evaluation
-            </div>
-            <h1 className="font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Performance points</h1>
-            <p className="text-xs text-slate-300 lg:text-sm">
-              Track points over time, award points for tasks or achievements, and see how staff and interns rank for any period.
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row sm:items-center">
-            <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3.5 py-2 text-xs">
-              <Users size={15} className="text-blue-200" aria-hidden="true" />
-              <span className="text-slate-300">Roster size</span>
-              <span className="font-display text-sm font-bold tabular-nums text-white">{employees.length} members</span>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* ================= Page header ================= */}
+      <PageHeader
+        eyebrow="Merit and evaluation"
+        title="Performance points"
+        description="Track points over time, award points for tasks or achievements, and see how staff and interns rank for any period."
+        actions={
+          <Badge tone="neutral" icon={Users}>
+            Roster size <span className="font-semibold tabular-nums text-ink">{employees.length} members</span>
+          </Badge>
+        }
+      />
 
       {/* ================= Summary cards ================= */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-5" aria-label="Points summary">
-        <StatCard icon={Users} tone="bg-blue-50 text-[#246BDE] border-blue-100" label="Roster" value={employees.length} note="Staff and interns eligible for points" loading={loading} />
-        <StatCard icon={Sparkles} tone="bg-emerald-50 text-emerald-600 border-emerald-100" label="Points awarded" value={`${graphData.totalPeriodPointsAwarded} pts`} note={`During ${periodTitle}`} loading={loading} />
-        <StatCard icon={UserCheck} tone="bg-indigo-50 text-indigo-600 border-indigo-100" label="Members earning" value={earnersCount} note={`of ${graphData.ranking.length} ranked this period`} loading={loading} />
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Points summary">
+        <StatCard icon={Users} tone="navy" label="Roster" value={employees.length} hint="Staff and interns eligible for points" loading={loading} />
+        <StatCard icon={Sparkles} tone="brand" label="Points awarded" value={`${graphData.totalPeriodPointsAwarded} pts`} hint={`During ${periodTitle}`} loading={loading} />
+        <StatCard icon={UserCheck} tone="success" label="Members earning" value={earnersCount} hint={`of ${graphData.ranking.length} ranked this period`} loading={loading} />
         <StatCard
           icon={Crown}
-          tone="bg-amber-50 text-amber-600 border-amber-100"
+          tone="warning"
           label="Top performer"
           value={topRanked && topRanked.period_points > 0 ? `${topRanked.period_points} pts` : '0 pts'}
-          note={topRanked && topRanked.period_points > 0 ? topRanked.full_name : 'No points awarded yet'}
+          hint={topRanked && topRanked.period_points > 0 ? topRanked.full_name : 'No points awarded yet'}
           loading={loading}
         />
       </section>
 
       {/* ================= Feedback ================= */}
       {feedback.text && (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium ${feedback.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}
-        >
-          {feedback.type === 'error'
-            ? <AlertTriangle size={16} className="shrink-0 text-rose-600" aria-hidden="true" />
-            : <CheckCircle2 size={16} className="shrink-0 text-emerald-600" aria-hidden="true" />}
-          <span>{feedback.text}</span>
-        </div>
+        <Callout tone={feedback.type === 'error' ? 'danger' : 'success'} icon={feedback.type === 'error' ? AlertTriangle : CheckCircle2}>
+          {feedback.text}
+        </Callout>
       )}
 
       {/* ================= Trend chart + period rankings ================= */}
-      <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <Card>
         <CardHeader
           icon={TrendingUp}
           title="Points trend"
-          subtitle="One colour-coded line per employee across the selected period."
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor="ppm-period" className="sr-only">Period</label>
-            <select
-              id="ppm-period"
-              value={selectedPeriod}
-              onChange={(e) => setSelectedPeriod(e.target.value)}
-              className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-medium text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
-            >
-              <option value="today">Today</option>
-              <option value="specific">Specific date</option>
-              <option value="last_week">Last week (Mon - Sun)</option>
-              <option value="last_month">Last month</option>
-            </select>
+          description="One line per employee across the selected period."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="ppm-period" className="sr-only">Period</label>
+              <select
+                id="ppm-period"
+                value={selectedPeriod}
+                onChange={(e) => setSelectedPeriod(e.target.value)}
+                className={cn(FIELD.select, FILTER_CONTROL)}
+              >
+                <option value="today">Today</option>
+                <option value="specific">Specific date</option>
+                <option value="last_week">Last week (Mon - Sun)</option>
+                <option value="last_month">Last month</option>
+              </select>
 
-            {selectedPeriod === 'specific' && (
-              <div className="relative">
-                <label htmlFor="ppm-specific-date" className="sr-only">Date</label>
-                <Calendar size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                <input
-                  id="ppm-specific-date"
-                  type="date"
-                  value={specificDate}
-                  onChange={(e) => setSpecificDate(e.target.value)}
-                  className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs font-medium text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
-                />
-              </div>
-            )}
+              {selectedPeriod === 'specific' && (
+                <div className="relative">
+                  <label htmlFor="ppm-specific-date" className="sr-only">Date</label>
+                  <Calendar size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+                  <input
+                    id="ppm-specific-date"
+                    type="date"
+                    value={specificDate}
+                    onChange={(e) => setSpecificDate(e.target.value)}
+                    className={cn(FIELD.input, FILTER_CONTROL, 'cursor-pointer pl-8')}
+                  />
+                </div>
+              )}
 
-            <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-100 bg-blue-50 px-3 text-xs font-semibold tabular-nums text-[#1A56B7]">
-              <Sparkles size={13} aria-hidden="true" />
-              {graphData.totalPeriodPointsAwarded} pts awarded
-            </span>
-          </div>
-        </CardHeader>
+              <Badge tone="brand" icon={Sparkles} className="tabular-nums">
+                {graphData.totalPeriodPointsAwarded} pts awarded
+              </Badge>
+            </div>
+          }
+        />
 
         {loading ? (
-          <div className="space-y-4 p-5 sm:p-6" aria-busy="true">
+          <div className="space-y-4 p-5" aria-busy="true">
             <span className="sr-only">Loading performance data…</span>
-            <div className="h-[260px] animate-pulse rounded-lg bg-slate-100" />
+            <Skeleton className="h-[260px] rounded-lg" />
             <div className="flex flex-wrap gap-2">
-              {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-8 w-32 animate-pulse rounded-lg bg-slate-100" />)}
+              {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-8 w-32 rounded-lg" />)}
             </div>
-            <div className="h-40 animate-pulse rounded-lg bg-slate-100" />
+            <Skeleton className="h-40 rounded-lg" />
           </div>
         ) : employees.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
-              <Users size={20} aria-hidden="true" />
-            </span>
-            <p className="mt-3 text-sm font-semibold text-[#0F172A]">No active personnel found</p>
-            <p className="mt-1 text-xs text-slate-500">Staff and interns will appear here once they are on the roster.</p>
-          </div>
+          <EmptyState
+            icon={Users}
+            title="No active personnel found"
+            description="Staff and interns will appear here once they are on the roster."
+          />
         ) : (
-          <div className="space-y-5 p-5 sm:p-6">
+          <div className="space-y-6 p-5">
 
             {/* Plot area */}
-            <div ref={plotContainerRef} className="relative w-full overflow-hidden rounded-lg border border-slate-100 bg-[#F8FAFC] p-3 sm:p-5">
+            <div ref={plotContainerRef} className="relative w-full overflow-hidden">
 
               {/* Tooltip (boundary-aware, clamped) */}
               {hoveredPoint && (
                 <div
                   ref={tooltipRef}
-                  className={`pointer-events-none absolute z-30 max-w-[240px] space-y-1 rounded-lg border border-[#1E3A6E] bg-[#0B1B3A] p-3 text-xs text-white shadow-[0_12px_32px_-12px_rgba(7,21,47,0.6)] transition-opacity duration-100 ease-out ${tooltipPos.visible ? 'opacity-100' : 'opacity-0'}`}
+                  className={`pointer-events-none absolute z-30 max-w-[240px] space-y-1 rounded-lg bg-brand-900 px-3 py-2.5 text-xs text-white shadow-pop transition-opacity duration-100 ease-out ${tooltipPos.visible ? 'opacity-100' : 'opacity-0'}`}
                   style={{
                     left: `${tooltipPos.x}px`,
                     top: `${tooltipPos.y}px`,
@@ -538,17 +497,17 @@ export default function PerformancePointsManager() {
                   }}
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: hoveredPoint.employee.color }}></span>
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-white/40" style={{ backgroundColor: colorFor(hoveredPoint.employee.id) }}></span>
                     <strong className="truncate text-xs font-semibold">{hoveredPoint.employee.full_name}</strong>
                   </div>
-                  <div className="truncate text-[10.5px] text-slate-300">
+                  <div className="truncate text-[11px] text-white/70">
                     ID: {hoveredPoint.employee.employee_id || 'Staff'} · {hoveredPoint.employee.role}
                   </div>
-                  <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-1 text-[11px]">
-                    <span className="text-slate-300">{hoveredPoint.timeLabel}:</span>
-                    <strong className="font-semibold tabular-nums text-emerald-300">+{hoveredPoint.points} pts</strong>
+                  <div className="flex items-center justify-between gap-4 border-t border-white/15 pt-1 text-[11px]">
+                    <span className="text-white/70">{hoveredPoint.timeLabel}:</span>
+                    <strong className="font-semibold tabular-nums text-white">+{hoveredPoint.points} pts</strong>
                   </div>
-                  <div className="text-[10.5px] text-slate-300">
+                  <div className="text-[11px] text-white/70">
                     Lifetime: <strong className="font-semibold tabular-nums text-white">{hoveredPoint.employee.overall_points} pts</strong>
                   </div>
                 </div>
@@ -577,16 +536,15 @@ export default function PerformancePointsManager() {
                           y1={y}
                           x2={PAD_LEFT + plotWidth}
                           y2={y}
-                          stroke="#CBD5E1"
-                          strokeDasharray="4 4"
+                          stroke={ratio === 0 ? C.axis : C.grid}
                           strokeWidth="1"
-                          opacity="0.8"
                         />
                         <text
                           x={PAD_LEFT - 8}
                           y={y + 4}
                           textAnchor="end"
-                          className="fill-slate-500 text-[10px] font-medium tabular-nums"
+                          fill={C.label}
+                          className="text-[11px] tabular-nums"
                         >
                           {val}p
                         </text>
@@ -594,26 +552,18 @@ export default function PerformancePointsManager() {
                     );
                   })}
 
-                  {/* Vertical time ticks */}
+                  {/* Time labels */}
                   {graphData.timeLabels.map((label, idx) => {
                     const pointsCount = graphData.timeLabels.length;
                     const x = PAD_LEFT + (idx / Math.max(1, pointsCount - 1)) * plotWidth;
                     return (
                       <g key={label + idx}>
-                        <line
-                          x1={x}
-                          y1={PAD_TOP}
-                          x2={x}
-                          y2={PAD_TOP + plotHeight}
-                          stroke="#E2E8F0"
-                          strokeWidth="1"
-                          opacity="0.9"
-                        />
                         <text
                           x={x}
                           y={PAD_TOP + plotHeight + 20}
                           textAnchor="middle"
-                          className="fill-slate-500 text-[10px] font-medium"
+                          fill={C.label}
+                          className="text-[11px]"
                         >
                           {label}
                         </text>
@@ -627,30 +577,19 @@ export default function PerformancePointsManager() {
                     const isHovered = hoveredEmployeeId === emp.id;
                     const isDimmed = hoveredEmployeeId !== null && hoveredEmployeeId !== emp.id;
                     const pointsCount = (emp.data || []).length;
+                    const stroke = colorFor(emp.id);
 
                     return (
                       <g key={emp.id} className="transition-opacity duration-200">
-                        {isHovered && (
-                          <path
-                            d={pathStr}
-                            fill="none"
-                            stroke={emp.color}
-                            strokeWidth="8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            opacity="0.2"
-                          />
-                        )}
-
                         <path
                           d={pathStr}
                           fill="none"
-                          stroke={emp.color}
-                          strokeWidth={isHovered ? 4 : 2.5}
+                          stroke={stroke}
+                          strokeWidth={isHovered ? 3 : 2}
                           strokeLinecap="round"
                           strokeLinejoin="round"
-                          opacity={isDimmed ? 0.2 : 0.95}
-                          className="transition-all duration-200"
+                          opacity={isDimmed ? 0.15 : 1}
+                          className="transition-opacity duration-200"
                         />
 
                         {(emp.data || []).map((pts, ptIdx) => {
@@ -663,12 +602,12 @@ export default function PerformancePointsManager() {
                               key={ptIdx}
                               cx={x}
                               cy={y}
-                              r={isDotActive ? 7 : isHovered ? 5 : 3.5}
-                              fill={emp.color}
+                              r={isDotActive ? 6 : isHovered ? 4.5 : 3.5}
+                              fill={stroke}
                               stroke="#FFFFFF"
-                              strokeWidth={isDotActive ? 2.5 : 1.5}
-                              opacity={isDimmed ? 0.25 : 1}
-                              className="cursor-pointer transition-all duration-150"
+                              strokeWidth={isDotActive ? 2 : 1.5}
+                              opacity={isDimmed ? 0.2 : 1}
+                              className="cursor-pointer"
                               onMouseEnter={(e) => {
                                 const circleRect = e.currentTarget.getBoundingClientRect();
                                 const containerRect = plotContainerRef.current?.getBoundingClientRect();
@@ -696,23 +635,19 @@ export default function PerformancePointsManager() {
               </div>
 
               {!hasAnyPointsInPeriod && (
-                <div role="status" className="mt-3 flex items-center justify-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs font-medium text-amber-800">
-                  <Info size={14} className="shrink-0 text-amber-600" aria-hidden="true" />
-                  <span>No performance points recorded for this period. Baseline 0 pt lines are shown above.</span>
-                </div>
+                <Callout tone="neutral" icon={Info} className="mt-3">
+                  No performance points recorded for this period. Baseline 0 pt lines are shown above.
+                </Callout>
               )}
             </div>
 
             {/* Legend */}
-            <div className="space-y-2">
-              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Legend ({graphData.employeeSeries.length} lines)
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Hover a name to isolate its line; click to select for awarding
-                </span>
-              </div>
+            <div className="space-y-2.5">
+              <SectionLabel
+                action={<span className="hidden text-xs text-ink-3 sm:inline">Hover a name to isolate its line; click to select for awarding</span>}
+              >
+                Legend ({graphData.employeeSeries.length} lines)
+              </SectionLabel>
 
               <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto p-0.5">
                 {graphData.employeeSeries.map((emp) => {
@@ -726,16 +661,19 @@ export default function PerformancePointsManager() {
                       onMouseEnter={() => setHoveredEmployeeId(emp.id)}
                       onMouseLeave={() => setHoveredEmployeeId(null)}
                       onClick={() => setForm(prev => ({ ...prev, userId: emp.id }))}
-                      className={`inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-lg border px-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${isHovered
-                        ? 'border-[#246BDE] bg-blue-50 text-[#0B1B3A]'
-                        : isDimmed
-                          ? 'border-slate-200 bg-white text-slate-600 opacity-40'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
+                      className={cn(
+                        'inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-control border px-2.5 text-xs transition-[background-color,border-color,opacity] duration-150',
+                        'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+                        isHovered
+                          ? 'border-brand-200 bg-brand-50 text-ink'
+                          : isDimmed
+                            ? 'border-line bg-surface text-ink-3 opacity-40'
+                            : 'border-line bg-surface text-ink-2 hover:bg-subtle'
+                      )}
                     >
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: emp.color }} aria-hidden="true"></span>
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: colorFor(emp.id) }} aria-hidden="true"></span>
                       <span className="max-w-[130px] truncate font-medium">{emp.full_name}</span>
-                      <span className={`rounded-md px-1.5 text-[10.5px] font-semibold tabular-nums ${emp.period_points > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                      <span className={cn('rounded-full px-1.5 text-[11px] font-semibold tabular-nums', emp.period_points > 0 ? 'bg-success-50 text-success-700' : 'bg-muted text-ink-3')}>
                         {emp.period_points > 0 ? `+${emp.period_points}p` : '0p'}
                       </span>
                     </button>
@@ -743,348 +681,370 @@ export default function PerformancePointsManager() {
                 })}
               </div>
             </div>
-
-            {/* Period rankings */}
-            <div className="space-y-3 border-t border-slate-100 pt-5">
-              <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-                <div className="flex items-start gap-2.5">
-                  <Trophy size={18} className="mt-0.5 shrink-0 text-amber-500" aria-hidden="true" />
-                  <div>
-                    <h3 className="font-display text-[15px] font-bold text-[#0B1B3A]">Period standings</h3>
-                    <p className="text-xs text-slate-500">
-                      Ranked by points earned during {periodTitle} (highest to lowest).
-                    </p>
-                  </div>
-                </div>
-                <span className="self-start rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-slate-600 sm:self-auto">
-                  {graphData.ranking.length} ranked
-                </span>
-              </div>
-
-              {/* Desktop table */}
-              <div className="hidden overflow-hidden rounded-lg border border-slate-200 md:block">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      <th scope="col" className="w-16 px-4 py-3 text-center">Rank</th>
-                      <th scope="col" className="px-4 py-3">Employee</th>
-                      <th scope="col" className="px-4 py-3">Employee ID</th>
-                      <th scope="col" className="px-4 py-3">Role</th>
-                      <th scope="col" className="px-4 py-3 text-right">Period points</th>
-                      <th scope="col" className="px-4 py-3 text-right">Lifetime points</th>
-                      <th scope="col" className="px-4 py-3 text-center">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {graphData.ranking.map((emp) => {
-                      const isSelected = form.userId === emp.id;
-                      const isTop3 = emp.rank <= 3;
-
-                      return (
-                        <tr
-                          key={emp.id}
-                          aria-selected={isSelected}
-                          className={`transition-colors ${isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50/70'}`}
-                        >
-                          <td className="px-4 py-3 text-center">
-                            <RankChip rank={emp.rank} />
-                          </td>
-
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-2.5">
-                              <span
-                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ring-1 ring-slate-200"
-                                style={{ backgroundColor: emp.color }}
-                                aria-hidden="true"
-                              >
-                                {emp.full_name?.charAt(0)}
-                              </span>
-                              <div className="min-w-0">
-                                <span className={`block max-w-[180px] truncate text-[13px] text-[#0F172A] ${isTop3 ? 'font-semibold' : 'font-medium'}`}>{emp.full_name}</span>
-                                <span className="block text-[11px] text-slate-500">{emp.designation || 'Staff'}</span>
-                              </div>
-                            </div>
-                          </td>
-
-                          <td className="px-4 py-3 font-mono text-[11.5px] text-slate-600">
-                            {emp.employee_id || 'SHM-STA'}
-                          </td>
-
-                          <td className="px-4 py-3">
-                            <RoleChip role={emp.role} />
-                          </td>
-
-                          <td className="px-4 py-3 text-right">
-                            <span className={`font-display text-sm font-bold tabular-nums ${emp.period_points > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
-                              {emp.period_points > 0 ? `+${emp.period_points} pts` : '0 pts'}
-                            </span>
-                          </td>
-
-                          <td className="px-4 py-3 text-right font-semibold tabular-nums text-[#0F172A]">
-                            {emp.overall_points} pts
-                          </td>
-
-                          <td className="px-4 py-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setForm(prev => ({ ...prev, userId: emp.id }));
-                                document.getElementById('award-points-console')?.scrollIntoView({ behavior: 'smooth' });
-                              }}
-                              aria-label={`Select ${emp.full_name} for awarding`}
-                              className={`inline-flex h-8 cursor-pointer items-center rounded-lg border px-3 text-[11.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${isSelected ? 'border-[#246BDE] bg-[#246BDE] text-white hover:bg-[#1A56B7]' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
-                            >
-                              {isSelected ? 'Selected' : 'Select'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile list */}
-              <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 md:hidden">
-                {graphData.ranking.map((emp) => {
-                  const isSelected = form.userId === emp.id;
-                  return (
-                    <li key={emp.id} className={`flex items-center gap-3 px-3 py-3 ${isSelected ? 'bg-blue-50/70' : ''}`}>
-                      <RankChip rank={emp.rank} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: emp.color }} aria-hidden="true" />
-                          <span className="truncate text-[13px] font-semibold text-[#0F172A]">{emp.full_name}</span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                          <RoleChip role={emp.role} />
-                          <span className="font-mono">{emp.employee_id || 'SHM-STA'}</span>
-                          <span>· {emp.designation || 'Staff'}</span>
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-500">
-                          <span className={`font-semibold tabular-nums ${emp.period_points > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
-                            {emp.period_points > 0 ? `+${emp.period_points} pts` : '0 pts'}
-                          </span>
-                          {' '}this period · <span className="font-semibold tabular-nums text-[#0F172A]">{emp.overall_points} pts</span> lifetime
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setForm(prev => ({ ...prev, userId: emp.id }));
-                          document.getElementById('award-points-console')?.scrollIntoView({ behavior: 'smooth' });
-                        }}
-                        aria-label={`Select ${emp.full_name} for awarding`}
-                        className={`inline-flex h-9 shrink-0 cursor-pointer items-center rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${isSelected ? 'border-[#246BDE] bg-[#246BDE] text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
-                      >
-                        {isSelected ? 'Selected' : 'Select'}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-
           </div>
         )}
-      </section>
+
+        {/* Period rankings */}
+        {!loading && employees.length > 0 && (
+          <div className="border-t border-line">
+            <CardHeader
+              icon={Trophy}
+              titleAs="h3"
+              title="Period standings"
+              description={`Ranked by points earned during ${periodTitle} (highest to lowest).`}
+              badge={<Badge tone="neutral" size="xs" className="tabular-nums">{graphData.ranking.length} ranked</Badge>}
+            />
+
+            {/* Desktop table */}
+            <div className="hidden md:block">
+              <Table caption="Period standings">
+                <THead>
+                  <tr>
+                    <TH className="w-16 text-center">Rank</TH>
+                    <TH>Employee</TH>
+                    <TH>Employee ID</TH>
+                    <TH>Role</TH>
+                    <TH className="text-right">Period points</TH>
+                    <TH className="text-right">Lifetime points</TH>
+                    <TH className="text-right">Action</TH>
+                  </tr>
+                </THead>
+                <tbody>
+                  {graphData.ranking.map((emp) => {
+                    const isSelected = form.userId === emp.id;
+                    const isTop3 = emp.rank <= 3;
+
+                    return (
+                      <TR
+                        key={emp.id}
+                        aria-selected={isSelected}
+                        className={isSelected ? 'bg-brand-50/60 hover:bg-brand-50/60' : undefined}
+                      >
+                        <TD className="text-center">
+                          <RankChip rank={emp.rank} />
+                        </TD>
+
+                        <TD>
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-600 ring-1 ring-inset ring-brand-100"
+                              aria-hidden="true"
+                            >
+                              {emp.full_name?.charAt(0)}
+                            </span>
+                            <div className="min-w-0">
+                              <span className={cn('flex max-w-[200px] items-center gap-1.5 truncate text-ink', isTop3 ? 'font-semibold' : 'font-medium')}>
+                                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: colorFor(emp.id) }} aria-hidden="true" />
+                                <span className="truncate">{emp.full_name}</span>
+                              </span>
+                              <span className="block text-xs text-ink-3">{emp.designation || 'Staff'}</span>
+                            </div>
+                          </div>
+                        </TD>
+
+                        <TD className="font-mono text-xs text-ink-3">
+                          {emp.employee_id || 'SHM-STA'}
+                        </TD>
+
+                        <TD>
+                          <RoleChip role={emp.role} />
+                        </TD>
+
+                        <TD className="text-right">
+                          <span className={cn('font-display text-sm font-semibold tabular-nums', emp.period_points > 0 ? 'text-success-700' : 'text-ink-3')}>
+                            {emp.period_points > 0 ? `+${emp.period_points} pts` : '0 pts'}
+                          </span>
+                        </TD>
+
+                        <TD className="text-right font-medium tabular-nums text-ink">
+                          {emp.overall_points} pts
+                        </TD>
+
+                        <TD className="text-right">
+                          <Button
+                            variant={isSelected ? 'primary' : 'secondary'}
+                            size="xs"
+                            onClick={() => {
+                              setForm(prev => ({ ...prev, userId: emp.id }));
+                              document.getElementById('award-points-console')?.scrollIntoView({ behavior: 'smooth' });
+                            }}
+                            aria-label={`Select ${emp.full_name} for awarding`}
+                          >
+                            {isSelected ? 'Selected' : 'Select'}
+                          </Button>
+                        </TD>
+                      </TR>
+                    );
+                  })}
+                </tbody>
+              </Table>
+            </div>
+
+            {/* Mobile list */}
+            <ul className="divide-y divide-line md:hidden">
+              {graphData.ranking.map((emp) => {
+                const isSelected = form.userId === emp.id;
+                return (
+                  <li key={emp.id} className={cn('flex items-center gap-3 px-5 py-3', isSelected && 'bg-brand-50/60')}>
+                    <RankChip rank={emp.rank} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: colorFor(emp.id) }} aria-hidden="true" />
+                        <span className="truncate text-sm font-medium text-ink">{emp.full_name}</span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+                        <RoleChip role={emp.role} />
+                        <span className="font-mono">{emp.employee_id || 'SHM-STA'}</span>
+                        <span>· {emp.designation || 'Staff'}</span>
+                      </div>
+                      <div className="mt-1 text-xs text-ink-3">
+                        <span className={cn('font-semibold tabular-nums', emp.period_points > 0 ? 'text-success-700' : 'text-ink-3')}>
+                          {emp.period_points > 0 ? `+${emp.period_points} pts` : '0 pts'}
+                        </span>
+                        {' '}this period · <span className="font-semibold tabular-nums text-ink">{emp.overall_points} pts</span> lifetime
+                      </div>
+                    </div>
+                    <Button
+                      variant={isSelected ? 'primary' : 'secondary'}
+                      size="sm"
+                      onClick={() => {
+                        setForm(prev => ({ ...prev, userId: emp.id }));
+                        document.getElementById('award-points-console')?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                      aria-label={`Select ${emp.full_name} for awarding`}
+                    >
+                      {isSelected ? 'Selected' : 'Select'}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </Card>
 
       {/* ================= Award console + lifetime standings ================= */}
       <div id="award-points-console" className="grid scroll-mt-6 grid-cols-1 gap-6 lg:grid-cols-12">
 
         {/* Award form */}
-        <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-7">
-          <CardHeader icon={Award} title="Award points" subtitle="Link points to a task, or record a manual achievement.">
-            <div role="radiogroup" aria-label="Award method" className="inline-flex w-full rounded-lg bg-slate-100 p-0.5 text-xs sm:w-auto">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={awardMethod === 'task'}
-                onClick={() => setAwardMethod('task')}
-                className={`inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] sm:flex-none ${awardMethod === 'task' ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-slate-900'}`}
-              >
-                <CheckSquare size={13} aria-hidden="true" />
-                Link to task
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={awardMethod === 'manual'}
-                onClick={() => setAwardMethod('manual')}
-                className={`inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] sm:flex-none ${awardMethod === 'manual' ? 'bg-white font-semibold text-[#246BDE] shadow-[0_1px_2px_rgba(15,23,42,0.08)]' : 'font-medium text-slate-600 hover:text-slate-900'}`}
-              >
-                <Sparkles size={13} aria-hidden="true" />
-                Manual entry
-              </button>
-            </div>
-          </CardHeader>
-
-          <form onSubmit={handleEvaluationSubmit} className="space-y-5 px-5 py-5 sm:px-6">
-
-            {/* Employee */}
-            <div>
-              <label htmlFor="ppm-user" className={LABEL}>Employee or intern <span className="text-rose-600">*</span></label>
-              <select
-                id="ppm-user"
-                required
-                value={form.userId}
-                onChange={(e) => setForm({ ...form, userId: e.target.value })}
-                className={`${FIELD} cursor-pointer`}
-              >
-                {employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.full_name} ({emp.role} • {emp.designation || 'Staff'}) — Total: {emp.reward_points || 0} pts
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Task (link-to-task mode) */}
-            {awardMethod === 'task' && (
-              <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-4">
-                <label htmlFor="ppm-task" className={LABEL}>Task to appraise <span className="text-rose-600">*</span></label>
-                {loadingTasks ? (
-                  <div className="flex items-center gap-2" aria-busy="true">
-                    <Loader2 size={14} className="animate-spin text-[#246BDE]" aria-hidden="true" />
-                    <div className="h-10 flex-1 animate-pulse rounded-lg bg-white/80" />
-                    <span className="sr-only">Loading assigned tasks…</span>
-                  </div>
-                ) : employeeTasks.length === 0 ? (
-                  <div className="flex items-start gap-2 rounded-lg border border-blue-100 bg-white px-3 py-2.5 text-xs text-slate-600">
-                    <Info size={14} className="mt-0.5 shrink-0 text-[#246BDE]" aria-hidden="true" />
-                    <span>No approved tasks are waiting for points for this employee. Switch to <strong className="font-semibold text-[#0F172A]">Manual entry</strong> to award points directly.</span>
-                  </div>
-                ) : (
-                  <select
-                    id="ppm-task"
-                    value={form.taskId}
-                    onChange={(e) => setForm({ ...form, taskId: e.target.value })}
-                    className="h-10 w-full cursor-pointer rounded-lg border border-blue-200 bg-white px-3 text-[13px] text-slate-900 outline-none focus:border-[#246BDE] focus:ring-2 focus:ring-[#246BDE]/15"
-                  >
-                    <option value="" disabled>Select an approved task…</option>
-                    {employeeTasks.map(t => (
-                      <option key={t.id} value={t.id}>
-                        {t.title} (Status: {t.status} • Priority: {t.priority})
-                      </option>
-                    ))}
-                  </select>
-                )}
+        <Card className="lg:col-span-7">
+          <CardHeader
+            icon={Award}
+            title="Award points"
+            description="Link points to a task, or record a manual achievement."
+            actions={
+              <div role="radiogroup" aria-label="Award method" className="flex w-full items-center gap-0.5 rounded-control bg-muted p-0.5 sm:inline-flex sm:w-auto">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={awardMethod === 'task'}
+                  onClick={() => setAwardMethod('task')}
+                  className={cn(
+                    'inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:flex-none',
+                    'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+                    awardMethod === 'task' ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
+                  )}
+                >
+                  <CheckSquare size={14} aria-hidden="true" />
+                  Link to task
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={awardMethod === 'manual'}
+                  onClick={() => setAwardMethod('manual')}
+                  className={cn(
+                    'inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:flex-none',
+                    'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+                    awardMethod === 'manual' ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
+                  )}
+                >
+                  <Sparkles size={14} aria-hidden="true" />
+                  Manual entry
+                </button>
               </div>
-            )}
+            }
+          />
 
-            {/* Points */}
-            <div>
-              <label htmlFor="ppm-points" className={LABEL}>Points to award <span className="text-rose-600">*</span></label>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <input
-                  id="ppm-points"
-                  type="number"
-                  min={1}
-                  max={MAX_POINTS_PER_AWARD}
+          <form onSubmit={handleEvaluationSubmit} className="flex flex-1 flex-col">
+            <div className="flex-1 space-y-5 p-5">
+
+              {/* Employee */}
+              <Field label="Employee or intern" required htmlFor="ppm-user">
+                <select
+                  id="ppm-user"
                   required
-                  value={form.points}
-                  onChange={(e) => setForm({ ...form, points: e.target.value })}
-                  className="h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-center font-display text-sm font-bold tabular-nums text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15 sm:w-28"
-                />
-                <div className="flex flex-1 flex-wrap gap-1.5" role="group" aria-label="Point presets">
-                  {POINT_PRESETS.map((p) => {
-                    const on = parseInt(form.points) === p;
+                  value={form.userId}
+                  onChange={(e) => setForm({ ...form, userId: e.target.value })}
+                  className={FIELD.select}
+                >
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.full_name} ({emp.role} • {emp.designation || 'Staff'}) — Total: {emp.reward_points || 0} pts
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              {/* Task (link-to-task mode) */}
+              {awardMethod === 'task' && (
+                <div className="rounded-lg border border-line bg-subtle p-4">
+                  <label htmlFor="ppm-task" className={FIELD.label}>Task to appraise <span className="ml-0.5 text-danger-600" aria-hidden="true">*</span></label>
+                  {loadingTasks ? (
+                    <div className="flex items-center gap-2" aria-busy="true">
+                      <Loader2 size={14} className="animate-spin text-brand-500" aria-hidden="true" />
+                      <Skeleton className="h-9 flex-1 rounded-control" />
+                      <span className="sr-only">Loading assigned tasks…</span>
+                    </div>
+                  ) : employeeTasks.length === 0 ? (
+                    <div className="flex items-start gap-2 rounded-control border border-line bg-surface px-3 py-2.5 text-[13px] leading-5 text-ink-3">
+                      <Info size={14} className="mt-0.5 shrink-0 text-brand-500" aria-hidden="true" />
+                      <span>No approved tasks are waiting for points for this employee. Switch to <strong className="font-semibold text-ink">Manual entry</strong> to award points directly.</span>
+                    </div>
+                  ) : (
+                    <select
+                      id="ppm-task"
+                      value={form.taskId}
+                      onChange={(e) => setForm({ ...form, taskId: e.target.value })}
+                      className={FIELD.select}
+                    >
+                      <option value="" disabled>Select an approved task…</option>
+                      {employeeTasks.map(t => (
+                        <option key={t.id} value={t.id}>
+                          {t.title} (Status: {t.status} • Priority: {t.priority})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
+              {/* Points */}
+              <Field label="Points to award" required htmlFor="ppm-points" hint={`Between 1 and ${MAX_POINTS_PER_AWARD} points per award.`}>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    id="ppm-points"
+                    type="number"
+                    min={1}
+                    max={MAX_POINTS_PER_AWARD}
+                    required
+                    value={form.points}
+                    onChange={(e) => setForm({ ...form, points: e.target.value })}
+                    className={cn(FIELD.input, 'text-center font-display font-semibold tabular-nums sm:w-28')}
+                  />
+                  <div className="flex flex-1 flex-wrap gap-1.5" role="group" aria-label="Point presets">
+                    {POINT_PRESETS.map((p) => {
+                      const on = parseInt(form.points) === p;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setForm({ ...form, points: p })}
+                          className={cn(
+                            'inline-flex h-9 min-w-[44px] cursor-pointer items-center justify-center rounded-control border px-2.5 text-[13px] font-medium tabular-nums transition-colors duration-150',
+                            'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+                            on
+                              ? 'border-brand-500 bg-brand-500 text-white'
+                              : 'border-line-strong bg-surface text-ink-2 hover:bg-subtle'
+                          )}
+                        >
+                          +{p}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </Field>
+
+              {/* Category / badge */}
+              <fieldset>
+                <legend className={FIELD.label}>Category <span className="ml-0.5 text-danger-600" aria-hidden="true">*</span></legend>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {EVALUATION_BADGES.map((b) => {
+                    const on = form.badgeName === b.name;
+                    const Icon = BADGE_ICONS[b.name] || Award;
                     return (
                       <button
-                        key={p}
+                        key={b.name}
                         type="button"
                         aria-pressed={on}
-                        onClick={() => setForm({ ...form, points: p })}
-                        className={`inline-flex h-9 min-w-[44px] cursor-pointer items-center justify-center rounded-lg border px-2.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${on
-                          ? 'border-[#246BDE] bg-[#246BDE] text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                          }`}
+                        onClick={() => setForm({ ...form, badgeName: b.name })}
+                        className={cn(
+                          'flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-control border px-3 py-2 text-left transition-colors duration-150',
+                          'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+                          on
+                            ? 'border-brand-500 bg-brand-50 text-ink ring-1 ring-brand-500'
+                            : 'border-line bg-surface text-ink-2 hover:bg-subtle'
+                        )}
                       >
-                        +{p}
+                        <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-md', on ? 'bg-brand-500 text-white' : 'bg-muted text-ink-3')}>
+                          <Icon size={14} aria-hidden="true" />
+                        </span>
+                        <span className="truncate text-[13px] font-medium">{b.name}</span>
                       </button>
                     );
                   })}
                 </div>
+              </fieldset>
+
+              {/* Reason */}
+              <div>
+                <label htmlFor="ppm-reason" className={FIELD.label}>
+                  {awardMethod === 'task' ? 'Appraisal note (optional)' : <>Achievement description <span className="ml-0.5 text-danger-600" aria-hidden="true">*</span></>}
+                </label>
+                <textarea
+                  id="ppm-reason"
+                  rows={3}
+                  required={awardMethod === 'manual'}
+                  value={form.reason}
+                  onChange={(e) => setForm({ ...form, reason: e.target.value })}
+                  placeholder={awardMethod === 'task' ? "Add review note or deliverable feedback..." : "Describe the achievement, milestone impact, or initiative..."}
+                  className={cn(FIELD.textarea, 'resize-none')}
+                />
               </div>
             </div>
 
-            {/* Category / badge */}
-            <fieldset>
-              <legend className={LABEL}>Category <span className="text-rose-600">*</span></legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {EVALUATION_BADGES.map((b) => {
-                  const on = form.badgeName === b.name;
-                  const Icon = BADGE_ICONS[b.name] || Award;
-                  return (
-                    <button
-                      key={b.name}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setForm({ ...form, badgeName: b.name })}
-                      className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${on
-                        ? 'border-[#246BDE] bg-blue-50 text-[#0B1B3A] ring-1 ring-[#246BDE]'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                    >
-                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${on ? 'bg-[#246BDE] text-white' : 'bg-slate-100 text-slate-500'}`}>
-                        <Icon size={14} aria-hidden="true" />
-                      </span>
-                      <span className="truncate text-xs font-medium">{b.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-
-            {/* Reason */}
-            <div>
-              <label htmlFor="ppm-reason" className={LABEL}>
-                {awardMethod === 'task' ? 'Appraisal note (optional)' : <>Achievement description <span className="text-rose-600">*</span></>}
-              </label>
-              <textarea
-                id="ppm-reason"
-                rows={3}
-                required={awardMethod === 'manual'}
-                value={form.reason}
-                onChange={(e) => setForm({ ...form, reason: e.target.value })}
-                placeholder={awardMethod === 'task' ? "Add review note or deliverable feedback..." : "Describe the achievement, milestone impact, or initiative..."}
-                className="w-full resize-none rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
-              />
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-subtle px-5 py-3">
+              <p className="text-[13px] text-ink-3">Points are added to the member's lifetime total.</p>
+              <Button
+                type="submit"
+                icon={Sparkles}
+                loading={submitting}
+                disabled={submitting}
+                className="w-full sm:w-auto"
+              >
+                Award +{form.points} points
+              </Button>
             </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246BDE] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
-              <span>Award +{form.points} points</span>
-            </button>
           </form>
-        </section>
+        </Card>
 
         {/* Lifetime standings */}
-        <section className="flex flex-col overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-5">
-          <CardHeader icon={Target} title="Lifetime standings" subtitle="Total points per member. Click to select.">
-            <span className="self-start rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-slate-600 sm:self-auto">{employees.length} total</span>
-          </CardHeader>
+        <Card className="lg:col-span-5">
+          <CardHeader
+            icon={Target}
+            title="Lifetime standings"
+            description="Total points per member. Click to select."
+            badge={<Badge tone="neutral" size="xs" className="tabular-nums">{employees.length} total</Badge>}
+          />
 
-          <div className="px-5 pt-4 sm:px-6">
+          <Toolbar>
             <label htmlFor="ppm-search" className="sr-only">Search members</label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} aria-hidden="true" />
+            <div className="relative w-full">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" size={14} aria-hidden="true" />
               <input
                 id="ppm-search"
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search by name, role or ID..."
-                className="h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15"
+                className={cn(FIELD.input, 'pl-8')}
               />
             </div>
-          </div>
+          </Toolbar>
 
-          <div className="max-h-[520px] flex-1 space-y-1.5 overflow-y-auto px-5 py-4 sm:px-6">
+          <div className="max-h-[560px] flex-1 divide-y divide-line overflow-y-auto">
             {filteredEmployees.map((emp) => {
               const pts = emp.reward_points || 0;
               const isSelected = form.userId === emp.id;
@@ -1095,38 +1055,39 @@ export default function PerformancePointsManager() {
                   key={emp.id}
                   aria-pressed={isSelected}
                   onClick={() => setForm({ ...form, userId: emp.id })}
-                  className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#246BDE] ${isSelected
-                    ? 'border-[#246BDE] bg-blue-50/70 ring-1 ring-[#246BDE]'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                    }`}
+                  className={cn(
+                    'relative flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3 text-left transition-colors duration-100',
+                    'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500',
+                    isSelected ? 'bg-brand-50/70' : 'hover:bg-subtle'
+                  )}
                 >
+                  {isSelected && <span className="absolute inset-y-0 left-0 w-0.5 bg-brand-500" aria-hidden="true" />}
                   <span className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-semibold text-[#1A56B7] ring-1 ring-slate-200" aria-hidden="true">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-600 ring-1 ring-inset ring-brand-100" aria-hidden="true">
                       {emp.full_name?.charAt(0)}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-semibold text-[#0F172A]">{emp.full_name}</span>
-                      <span className="block truncate text-[11px] text-slate-500">{emp.role} · {emp.designation || 'Staff'}</span>
+                      <span className="block truncate text-sm font-medium text-ink">{emp.full_name}</span>
+                      <span className="block truncate text-xs text-ink-3">{emp.role} · {emp.designation || 'Staff'}</span>
                     </span>
                   </span>
 
-                  <span className="shrink-0 font-display text-sm font-bold tabular-nums text-[#0B1B3A]">
-                    {pts} <span className="text-[11px] font-semibold text-slate-400">pts</span>
+                  <span className="shrink-0 font-display text-sm font-semibold tabular-nums text-ink">
+                    {pts} <span className="text-xs font-medium text-ink-3">pts</span>
                   </span>
                 </button>
               );
             })}
             {filteredEmployees.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-10 text-center">
-                <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">
-                  <Search size={18} aria-hidden="true" />
-                </span>
-                <p className="mt-3 text-sm font-semibold text-[#0F172A]">No matching members</p>
-                <p className="mt-1 text-xs text-slate-500">Try a different name, role or ID.</p>
-              </div>
+              <EmptyState
+                compact
+                icon={Search}
+                title="No matching members"
+                description="Try a different name, role or ID."
+              />
             )}
           </div>
-        </section>
+        </Card>
 
       </div>
 

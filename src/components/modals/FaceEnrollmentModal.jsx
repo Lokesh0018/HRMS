@@ -1,11 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Camera, ShieldCheck, CheckCircle2, AlertCircle,
-  RefreshCw, Sparkles, X, Loader2, ScanFace
+  Camera, CheckCircle2, AlertCircle, RefreshCw, X, ScanFace, Sun, UserRound
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { drawFaceScannerHUD } from '../../utils/faceBiometrics';
+import { Button, IconButton, Badge } from '../ui';
 
 export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
   const [stream, setStream] = useState(null);
@@ -127,111 +127,129 @@ export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in duration-300">
-      <div className="bg-slate-900 border border-cyan-500/30 rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-6 relative overflow-hidden text-white my-auto">
-
-        {/* Ambient Glow */}
-        <div className="absolute top-0 right-0 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl -z-10 pointer-events-none"></div>
+    <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="face-enroll-title"
+        className="shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:max-w-lg sm:rounded-card"
+      >
 
         {/* Header */}
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">
-              <ScanFace size={24} />
-            </div>
-            <div>
-              <h2 className="text-lg font-black tracking-tight text-slate-100 flex items-center gap-2">
-                <span>Biometric Face ID Enrollment</span>
-                <Sparkles size={16} className="text-cyan-400" />
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+              <ScanFace size={18} />
+            </span>
+            <div className="min-w-0">
+              <h2 id="face-enroll-title" className="font-display text-base font-semibold leading-6 text-ink">
+                Biometric Face ID Enrollment
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">
                 Mandatory for device re-binding & dual-session security verification.
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
+          <IconButton
+            icon={X}
+            label="Close"
+            size="sm"
             onClick={() => { stopCamera(); onClose(); }}
-            className="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
-          >
-            <X size={18} />
-          </button>
+          />
         </div>
 
-        {error && (
-          <div className="p-3.5 bg-red-500/10 border border-red-500/30 rounded-2xl text-xs text-red-400 flex items-center gap-2">
-            <AlertCircle size={16} className="shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
+        {/* Body */}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
+          <ol className="grid grid-cols-1 gap-2 text-[13px] leading-5 text-ink-2 sm:grid-cols-3">
+            <li className="flex items-start gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[11px] font-semibold text-brand-600" aria-hidden="true">1</span>
+              <span>Face the camera in good light</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[11px] font-semibold text-brand-600" aria-hidden="true">2</span>
+              <span>Center your face in the oval</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[11px] font-semibold text-brand-600" aria-hidden="true">3</span>
+              <span>Capture to register Face ID</span>
+            </li>
+          </ol>
 
-        {/* Video & Scanner Container */}
-        <div className="relative aspect-4/3 rounded-2xl overflow-hidden bg-slate-950 border border-cyan-500/20 flex items-center justify-center">
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            className="w-full h-full object-cover scale-x-[-1]"
-          />
-
-          {/* Futuristic HUD Canvas Overlay */}
-          <canvas
-            ref={canvasRef}
-            width={400}
-            height={300}
-            className="absolute inset-0 w-full h-full pointer-events-none z-10"
-          />
-
-          {/* Success Overlay */}
-          {success && (
-            <div className="absolute inset-0 bg-emerald-950/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2 z-20 animate-in fade-in">
-              <CheckCircle2 size={48} className="text-emerald-400 animate-bounce" />
-              <strong className="text-sm font-bold text-emerald-200">Face ID Enrolled Successfully!</strong>
-              <span className="text-[11px] text-emerald-300/80">Profile updated in security database</span>
+          {error && (
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3.5 py-3 text-[13px] font-medium leading-5 text-danger-700">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>{error}</span>
             </div>
           )}
 
-          {/* Alignment Label */}
-          {!success && (
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-slate-900/90 border border-cyan-500/30 px-3 py-1 rounded-full text-[10px] font-mono text-cyan-300 backdrop-blur-md z-20 flex items-center gap-1.5 shadow-lg">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping"></span>
-              <span>Center your face inside the dashed oval</span>
-            </div>
+          {/* Video & Scanner Container */}
+          <div className="relative flex aspect-4/3 items-center justify-center overflow-hidden rounded-lg border border-line bg-brand-950">
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full h-full object-cover scale-x-[-1]"
+            />
+
+            {/* HUD Canvas Overlay */}
+            <canvas
+              ref={canvasRef}
+              width={400}
+              height={300}
+              className="absolute inset-0 w-full h-full pointer-events-none z-10"
+            />
+
+            {/* Success Overlay */}
+            {success && (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-success-700/90 text-white">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-success-700">
+                  <CheckCircle2 size={26} aria-hidden="true" />
+                </span>
+                <strong className="text-sm font-semibold">Face ID Enrolled Successfully!</strong>
+                <span className="text-xs text-white/85">Profile updated in security database</span>
+              </div>
+            )}
+
+            {/* Alignment Label */}
+            {!success && (
+              <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-brand-950/80 px-3 py-1 text-[11px] font-medium text-white">
+                <span className="h-1.5 w-1.5 rounded-full bg-brand-200" aria-hidden="true"></span>
+                <span>Center your face inside the dashed oval</span>
+              </div>
+            )}
+          </div>
+
+          {!error && !success && (
+            <ul className="flex flex-wrap gap-2" aria-label="Capture tips">
+              <li><Badge tone="neutral" icon={Sun}>Good, even lighting</Badge></li>
+              <li><Badge tone="neutral" icon={UserRound}>Remove masks or dark glasses</Badge></li>
+            </ul>
           )}
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
+        <div className="flex items-center gap-2 border-t border-line bg-subtle px-5 py-3">
+          <IconButton
+            icon={RefreshCw}
+            label="Restart Camera"
+            variant="secondary"
+            size="lg"
             onClick={startCamera}
             disabled={capturing || success}
-            className="p-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer border border-slate-700"
-            title="Restart Camera"
-          >
-            <RefreshCw size={18} />
-          </button>
+          />
 
-          <button
-            type="button"
+          <Button
+            size="lg"
+            icon={Camera}
+            loading={capturing}
             onClick={handleCaptureAndEnroll}
             disabled={capturing || success || !scanning}
-            className="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-cyan-500/20 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1"
           >
-            {capturing ? (
-              <>
-                <Loader2 size={16} className="animate-spin text-slate-950" />
-                <span>Extracting Biometrics...</span>
-              </>
-            ) : (
-              <>
-                <Camera size={16} />
-                <span>Capture & Register Face ID</span>
-              </>
-            )}
-          </button>
+            {capturing ? 'Extracting Biometrics...' : 'Capture & Register Face ID'}
+          </Button>
         </div>
 
       </div>

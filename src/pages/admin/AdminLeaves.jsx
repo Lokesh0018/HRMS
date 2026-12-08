@@ -3,13 +3,18 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   CalendarDays, RefreshCw, Search, X, Users, Clock, CheckCircle2, AlertTriangle,
-  CalendarOff, Wallet, Paperclip, ArrowRight, ChevronLeft, ChevronRight, History, Loader2, FileText,
+  CalendarOff, Wallet, Paperclip, ArrowRight, ChevronLeft, ChevronRight, History, FileText,
   Plus, Minus, SlidersHorizontal
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import { ProtectedAvatar, viewProtectedFile } from '../../utils/fileClient';
+import {
+  PageHeader, Card, CardHeader, CardFooter, StatCard, Button, IconButton, Badge, Segmented,
+  EmptyState, SkeletonRows, Avatar, DescriptionList, SectionLabel, Toolbar,
+  Table, THead, TH, TR, TD, FIELD, cn
+} from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -20,12 +25,8 @@ const ROLES = ['Staff', 'Intern', 'Accountant', 'HR'];
 const STATUSES = ['Pending', 'Approved', 'Rejected', 'Cancelled'];
 const TYPES = ['Regular', 'Emergency', 'Unpaid'];
 
-const INPUT = 'h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
-const SEARCH_INPUT = 'h-9 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15';
-const TH = 'px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500';
-const TD = 'px-4 py-3 align-middle text-[13px] text-slate-700';
-const CARD = 'rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
-const GHOST_BTN = 'inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-[#246BDE]';
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500';
+const SEARCH_INPUT = cn(FIELD.input, 'pl-8');
 
 const d10 = (v) => (v ? String(v).slice(0, 10) : '');
 const fmtDate = (v) => {
@@ -48,24 +49,19 @@ const fmtNum = (v) => {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 };
 
-const STATUS_STYLE = {
-  Approved: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
-  Pending: { cls: 'border-amber-200 bg-amber-50 text-amber-800', dot: 'bg-amber-400' },
-  Rejected: { cls: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' },
-  Cancelled: { cls: 'border-slate-200 bg-slate-50 text-slate-600', dot: 'bg-slate-400' },
-  Paid: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
-  Unpaid: { cls: 'border-rose-200 bg-rose-50 text-rose-700', dot: 'bg-rose-500' }
+// Status / pay status → Badge tone (Pending gold, Approved/Paid green, Rejected/Unpaid red, Cancelled neutral)
+const STATUS_TONE = {
+  Approved: 'success',
+  Pending: 'warning',
+  Rejected: 'danger',
+  Cancelled: 'neutral',
+  Paid: 'success',
+  Unpaid: 'danger'
 };
 
 function Pill({ value, prefix = '' }) {
   if (!value) return null;
-  const s = STATUS_STYLE[value] || STATUS_STYLE.Cancelled;
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${s.cls}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} aria-hidden="true" />
-      {prefix}{value}
-    </span>
-  );
+  return <Badge tone={STATUS_TONE[value] || 'neutral'} dot>{prefix}{value}</Badge>;
 }
 
 function PayPill({ value }) {
@@ -75,78 +71,36 @@ function PayPill({ value }) {
 }
 
 function TypePill({ type }) {
-  const cls = type === 'Emergency' ? 'border-rose-100 bg-rose-50 text-rose-700' : type === 'Unpaid' ? 'border-slate-200 bg-slate-100 text-slate-700' : 'border-blue-100 bg-blue-50 text-[#1A56B7]';
-  return <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${cls}`}>{type || 'Regular'}</span>;
+  const tone = type === 'Emergency' ? 'danger' : type === 'Unpaid' ? 'neutral' : 'brand';
+  return <Badge tone={tone}>{type || 'Regular'}</Badge>;
 }
 
-function Avatar({ src, name, size = 'h-9 w-9' }) {
+function PersonAvatar({ src, name, size = 'md' }) {
   const initial = (name || 'E').charAt(0).toUpperCase();
   return (
-    <span className={`flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-50 text-xs font-semibold text-[#1A56B7] ring-1 ring-slate-200`}>
-      {src ? <ProtectedAvatar src={src} alt={name} fallback={initial} className="h-full w-full rounded-full object-cover" /> : initial}
-    </span>
+    <Avatar name={name || 'E'} size={size}>
+      {src ? <ProtectedAvatar src={src} alt={name} fallback={initial} className="h-full w-full rounded-full object-cover" /> : null}
+    </Avatar>
   );
 }
 
 function EmployeeCell({ name, empId, role, avatar }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Avatar src={avatar} name={name} />
+      <PersonAvatar src={avatar} name={name} />
       <div className="min-w-0">
-        <p className="truncate text-[13px] font-semibold text-[#0F172A]">{name || 'Unknown'}</p>
-        <p className="truncate text-[11px] text-slate-500">{[empId, role].filter(Boolean).join(' · ')}</p>
+        <p className="truncate text-sm font-semibold text-ink">{name || 'Unknown'}</p>
+        <p className="truncate text-xs text-ink-3">{[empId, role].filter(Boolean).join(' · ')}</p>
       </div>
     </div>
   );
 }
 
-const TONES = {
-  blue: 'bg-blue-50 text-[#246BDE] border-blue-100',
-  amber: 'bg-amber-50 text-amber-700 border-amber-100',
-  emerald: 'bg-emerald-50 text-emerald-700 border-emerald-100',
-  rose: 'bg-rose-50 text-rose-700 border-rose-100',
-  indigo: 'bg-indigo-50 text-indigo-700 border-indigo-100'
-};
-
-function StatCard({ label, value, icon, tone, foot }) {
+function ErrorNote({ children }) {
   return (
-    <div className={`${CARD} p-4 sm:p-5`}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
-          <p className="mt-1 font-display text-2xl font-bold tabular-nums text-[#0F172A]">{value}</p>
-        </div>
-        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${TONES[tone]}`}>{React.createElement(icon, { size: 18 })}</span>
-      </div>
-      {foot && <p className="mt-3 truncate border-t border-slate-100 pt-2.5 text-[11px] text-slate-500" title={foot}>{foot}</p>}
-    </div>
-  );
-}
-
-function EmptyState({ icon = CalendarOff, title, hint }) {
-  return (
-    <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-      <span className="flex h-11 w-11 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-[#246BDE]">{React.createElement(icon, { size: 18 })}</span>
-      <p className="mt-3 text-sm font-semibold text-[#0F172A]">{title}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
-    </div>
-  );
-}
-
-function SkeletonRows({ rows = 6 }) {
-  return (
-    <div className="space-y-3 p-4" aria-hidden="true">
-      {Array.from({ length: rows }).map((_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />)}
-    </div>
-  );
-}
-
-function Field({ label, children }) {
-  return (
-    <div className="min-w-0">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
-      <div className="mt-1 break-words text-[13px] text-[#0F172A]">{children || '-'}</div>
-    </div>
+    <p role="alert" className="flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3 py-2.5 text-[13px] font-medium text-danger-700">
+      <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />{children}
+    </p>
   );
 }
 
@@ -157,20 +111,20 @@ function Drawer({ title, subtitle, onClose, children, footer, labelId }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby={labelId} className="shm-menu flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl">
-        <div className="flex items-start justify-between gap-3 px-5 py-4 text-white sm:px-6" style={{ background: 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)' }}>
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15"><CalendarDays size={18} /></span>
+    <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby={labelId} className="shm-menu flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><CalendarDays size={18} /></span>
             <div className="min-w-0">
-              <h2 id={labelId} className="truncate font-display text-lg font-bold">{title}</h2>
-              {subtitle && <p className="truncate text-xs text-slate-300">{subtitle}</p>}
+              <h2 id={labelId} className="truncate font-display text-base font-semibold leading-6 text-ink">{title}</h2>
+              {subtitle && <p className="mt-0.5 truncate text-[13px] leading-5 text-ink-3">{subtitle}</p>}
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"><X size={18} /></button>
+          <IconButton icon={X} label="Close" size="sm" onClick={onClose} />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">{children}</div>
-        {footer && <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
+        {footer && <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">{footer}</div>}
       </div>
     </div>,
     document.body
@@ -178,7 +132,12 @@ function Drawer({ title, subtitle, onClose, children, footer, labelId }) {
 }
 
 function SectionTitle({ icon, children }) {
-  return <h3 className="mb-2 mt-5 flex items-center gap-2 font-display text-[14px] font-bold text-[#0B1B3A]">{React.createElement(icon, { size: 15, className: "text-[#246BDE]" })}{children}</h3>;
+  const Icon = icon;
+  return (
+    <SectionLabel className="mb-2.5 mt-6">
+      <span className="inline-flex items-center gap-2"><Icon size={14} className="text-brand-500" aria-hidden="true" />{children}</span>
+    </SectionLabel>
+  );
 }
 
 function LeaveDetails({ leave, onClose, onReview }) {
@@ -206,53 +165,61 @@ function LeaveDetails({ leave, onClose, onReview }) {
       subtitle={`${leave.employee_id || ''} · ${leave.leave_type || 'Regular'} leave`}
       onClose={onClose}
       footer={<>
-        <button type="button" onClick={onClose} className={GHOST_BTN}>Close</button>
+        <Button variant="secondary" onClick={onClose}>Close</Button>
         {leave.status === 'Pending' && (
-          <button type="button" onClick={onReview} className="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#246BDE] px-4 text-xs font-semibold text-white hover:bg-[#1A56B7] focus-visible:outline-2 focus-visible:outline-[#246BDE]">
-            Review in Requests <ArrowRight size={14} />
-          </button>
+          <Button onClick={onReview} iconRight={ArrowRight}>Review in Requests</Button>
         )}
       </>}
     >
       <div className="flex flex-wrap items-center gap-2">
         <TypePill type={leave.leave_type} /><Pill value={leave.status} /><PayPill value={leave.pay_status} />
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-3">
-        <Field label="From">{fmtDate(leave.from_date)}</Field>
-        <Field label="To">{fmtDate(leave.to_date)}</Field>
-        <Field label="Days">{fmtNum(leave.leave_days)}</Field>
-        <Field label="Role">{[leave.employee_role, leave.designation].filter(Boolean).join(' · ')}</Field>
-        <Field label="Applied">{fmtDateTime(leave.created_at)}</Field>
-        <Field label="Decided">{leave.decision_at ? fmtDateTime(leave.decision_at) : null}</Field>
-        <Field label="Decided by">{leave.action_by_name}</Field>
-        <Field label="Cancelled">{leave.cancelled_at ? fmtDateTime(leave.cancelled_at) : null}</Field>
-        <Field label="Balance policy">{leave.balance_policy}</Field>
-      </div>
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <Field label="Reason"><p className="whitespace-pre-wrap">{leave.reason}</p></Field>
-        <Field label="HR remark"><p className="whitespace-pre-wrap">{leave.hr_remark}</p></Field>
+      <DescriptionList
+        columns={3}
+        className="mt-5 grid-cols-2"
+        items={[
+          { label: 'From', value: fmtDate(leave.from_date) },
+          { label: 'To', value: fmtDate(leave.to_date) },
+          { label: 'Days', value: fmtNum(leave.leave_days) },
+          { label: 'Role', value: [leave.employee_role, leave.designation].filter(Boolean).join(' · ') || null },
+          { label: 'Applied', value: fmtDateTime(leave.created_at) },
+          { label: 'Decided', value: leave.decision_at ? fmtDateTime(leave.decision_at) : null },
+          { label: 'Decided by', value: leave.action_by_name || null },
+          { label: 'Cancelled', value: leave.cancelled_at ? fmtDateTime(leave.cancelled_at) : null },
+          { label: 'Balance policy', value: leave.balance_policy || null }
+        ]}
+      />
+      <div className="mt-5 grid gap-4 md:grid-cols-2">
+        <div className="min-w-0 rounded-lg border border-line bg-subtle px-3.5 py-3">
+          <p className="text-xs font-medium text-ink-3">Reason</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink-2">{leave.reason || '-'}</p>
+        </div>
+        <div className="min-w-0 rounded-lg border border-line bg-subtle px-3.5 py-3">
+          <p className="text-xs font-medium text-ink-3">HR remark</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink-2">{leave.hr_remark || '-'}</p>
+        </div>
       </div>
       {leave.document_url && (
-        <button type="button" onClick={openDoc} disabled={opening} className={`${GHOST_BTN} mt-4`}>
-          {opening ? <Loader2 size={14} className="animate-spin" /> : <Paperclip size={14} />} View document
-        </button>
+        <Button variant="secondary" size="sm" icon={Paperclip} onClick={openDoc} disabled={opening} loading={opening} className="mt-4">
+          View document
+        </Button>
       )}
       <SectionTitle icon={History}>Approval history</SectionTitle>
       {history === null ? <SkeletonRows rows={2} /> : histError ? (
-        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">{histError}</p>
-      ) : history.length === 0 ? <p className="text-xs text-slate-500">No history recorded.</p> : (
-        <ol className="space-y-2">
+        <ErrorNote>{histError}</ErrorNote>
+      ) : history.length === 0 ? <p className="text-[13px] text-ink-3">No history recorded.</p> : (
+        <ol className="divide-y divide-line rounded-lg border border-line">
           {history.map((h, i) => (
-            <li key={i} className="rounded-lg border border-slate-100 bg-[#F8FAFC] px-3 py-2.5">
+            <li key={i} className="px-3.5 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[13px] font-semibold text-[#0F172A]">{h.action}{h.actor_name ? ` by ${h.actor_name}` : ''}{h.actor_role ? ` (${h.actor_role})` : ''}</p>
-                <span className="text-[11px] text-slate-500">{fmtDateTime(h.created_at)}</span>
+                <p className="text-sm font-semibold text-ink">{h.action}{h.actor_name ? ` by ${h.actor_name}` : ''}{h.actor_role ? ` (${h.actor_role})` : ''}</p>
+                <span className="text-xs text-ink-3">{fmtDateTime(h.created_at)}</span>
               </div>
-              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500">
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-3">
                 {h.pay_status && <span>Pay: {h.pay_status}</span>}
                 {h.balance_before != null && <span>Balance {fmtNum(h.balance_before)} to {fmtNum(h.balance_after)}</span>}
               </div>
-              {h.remark && <p className="mt-1 text-xs text-slate-600">{h.remark}</p>}
+              {h.remark && <p className="mt-1 text-[13px] text-ink-2">{h.remark}</p>}
             </li>
           ))}
         </ol>
@@ -280,9 +247,9 @@ function EmployeeLeaveDrawer({ emp, onClose, onOpenLeave }) {
 
   return (
     <Drawer labelId="emp-leave-title" title={emp.full_name || 'Employee'} subtitle={[emp.employee_id, emp.role, emp.designation].filter(Boolean).join(' · ')} onClose={onClose}
-      footer={<button type="button" onClick={onClose} className={GHOST_BTN}>Close</button>}>
+      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       {error ? (
-        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">{error}</p>
+        <ErrorNote>{error}</ErrorNote>
       ) : !data ? <SkeletonRows rows={5} /> : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -290,48 +257,48 @@ function EmployeeLeaveDrawer({ emp, onClose, onOpenLeave }) {
               ['Available', s.available], ['This month', s.currentMonthAllocation], ['Carried forward', s.carriedForward], ['Total allocated', s.totalAllocated],
               ['Paid used', s.paidUsed], ['Unpaid days', s.unpaidDays], ['Emergency', s.emergency?.total], ['Emergency pending', s.emergency?.pending]
             ].map(([l, v]) => (
-              <div key={l} className="rounded-lg border border-slate-100 bg-[#F8FAFC] px-3 py-2.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{l}</p>
-                <p className="mt-0.5 font-display text-lg font-bold tabular-nums text-[#0F172A]">{fmtNum(v)}</p>
+              <div key={l} className="rounded-lg border border-line bg-subtle px-3.5 py-3">
+                <p className="text-xs font-medium text-ink-3">{l}</p>
+                <p className={cn('mt-1 font-display text-xl font-bold leading-none tabular-nums', l === 'Available' ? 'text-brand-500' : 'text-ink')}>{fmtNum(v)}</p>
               </div>
             ))}
           </div>
 
           <SectionTitle icon={CalendarDays}>Allocation history</SectionTitle>
-          {allocations.length === 0 ? <p className="text-xs text-slate-500">No allocations yet.</p> : (
-            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100">
+          {allocations.length === 0 ? <p className="text-[13px] text-ink-3">No allocations yet.</p> : (
+            <ul className="divide-y divide-line rounded-lg border border-line">
               {allocations.map((a, i) => (
-                <li key={i} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
-                  <span className="font-semibold text-[#0F172A]">{a.alloc_month}</span>
-                  <span className="text-slate-600">+{fmtNum(a.days)} day(s){num(a.carried_in) ? ` · carried in ${fmtNum(a.carried_in)}` : ''}</span>
+                <li key={i} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-[13px]">
+                  <span className="font-semibold text-ink">{a.alloc_month}</span>
+                  <span className="text-ink-2">+{fmtNum(a.days)} day(s){num(a.carried_in) ? ` · carried in ${fmtNum(a.carried_in)}` : ''}</span>
                 </li>
               ))}
             </ul>
           )}
 
           <SectionTitle icon={Wallet}>Ledger</SectionTitle>
-          {ledger.length === 0 ? <p className="text-xs text-slate-500">No ledger entries.</p> : (
-            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100">
+          {ledger.length === 0 ? <p className="text-[13px] text-ink-3">No ledger entries.</p> : (
+            <ul className="divide-y divide-line rounded-lg border border-line">
               {ledger.map((t) => (
-                <li key={t.id} className="flex items-start justify-between gap-3 px-3 py-2 text-xs">
+                <li key={t.id} className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-[13px]">
                   <div className="min-w-0">
-                    <p className="font-semibold text-[#0F172A]">{t.txn_type}</p>
-                    <p className="truncate text-slate-500" title={t.description}>{fmtDate(t.txn_date)}{t.description ? ` · ${t.description}` : ''}</p>
+                    <p className="font-semibold text-ink">{t.txn_type}</p>
+                    <p className="truncate text-xs text-ink-3" title={t.description}>{fmtDate(t.txn_date)}{t.description ? ` · ${t.description}` : ''}</p>
                   </div>
-                  <span className={`shrink-0 font-semibold tabular-nums ${num(t.days) < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>{num(t.days) > 0 ? '+' : ''}{fmtNum(t.days)}</span>
+                  <span className={`shrink-0 font-semibold tabular-nums ${num(t.days) < 0 ? 'text-danger-600' : 'text-success-600'}`}>{num(t.days) > 0 ? '+' : ''}{fmtNum(t.days)}</span>
                 </li>
               ))}
             </ul>
           )}
 
           <SectionTitle icon={FileText}>All leaves</SectionTitle>
-          {leaves.length === 0 ? <p className="text-xs text-slate-500">No leave applications.</p> : (
-            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100">
+          {leaves.length === 0 ? <p className="text-[13px] text-ink-3">No leave applications.</p> : (
+            <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
               {leaves.map((l) => (
                 <li key={l.id}>
                   <button type="button" onClick={() => onOpenLeave({ ...l, employee_name: emp.full_name, employee_id: emp.employee_id, employee_role: emp.role, designation: emp.designation, avatar_url: emp.avatar_url, from_date: l.from_date || l.final_from_date || l.requested_from_date, to_date: l.to_date || l.final_to_date || l.requested_to_date })}
-                    className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-slate-50">
-                    <span className="flex items-center gap-2"><TypePill type={l.leave_type} /><span className="text-slate-700">{fmtDate(l.from_date || l.final_from_date || l.requested_from_date)} - {fmtDate(l.to_date || l.final_to_date || l.requested_to_date)} · {fmtNum(l.leave_days)} d</span></span>
+                    className={`flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[13px] transition-colors hover:bg-subtle focus-visible:outline-offset-[-2px] ${FOCUS}`}>
+                    <span className="flex items-center gap-2"><TypePill type={l.leave_type} /><span className="text-ink-2">{fmtDate(l.from_date || l.final_from_date || l.requested_from_date)} - {fmtDate(l.to_date || l.final_to_date || l.requested_to_date)} · {fmtNum(l.leave_days)} d</span></span>
                     <span className="flex gap-1.5"><Pill value={l.status} /><PayPill value={l.pay_status} /></span>
                   </button>
                 </li>
@@ -347,13 +314,13 @@ function EmployeeLeaveDrawer({ emp, onClose, onOpenLeave }) {
 function Pager({ page, pages, total, onPage }) {
   if (total <= PAGE_SIZE) return null;
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-      <span>{(page - 1) * PAGE_SIZE + 1}-{Math.min(page * PAGE_SIZE, total)} of {total}</span>
+    <CardFooter>
+      <span className="tabular-nums">{(page - 1) * PAGE_SIZE + 1}-{Math.min(page * PAGE_SIZE, total)} of {total}</span>
       <div className="flex gap-2">
-        <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className={`${GHOST_BTN} disabled:opacity-50`}><ChevronLeft size={14} /></button>
-        <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)} className={`${GHOST_BTN} disabled:opacity-50`}><ChevronRight size={14} /></button>
+        <IconButton icon={ChevronLeft} label="Previous page" variant="secondary" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)} />
+        <IconButton icon={ChevronRight} label="Next page" variant="secondary" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)} />
       </div>
-    </div>
+    </CardFooter>
   );
 }
 
@@ -396,72 +363,70 @@ function AdjustLeaveModal({ emp, onClose, onDone }) {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-[#07152F]/60 backdrop-blur-[3px] sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
-      <form onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="adj-title" className="shm-menu flex max-h-[94vh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-[0_24px_60px_-20px_rgba(7,21,47,0.55)] sm:rounded-2xl">
-        <div className="flex items-start justify-between gap-3 px-5 py-4 text-white" style={{ background: 'linear-gradient(110deg, #07152F 0%, #0B1B3A 60%, #102A5A 100%)' }}>
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15"><SlidersHorizontal size={18} /></span>
+    <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
+      <form onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="adj-title" className="shm-menu flex max-h-[94vh] w-full max-w-md flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><SlidersHorizontal size={18} /></span>
             <div className="min-w-0">
-              <h2 id="adj-title" className="font-display text-lg font-bold">Adjust paid leave</h2>
-              <p className="truncate text-xs text-slate-300">{emp.full_name} · {emp.employee_id}</p>
+              <h2 id="adj-title" className="font-display text-base font-semibold leading-6 text-ink">Adjust paid leave</h2>
+              <p className="mt-0.5 truncate text-[13px] leading-5 text-ink-3">{emp.full_name} · {emp.employee_id}</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} disabled={saving} aria-label="Close" className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white"><X size={18} /></button>
+          <IconButton icon={X} label="Close" size="sm" onClick={onClose} disabled={saving} />
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
-          <div className="grid grid-cols-3 gap-2 text-center">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5">
+          <div className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-lg border border-line text-center">
             {[['Left now', available], ['Change', delta], ['After', after]].map(([l, v], i) => (
-              <div key={l} className={`rounded-lg border px-2 py-2.5 ${i === 2 ? (after < 0 ? 'border-rose-200 bg-rose-50' : 'border-blue-100 bg-blue-50') : 'border-slate-200 bg-[#F8FAFC]'}`}>
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">{l}</p>
-                <p className={`font-display text-xl font-bold tabular-nums ${i === 1 ? (v > 0 ? 'text-emerald-600' : 'text-rose-600') : i === 2 && after < 0 ? 'text-rose-600' : 'text-[#0F172A]'}`}>{i === 1 && v > 0 ? '+' : ''}{fmtNum(v)}</p>
+              <div key={l} className={cn('px-2 py-3', i === 2 ? (after < 0 ? 'bg-danger-50' : 'bg-brand-50') : 'bg-subtle')}>
+                <p className="text-xs font-medium text-ink-3">{l}</p>
+                <p className={`mt-1 font-display text-xl font-bold leading-none tabular-nums ${i === 1 ? (v > 0 ? 'text-success-600' : 'text-danger-600') : i === 2 && after < 0 ? 'text-danger-600' : 'text-ink'}`}>{i === 1 && v > 0 ? '+' : ''}{fmtNum(v)}</p>
               </div>
             ))}
           </div>
 
-          <div role="radiogroup" aria-label="Adjustment type" className="grid grid-cols-2 rounded-lg bg-slate-100 p-0.5 text-xs">
+          <div role="radiogroup" aria-label="Adjustment type" className="grid grid-cols-2 gap-0.5 rounded-control bg-muted p-0.5 text-[13px]">
             {[['add', 'Add days', Plus], ['remove', 'Remove days', Minus]].map(([k, l, Ic]) => (
               <button key={k} type="button" role="radio" aria-checked={mode === k} onClick={() => setMode(k)}
-                className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md ${mode === k ? `bg-white font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${k === 'add' ? 'text-emerald-700' : 'text-rose-700'}` : 'text-slate-600 hover:text-slate-900'}`}>
-                {React.createElement(Ic, { size: 14 })}{l}
+                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[6px] font-medium transition-colors ${FOCUS} ${mode === k ? `bg-surface shadow-card ${k === 'add' ? 'text-success-700' : 'text-danger-700'}` : 'text-ink-3 hover:text-ink'}`}>
+                {React.createElement(Ic, { size: 14, 'aria-hidden': true })}{l}
               </button>
             ))}
           </div>
 
           <div>
-            <label htmlFor="adj-days" className="mb-1.5 block text-xs font-semibold text-slate-700">Days</label>
+            <label htmlFor="adj-days" className={FIELD.label}>Days</label>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={() => step(-0.5)} aria-label="Decrease by half a day" className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"><Minus size={16} /></button>
+              <IconButton icon={Minus} label="Decrease by half a day" variant="secondary" onClick={() => step(-0.5)} />
               <input id="adj-days" type="number" inputMode="decimal" min="0.5" max="60" step="0.5" value={days}
                 onChange={(e) => setDays(e.target.value === '' ? 0 : Number(e.target.value))}
-                className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-[#F8FAFC] text-center text-[15px] font-semibold tabular-nums text-slate-900 outline-none focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15" />
-              <button type="button" onClick={() => step(0.5)} aria-label="Increase by half a day" className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"><Plus size={16} /></button>
+                className={cn(FIELD.input, 'min-w-0 flex-1 text-center text-[15px] font-semibold tabular-nums')} />
+              <IconButton icon={Plus} label="Increase by half a day" variant="secondary" onClick={() => step(0.5)} />
             </div>
-            {after < 0 && <p className="mt-1.5 text-[11px] font-medium text-rose-600">Can’t remove more than the {fmtNum(available)} day{available === 1 ? '' : 's'} left.</p>}
+            {after < 0 && <p className={FIELD.error}>Can’t remove more than the {fmtNum(available)} day{available === 1 ? '' : 's'} left.</p>}
           </div>
 
           <div>
-            <label htmlFor="adj-reason" className="mb-1.5 block text-xs font-semibold text-slate-700">Reason <span className="text-rose-600">*</span></label>
+            <label htmlFor="adj-reason" className={FIELD.label}>Reason <span className="text-danger-600">*</span></label>
             <div className="mb-2 flex flex-wrap gap-1.5">
               {ADJ_REASONS.map((r) => (
-                <button key={r} type="button" onClick={() => setReason(r)} className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium ${reason === r ? 'border-[#246BDE] bg-blue-50 text-[#1A56B7]' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>{r}</button>
+                <button key={r} type="button" onClick={() => setReason(r)} className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${FOCUS} ${reason === r ? 'border-brand-200 bg-brand-50 text-brand-600' : 'border-line bg-surface text-ink-2 hover:bg-subtle'}`}>{r}</button>
               ))}
             </div>
             <input id="adj-reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Why is this being changed?"
-              className="h-10 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#246BDE] focus:bg-white focus:ring-2 focus:ring-[#246BDE]/15" />
-            <p className="mt-1 text-[11px] text-slate-500">Recorded in the employee’s leave history with your name.</p>
+              className={FIELD.input} />
+            <p className={FIELD.hint}>Recorded in the employee’s leave history with your name.</p>
           </div>
 
-          {error && <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-700"><AlertTriangle size={14} className="mt-0.5 shrink-0" />{error}</div>}
+          {error && <ErrorNote>{error}</ErrorNote>}
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} disabled={saving} className="inline-flex h-10 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
-          <button type="submit" disabled={invalid || saving}
-            className={`inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 ${mode === 'add' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}>
-            {saving && <Loader2 size={14} className="animate-spin" />}
+        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button type="submit" variant={mode === 'add' ? 'success' : 'danger'} disabled={invalid || saving} loading={saving}>
             {mode === 'add' ? `Add ${fmtNum(days || 0)} day${days === 1 ? '' : 's'}` : `Remove ${fmtNum(days || 0)} day${days === 1 ? '' : 's'}`}
-          </button>
+          </Button>
         </div>
       </form>
     </div>,
@@ -565,137 +530,139 @@ export default function AdminLeaves() {
     : 'Nobody is on leave today';
 
   return (
-    <div className="mx-auto flex w-full max-w-[1480px] flex-col gap-6 pb-8">
-      {/* Banner */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#1E3A6E] p-6 text-white shadow-sm" style={{ background: 'linear-gradient(90deg, #07152F 0%, #0B1B3A 50%, #102A5A 100%)' }}>
-        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#246BDE]/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-[#246BDE]/20 blur-3xl" />
-        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0">
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200"><CalendarDays size={12} /> Leave management</span>
-            <h1 className="mt-3 font-display text-[26px] font-extrabold leading-tight sm:text-[30px]">Leaves</h1>
-            <p className="mt-1 max-w-2xl text-xs text-slate-300 lg:text-sm">Every leave application across the company, with paid balances per employee. Decisions are made in Requests.</p>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        eyebrow="Leave management"
+        title="Leaves"
+        description="Every leave application across the company, with paid balances per employee. Decisions are made in Requests."
+        actions={
+          <Button variant="secondary" icon={RefreshCw} onClick={refresh} disabled={refreshing || loading} loading={refreshing}>
+            Refresh
+          </Button>
+        }
+        tabs={
+          <div className="shm-no-scrollbar overflow-x-auto">
+            <Segmented
+              label="Leave views"
+              value={tab}
+              onChange={(key) => setTab(key)}
+              options={[
+                { value: 'leaves', label: 'All leaves', icon: FileText, count: stats.total },
+                { value: 'balances', label: 'Employee balances', icon: Wallet, count: employees.length }
+              ]}
+            />
           </div>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div role="tablist" aria-label="Leave views" className="inline-flex rounded-lg border border-white/15 bg-white/10 p-0.5 text-xs">
-              {[['leaves', 'All leaves', stats.total], ['balances', 'Employee balances', employees.length]].map(([key, label, count]) => (
-                <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-2 sm:flex-none ${tab === key ? 'bg-white font-semibold text-[#0B1B3A] shadow-sm' : 'text-slate-200 hover:bg-white/10'}`}>
-                  {label}<span className={`rounded-full px-1.5 text-[10px] tabular-nums ${tab === key ? 'bg-blue-50 text-[#246BDE]' : 'bg-white/10'}`}>{count}</span>
-                </button>
-              ))}
-            </div>
-            <button type="button" onClick={refresh} disabled={refreshing || loading} className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-white">
-              <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /> Refresh
-            </button>
-          </div>
-        </div>
-      </section>
+        }
+      />
 
       {/* Stats */}
-      {loading ? (
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5 lg:gap-5">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-28 animate-pulse rounded-xl bg-slate-100" />)}</div>
-      ) : !error && (
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5 lg:gap-5">
-          <StatCard label="Applications" value={stats.total} icon={FileText} tone="blue" />
-          <StatCard label="Pending" value={stats.pending} icon={Clock} tone="amber" />
-          <StatCard label="Approved days this month" value={fmtNum(stats.paidMonth)} icon={CheckCircle2} tone="emerald" />
-          <StatCard label="Unpaid days" value={fmtNum(stats.unpaid)} icon={AlertTriangle} tone="rose" />
-          <div className="col-span-2 lg:col-span-1">
-            <StatCard label="On leave today" value={stats.onLeave.length} icon={Users} tone="indigo" foot={onLeaveFoot} />
-          </div>
-        </div>
+      {(loading || !error) && (
+        <section className="grid grid-cols-2 gap-4 lg:grid-cols-5" aria-label="Leave summary">
+          <StatCard label="Applications" value={stats.total} icon={FileText} tone="brand" loading={loading} />
+          <StatCard label="Pending" value={stats.pending} icon={Clock} tone="warning" loading={loading}
+            delta={!loading && stats.pending > 0 ? <Badge tone="warning">Awaiting decision</Badge> : null} />
+          <StatCard label="Approved days this month" value={fmtNum(stats.paidMonth)} icon={CheckCircle2} tone="success" loading={loading} />
+          <StatCard label="Unpaid days" value={fmtNum(stats.unpaid)} icon={AlertTriangle} tone="danger" loading={loading} />
+          <StatCard
+            className="col-span-2 lg:col-span-1"
+            label="On leave today" value={stats.onLeave.length} icon={Users} tone="navy" loading={loading}
+            footer={!loading ? <span className="block truncate" title={onLeaveFoot}>{onLeaveFoot}</span> : null}
+          />
+        </section>
       )}
 
       {error && !loading && (
-        <div role="alert" className="flex flex-col gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 sm:flex-row sm:items-center sm:justify-between">
-          <span className="flex items-center gap-2"><AlertTriangle size={14} /> {error}</span>
-          <button type="button" onClick={retry} className="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg border border-rose-200 bg-white px-3 font-semibold text-rose-700 hover:bg-rose-100">
-            <RefreshCw size={14} /> Retry
-          </button>
+        <div role="alert" className="flex flex-col gap-3 rounded-card border border-danger-200 bg-danger-50 px-4 py-3 text-[13px] font-medium text-danger-700 sm:flex-row sm:items-center sm:justify-between">
+          <span className="flex items-center gap-2"><AlertTriangle size={16} aria-hidden="true" /> {error}</span>
+          <Button variant="secondary" size="sm" icon={RefreshCw} onClick={retry}>Retry</Button>
         </div>
       )}
 
       {tab === 'leaves' ? (
-        <section className={CARD}>
-          <div className="grid grid-cols-1 gap-3 border-b border-slate-100 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto]">
-            <div className="relative">
+        <Card className="overflow-hidden">
+          <CardHeader
+            icon={CalendarDays}
+            title="Leave applications"
+            description={loading ? 'Loading applications…' : `${total} ${total === 1 ? 'application' : 'applications'}${hasFilters ? ' match these filters' : ''}`}
+          />
+          <div className="grid grid-cols-1 gap-2 border-b border-line px-5 py-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto]">
+            <div className="relative sm:col-span-2 lg:col-span-1">
               <label htmlFor="lv-search" className="sr-only">Search by name or ID</label>
-              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
               <input id="lv-search" type="search" value={search} onChange={withReset(setSearch)} placeholder="Search name or employee ID" className={SEARCH_INPUT} />
             </div>
             <div>
               <label htmlFor="lv-role" className="sr-only">Role</label>
-              <select id="lv-role" value={role} onChange={withReset(setRole)} className={INPUT}>
+              <select id="lv-role" value={role} onChange={withReset(setRole)} className={FIELD.select}>
                 <option value="">All roles</option>{ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="lv-type" className="sr-only">Leave type</label>
-              <select id="lv-type" value={type} onChange={withReset(setType)} className={INPUT}>
+              <select id="lv-type" value={type} onChange={withReset(setType)} className={FIELD.select}>
                 <option value="">All types</option>{TYPES.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="lv-status" className="sr-only">Status</label>
-              <select id="lv-status" value={status} onChange={withReset(setStatus)} className={INPUT}>
+              <select id="lv-status" value={status} onChange={withReset(setStatus)} className={FIELD.select}>
                 <option value="">All statuses</option>{STATUSES.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="lv-month" className="sr-only">Month</label>
-              <input id="lv-month" type="month" value={month} onChange={withReset(setMonth)} className={INPUT} />
+              <input id="lv-month" type="month" value={month} onChange={withReset(setMonth)} className={FIELD.input} />
             </div>
-            <button type="button" onClick={clearFilters} disabled={!hasFilters} className={`${GHOST_BTN} disabled:opacity-50`}><X size={14} /> Clear</button>
+            <Button variant="ghost" icon={X} onClick={clearFilters} disabled={!hasFilters}>Clear</Button>
           </div>
 
-          {loading ? <SkeletonRows /> : total === 0 ? (
-            <EmptyState title={hasFilters ? 'No leaves match these filters' : 'No leave applications yet'} hint={hasFilters ? 'Try clearing a filter or picking another month.' : 'Applications will appear here as employees submit them.'} />
+          {loading ? <SkeletonRows rows={6} className="p-5" /> : total === 0 ? (
+            <EmptyState icon={CalendarOff} title={hasFilters ? 'No leaves match these filters' : 'No leave applications yet'} description={hasFilters ? 'Try clearing a filter or picking another month.' : 'Applications will appear here as employees submit them.'} />
           ) : (
             <>
               {/* Desktop table */}
               <div className="hidden lg:block">
-                <table className="w-full table-fixed">
-                  <thead className="bg-[#F8FAFC]">
+                <Table className="table-fixed" caption="Leave applications">
+                  <THead>
                     <tr>
-                      <th className={`${TH} w-[22%]`}>Employee</th>
-                      <th className={`${TH} w-[9%]`}>Type</th>
-                      <th className={`${TH} w-[10%]`}>From</th>
-                      <th className={`${TH} w-[10%]`}>To</th>
-                      <th className={`${TH} w-[6%]`}>Days</th>
-                      <th className={TH}>Reason</th>
-                      <th className={`${TH} w-[15%]`}>Status</th>
-                      <th className={`${TH} w-[12%]`}>Decided by</th>
+                      <TH className="w-[22%]">Employee</TH>
+                      <TH className="w-[9%]">Type</TH>
+                      <TH className="w-[10%]">From</TH>
+                      <TH className="w-[10%]">To</TH>
+                      <TH className="w-[6%] text-right">Days</TH>
+                      <TH>Reason</TH>
+                      <TH className="w-[15%]">Status</TH>
+                      <TH className="w-[12%]">Decided by</TH>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  </THead>
+                  <tbody>
                     {pageRows.map((l) => (
-                      <tr key={l.id} tabIndex={0} onClick={() => setSelectedLeave(l)} onKeyDown={(e) => { if (e.key === 'Enter') setSelectedLeave(l); }} className="cursor-pointer hover:bg-slate-50/70 focus-visible:outline-2 focus-visible:outline-[#246BDE]">
-                        <td className={TD}><EmployeeCell name={l.employee_name} empId={l.employee_id} role={l.employee_role} avatar={l.avatar_url} /></td>
-                        <td className={TD}><TypePill type={l.leave_type} /></td>
-                        <td className={`${TD} whitespace-nowrap`}>{fmtDate(l.from_date)}</td>
-                        <td className={`${TD} whitespace-nowrap`}>{fmtDate(l.to_date)}</td>
-                        <td className={`${TD} tabular-nums`}>{fmtNum(l.leave_days)}</td>
-                        <td className={TD}><p className="truncate" title={l.reason}>{l.reason || '-'}</p></td>
-                        <td className={TD}><div className="flex flex-wrap gap-1.5"><Pill value={l.status} /><PayPill value={l.pay_status} /></div></td>
-                        <td className={TD}><p className="truncate" title={l.action_by_name}>{l.action_by_name || '-'}</p></td>
-                      </tr>
+                      <TR key={l.id} tabIndex={0} onClick={() => setSelectedLeave(l)} onKeyDown={(e) => { if (e.key === 'Enter') setSelectedLeave(l); }} className={`cursor-pointer focus-visible:outline-offset-[-2px] ${FOCUS}`}>
+                        <TD><EmployeeCell name={l.employee_name} empId={l.employee_id} role={l.employee_role} avatar={l.avatar_url} /></TD>
+                        <TD><TypePill type={l.leave_type} /></TD>
+                        <TD className="whitespace-nowrap">{fmtDate(l.from_date)}</TD>
+                        <TD className="whitespace-nowrap">{fmtDate(l.to_date)}</TD>
+                        <TD className="text-right font-semibold tabular-nums text-ink">{fmtNum(l.leave_days)}</TD>
+                        <TD><p className="truncate text-ink-3" title={l.reason}>{l.reason || '-'}</p></TD>
+                        <TD><div className="flex flex-wrap gap-1.5"><Pill value={l.status} /><PayPill value={l.pay_status} /></div></TD>
+                        <TD><p className="truncate" title={l.action_by_name}>{l.action_by_name || '-'}</p></TD>
+                      </TR>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               </div>
-              {/* Mobile cards */}
-              <ul className="divide-y divide-slate-100 lg:hidden">
+              {/* Mobile list */}
+              <ul className="divide-y divide-line lg:hidden">
                 {pageRows.map((l) => (
                   <li key={l.id}>
-                    <button type="button" onClick={() => setSelectedLeave(l)} className="flex w-full cursor-pointer flex-col gap-2.5 px-4 py-3.5 text-left hover:bg-slate-50/70">
+                    <button type="button" onClick={() => setSelectedLeave(l)} className={`flex w-full cursor-pointer flex-col gap-2.5 px-5 py-4 text-left transition-colors hover:bg-subtle focus-visible:outline-offset-[-2px] ${FOCUS}`}>
                       <div className="flex w-full items-start justify-between gap-3">
                         <EmployeeCell name={l.employee_name} empId={l.employee_id} role={l.employee_role} avatar={l.avatar_url} />
                         <TypePill type={l.leave_type} />
                       </div>
-                      <p className="text-xs text-slate-600">{fmtDate(l.from_date)} - {fmtDate(l.to_date)} · {fmtNum(l.leave_days)} day(s)</p>
-                      {l.reason && <p className="line-clamp-2 text-xs text-slate-500">{l.reason}</p>}
-                      <div className="flex flex-wrap items-center gap-1.5"><Pill value={l.status} /><PayPill value={l.pay_status} />{l.action_by_name && <span className="text-[11px] text-slate-500">by {l.action_by_name}</span>}</div>
+                      <p className="text-[13px] text-ink-2">{fmtDate(l.from_date)} - {fmtDate(l.to_date)} · <span className="font-semibold">{fmtNum(l.leave_days)} day(s)</span></p>
+                      {l.reason && <p className="line-clamp-2 text-[13px] text-ink-3">{l.reason}</p>}
+                      <div className="flex flex-wrap items-center gap-1.5"><Pill value={l.status} /><PayPill value={l.pay_status} />{l.action_by_name && <span className="text-xs text-ink-3">by {l.action_by_name}</span>}</div>
                     </button>
                   </li>
                 ))}
@@ -703,80 +670,84 @@ export default function AdminLeaves() {
               <Pager page={curPage} pages={pages} total={total} onPage={setPage} />
             </>
           )}
-        </section>
+        </Card>
       ) : (
-        <section className={CARD}>
+        <Card className="overflow-hidden">
+          <CardHeader
+            icon={Wallet}
+            title="Employee balances"
+            description="Paid leave left, used and carried forward per employee. Select a row for the full ledger."
+          />
           {notice && (
-            <div role="status" className="m-4 mb-0 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-700">
-              <span className="inline-flex items-center gap-2"><CheckCircle2 size={14} />{notice}</span>
-              <button type="button" onClick={() => setNotice('')} aria-label="Dismiss" className="cursor-pointer rounded p-1 hover:bg-emerald-100"><X size={13} /></button>
+            <div role="status" className="mx-5 mt-4 flex items-center justify-between gap-2 rounded-lg border border-success-200 bg-success-50 px-4 py-2.5 text-[13px] font-medium text-success-700">
+              <span className="inline-flex items-center gap-2"><CheckCircle2 size={15} aria-hidden="true" />{notice}</span>
+              <button type="button" onClick={() => setNotice('')} aria-label="Dismiss" className={`cursor-pointer rounded p-1 hover:bg-success-200/40 ${FOCUS}`}><X size={14} aria-hidden="true" /></button>
             </div>
           )}
-          <div className="border-b border-slate-100 p-4">
-            <div className="relative sm:max-w-sm">
+          <Toolbar className={notice ? 'mt-4 border-t' : ''}>
+            <div className="relative w-full sm:max-w-sm">
               <label htmlFor="emp-search" className="sr-only">Search employees</label>
-              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
               <input id="emp-search" type="search" value={empSearch} onChange={(e) => setEmpSearch(e.target.value)} placeholder="Search name or employee ID" className={SEARCH_INPUT} />
             </div>
-          </div>
-          {loading ? <SkeletonRows /> : filteredEmps.length === 0 ? (
-            <EmptyState icon={Users} title="No employees found" hint={empSearch ? 'Try a different search.' : 'No employees have leave balances yet.'} />
+          </Toolbar>
+          {loading ? <SkeletonRows rows={6} className="p-5" /> : filteredEmps.length === 0 ? (
+            <EmptyState icon={Users} title="No employees found" description={empSearch ? 'Try a different search.' : 'No employees have leave balances yet.'} />
           ) : (
             <>
               <div className="hidden md:block">
-                <table className="w-full table-fixed">
-                  <thead className="bg-[#F8FAFC]">
+                <Table className="table-fixed" caption="Employee leave balances">
+                  <THead>
                     <tr>
-                      <th className={`${TH} w-[24%]`}>Employee</th>
-                      <th className={TH}>Left</th>
-                      <th className={TH}>Used</th>
-                      <th className={TH}>Carried fwd</th>
-                      <th className={TH}>This month</th>
-                      <th className={TH}>Adjusted</th>
-                      <th className={TH}>Unpaid</th>
-                      <th className={TH}>Pending</th>
-                      <th className={`${TH} w-[96px] text-right`}><span className="sr-only">Actions</span></th>
+                      <TH className="w-[24%]">Employee</TH>
+                      <TH className="text-right">Left</TH>
+                      <TH className="text-right">Used</TH>
+                      <TH className="text-right">Carried fwd</TH>
+                      <TH className="text-right">This month</TH>
+                      <TH className="text-right">Adjusted</TH>
+                      <TH className="text-right">Unpaid</TH>
+                      <TH>Pending</TH>
+                      <TH className="w-[104px] text-right"><span className="sr-only">Actions</span></TH>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  </THead>
+                  <tbody>
                     {filteredEmps.map((e) => (
-                      <tr key={e.id} tabIndex={0} onClick={() => setSelectedEmp(e)} onKeyDown={(ev) => { if (ev.key === 'Enter') setSelectedEmp(e); }} className="cursor-pointer hover:bg-slate-50/70 focus-visible:outline-2 focus-visible:outline-[#246BDE]">
-                        <td className={TD}><EmployeeCell name={e.full_name} empId={e.employee_id} role={e.role} avatar={e.avatar_url} /></td>
-                        <td className={TD}><span className={`inline-flex h-7 min-w-9 items-center justify-center rounded-md px-2 text-[13px] font-bold tabular-nums ${num(e.available) > 0 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100' : 'bg-slate-100 text-slate-500'}`}>{fmtNum(e.available)}</span></td>
-                        <td className={`${TD} tabular-nums`}>{fmtNum(e.total_used)}</td>
-                        <td className={`${TD} tabular-nums`}>{fmtNum(e.carried_forward)}</td>
-                        <td className={`${TD} tabular-nums`}>{num(e.this_month) > 0 ? `+${fmtNum(e.this_month)}` : '0'}</td>
-                        <td className={`${TD} tabular-nums ${num(e.adjustments) > 0 ? 'text-emerald-700' : num(e.adjustments) < 0 ? 'text-rose-700' : ''}`}>{num(e.adjustments) > 0 ? '+' : ''}{fmtNum(e.adjustments)}</td>
-                        <td className={`${TD} tabular-nums ${num(e.unpaid_days) > 0 ? 'font-semibold text-rose-700' : ''}`}>{fmtNum(e.unpaid_days)}</td>
-                        <td className={TD}>{num(e.pending_count) > 0 ? <Pill value="Pending" prefix={`${num(e.pending_count)} `} /> : <span className="tabular-nums">0</span>}</td>
-                        <td className={`${TD} text-right`}>
+                      <TR key={e.id} tabIndex={0} onClick={() => setSelectedEmp(e)} onKeyDown={(ev) => { if (ev.key === 'Enter') setSelectedEmp(e); }} className={`cursor-pointer focus-visible:outline-offset-[-2px] ${FOCUS}`}>
+                        <TD><EmployeeCell name={e.full_name} empId={e.employee_id} role={e.role} avatar={e.avatar_url} /></TD>
+                        <TD className="text-right"><span className={`inline-flex h-7 min-w-9 items-center justify-center rounded-md px-2 text-[13px] font-bold tabular-nums ${num(e.available) > 0 ? 'bg-success-50 text-success-700 ring-1 ring-inset ring-success-200' : 'bg-muted text-ink-3'}`}>{fmtNum(e.available)}</span></TD>
+                        <TD className="text-right tabular-nums">{fmtNum(e.total_used)}</TD>
+                        <TD className="text-right tabular-nums">{fmtNum(e.carried_forward)}</TD>
+                        <TD className="text-right tabular-nums">{num(e.this_month) > 0 ? `+${fmtNum(e.this_month)}` : '0'}</TD>
+                        <TD className={`text-right tabular-nums ${num(e.adjustments) > 0 ? 'text-success-700' : num(e.adjustments) < 0 ? 'text-danger-700' : ''}`}>{num(e.adjustments) > 0 ? '+' : ''}{fmtNum(e.adjustments)}</TD>
+                        <TD className={`text-right tabular-nums ${num(e.unpaid_days) > 0 ? 'font-semibold text-danger-700' : ''}`}>{fmtNum(e.unpaid_days)}</TD>
+                        <TD>{num(e.pending_count) > 0 ? <Pill value="Pending" prefix={`${num(e.pending_count)} `} /> : <span className="tabular-nums text-ink-3">0</span>}</TD>
+                        <TD className="text-right">
                           {canAdjust(e) && (
-                            <button type="button" onClick={(ev) => { ev.stopPropagation(); setAdjustEmp(e); }} onKeyDown={(ev) => ev.stopPropagation()}
-                              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:border-[#246BDE] hover:text-[#246BDE] focus-visible:outline-2 focus-visible:outline-[#246BDE]">
-                              <SlidersHorizontal size={13} />Adjust
-                            </button>
+                            <Button variant="secondary" size="xs" icon={SlidersHorizontal} onClick={(ev) => { ev.stopPropagation(); setAdjustEmp(e); }} onKeyDown={(ev) => ev.stopPropagation()}>
+                              Adjust
+                            </Button>
                           )}
-                        </td>
-                      </tr>
+                        </TD>
+                      </TR>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               </div>
-              <ul className="divide-y divide-slate-100 md:hidden">
+              <ul className="divide-y divide-line md:hidden">
                 {filteredEmps.map((e) => (
                   <li key={e.id}>
-                    <div className="flex w-full flex-col gap-2.5 px-4 py-3.5">
-                     <div className="flex items-center justify-between gap-2">
-                      <button type="button" onClick={() => setSelectedEmp(e)} className="min-w-0 flex-1 cursor-pointer text-left"><EmployeeCell name={e.full_name} empId={e.employee_id} role={e.role} avatar={e.avatar_url} /></button>
-                      {canAdjust(e) && (
-                        <button type="button" onClick={() => setAdjustEmp(e)} aria-label={`Adjust leave for ${e.full_name}`} className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:border-[#246BDE] hover:text-[#246BDE]"><SlidersHorizontal size={13} />Adjust</button>
-                      )}
-                     </div>
+                    <div className="flex w-full flex-col gap-3 px-5 py-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <button type="button" onClick={() => setSelectedEmp(e)} className={`min-w-0 flex-1 cursor-pointer rounded-md text-left ${FOCUS}`}><EmployeeCell name={e.full_name} empId={e.employee_id} role={e.role} avatar={e.avatar_url} /></button>
+                        {canAdjust(e) && (
+                          <Button variant="secondary" size="sm" icon={SlidersHorizontal} onClick={() => setAdjustEmp(e)} aria-label={`Adjust leave for ${e.full_name}`}>Adjust</Button>
+                        )}
+                      </div>
                       <div className="grid w-full grid-cols-3 gap-2 text-center sm:grid-cols-6">
                         {[['Left', e.available], ['Used', e.total_used], ['Carried', e.carried_forward], ['This month', e.this_month], ['Adjusted', e.adjustments], ['Unpaid', e.unpaid_days]].map(([l, v]) => (
-                          <div key={l} className="rounded-md bg-[#F8FAFC] px-1 py-1.5">
-                            <p className="text-[10px] font-semibold uppercase text-slate-500">{l}</p>
-                            <p className="text-[13px] font-bold tabular-nums text-[#0F172A]">{fmtNum(v)}</p>
+                          <div key={l} className="rounded-lg border border-line bg-subtle px-1 py-2">
+                            <p className="text-[11px] font-medium text-ink-3">{l}</p>
+                            <p className="mt-0.5 text-sm font-bold tabular-nums text-ink">{fmtNum(v)}</p>
                           </div>
                         ))}
                       </div>
@@ -786,7 +757,7 @@ export default function AdminLeaves() {
               </ul>
             </>
           )}
-        </section>
+        </Card>
       )}
 
       {adjustEmp && <AdjustLeaveModal emp={adjustEmp} onClose={() => setAdjustEmp(null)} onDone={(msg) => { setAdjustEmp(null); setNotice(msg); fetchData(); }} />}
