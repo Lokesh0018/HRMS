@@ -58,6 +58,7 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
       FROM shift_assignments sa
       JOIN users u ON sa.user_id = u.id
       WHERE (sa.effective_to IS NULL OR sa.effective_to >= CURDATE())
+        AND (u.status IS NULL OR u.status <> 'Terminated')
       ORDER BY sa.created_at DESC
     `);
 

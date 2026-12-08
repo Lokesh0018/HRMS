@@ -197,8 +197,11 @@ export default function AdminShifts() {
   // Open Assign Employees Modal
   const openAssignModal = (shift) => {
     setSelectedShift(shift);
-    // Pre-select currently assigned users
-    const currentAssigned = (shift.assigned_employees || []).map(e => e.user_id);
+    // Pre-select currently assigned users — skip terminated ones: they are hidden
+    // from the roster, and sending them makes the assign API reject the whole save.
+    const currentAssigned = (shift.assigned_employees || [])
+      .filter(e => e.user_status !== 'Terminated')
+      .map(e => e.user_id);
     setSelectedUserIds(currentAssigned);
     setAssignSearch('');
     setAssignFilter('all');

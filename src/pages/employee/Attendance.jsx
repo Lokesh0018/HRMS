@@ -1021,7 +1021,18 @@ export default function Attendance() {
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-100 bg-blue-50 text-[#246BDE]"><Clock size={15} /></span>
                   </div>
                   <span className="mt-1 block font-display text-2xl font-bold tabular-nums text-[#246BDE]">
-                    {todayAttendance?.working_hours ? `${todayAttendance.working_hours} hrs` : '0.00 hrs'}
+                    {(() => {
+                      // Exact worked time as "Xh Ym": live while checked in, fixed once checked out.
+                      let mins = 0;
+                      const inT = todayAttendance?.check_in_time ? new Date(todayAttendance.check_in_time).getTime() : NaN;
+                      if (!isNaN(inT)) {
+                        const endT = todayAttendance?.check_out_time ? new Date(todayAttendance.check_out_time).getTime() : currentTime.getTime();
+                        mins = Math.max(0, Math.floor((endT - inT) / 60000));
+                      } else if (todayAttendance?.working_hours) {
+                        mins = Math.round(Number(todayAttendance.working_hours) * 60) || 0;
+                      }
+                      return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
+                    })()}
                   </span>
                   <span className="mt-2 inline-block max-w-full break-words rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                     {isCheckedOut ? 'Verified Duration' : checkoutState.remainingStr ? `${myShift?.duration_hours || 8}h Remaining: ${checkoutState.remainingStr}` : 'Verified Duration'}
