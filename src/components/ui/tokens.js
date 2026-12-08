@@ -9,9 +9,9 @@ export const BTN_BASE =
   'disabled:pointer-events-none disabled:opacity-55';
 
 export const BUTTON_VARIANTS = {
-  primary: 'bg-brand-500 text-white shadow-[0_6px_14px_-8px_rgba(37,133,214,0.8)] hover:bg-brand-600 active:translate-y-px',
+  primary: 'bg-[linear-gradient(135deg,#0B2C5E_0%,#0C62B4_100%)] text-white shadow-[0_6px_16px_-8px_rgba(7,31,68,0.7)] hover:bg-[linear-gradient(135deg,#0B2C5E_0%,#0F77D2_100%)] active:translate-y-px',
   navy: 'bg-brand-900 text-white hover:bg-brand-800 active:translate-y-px',
-  secondary: 'border border-line bg-surface text-ink-2 shadow-[0_1px_2px_rgba(32,33,42,0.04)] hover:border-line-strong hover:text-ink',
+  secondary: 'border border-line bg-surface text-ink-2 shadow-[0_1px_2px_rgba(7,31,68,0.04)] hover:border-line-strong hover:text-ink',
   ghost: 'text-ink-2 hover:bg-muted hover:text-ink',
   danger: 'bg-danger-600 text-white hover:bg-danger-700',
   'danger-soft': 'border border-danger-200 bg-danger-50 text-danger-700 hover:bg-danger-200/40',
@@ -74,11 +74,11 @@ export const FIELD = {
 
 // Chart colours (mirror the @theme tokens)
 export const CHART = {
-  blue: '#2585D6',
-  cyan: '#50D5C6',
-  light: '#A9CEF2',
+  blue: '#0C62B4',
+  cyan: '#4F9BE6',
+  light: '#9CC3EC',
   pale: '#D6E7F8',
-  charcoal: '#20212A',
+  charcoal: '#071F44',
   grey: '#E3E8EE',
   ink3: '#6B7480',
 };

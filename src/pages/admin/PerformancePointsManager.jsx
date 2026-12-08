@@ -17,8 +17,8 @@ import {
 
 // Chart palette mirrors the design tokens (royal / navy / royal300 / greys) — no off-brand hues.
 const C = {
-  navy: '#0A1B3D',
-  royal: '#1560D0',
+  navy: '#071F44',
+  royal: '#0C62B4',
   royal300: '#7EAAEE',
   royal200: '#BCD3F6',
   grid: '#EDF1F7',

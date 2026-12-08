@@ -152,7 +152,7 @@ function ProfileMenu({ user, renderAvatar, onLogout, compact = false }) {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={`Account menu for ${user.full_name}`}
-        className={`shm-hdr-focus flex cursor-pointer items-center rounded-full transition-colors duration-150 ${compact ? 'h-10 gap-1 p-0.5' : 'h-11 gap-2.5 py-0.5 pl-0.5 pr-3'} ${open ? 'bg-surface shadow-[0_1px_3px_rgba(32,33,42,0.08)]' : 'hover:bg-surface'}`}
+        className={`shm-hdr-focus flex cursor-pointer items-center rounded-full transition-colors duration-150 ${compact ? 'h-10 gap-1 p-0.5' : 'h-11 gap-2.5 py-0.5 pl-0.5 pr-3'} ${open ? 'bg-surface shadow-[0_1px_3px_rgba(7,31,68,0.08)]' : 'hover:bg-surface'}`}
       >
         <span className="shrink-0">{renderAvatar(compact ? 'h-9 w-9' : 'h-10 w-10', 'rounded-full')}</span>
         {!compact && (
@@ -251,14 +251,14 @@ function HeaderSearch({ pages = [] }) {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="shm-hdr-focus flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-ink shadow-[0_1px_2px_rgba(32,33,42,0.04)] transition-colors hover:border-line-strong"
+          className="shm-hdr-focus flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-ink shadow-[0_1px_2px_rgba(7,31,68,0.04)] transition-colors hover:border-line-strong"
           aria-label="Search pages (Ctrl K)"
           title="Search pages (Ctrl K)"
         >
           <Search size={18} aria-hidden="true" />
         </button>
       ) : (
-        <div className="flex h-11 w-64 items-center gap-2 rounded-full border border-brand-300 bg-white px-4 shadow-[0_0_0_4px_rgba(37,133,214,0.12)]">
+        <div className="flex h-11 w-64 items-center gap-2 rounded-full border border-brand-300 bg-white px-4 shadow-[0_0_0_4px_rgba(12,98,180,0.12)]">
           <Search size={15} className="shrink-0 text-brand-500" aria-hidden="true" />
           <input
             ref={inputRef}
@@ -344,7 +344,7 @@ function NotificationBell({ counts }) {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={total > 0 ? `Notifications: ${total} need attention` : 'Notifications: nothing new'}
-        className={`shm-hdr-focus relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-ink shadow-[0_1px_2px_rgba(32,33,42,0.04)] transition-colors ${open ? 'border-line-strong' : 'hover:border-line-strong'}`}
+        className={`shm-hdr-focus relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-ink shadow-[0_1px_2px_rgba(7,31,68,0.04)] transition-colors ${open ? 'border-line-strong' : 'hover:border-line-strong'}`}
       >
         <Bell size={18} aria-hidden="true" />
         {total > 0 && (
@@ -404,7 +404,7 @@ export function DesktopHeader({ user, title, section, pathname, renderAvatar, on
     <header className="flex h-[72px] w-full items-center justify-between gap-4">
       {/* Left: breadcrumb (the page itself carries the <h1>) */}
       <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-2.5">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface text-brand-500 shadow-[0_1px_2px_rgba(32,33,42,0.05)]" aria-hidden="true">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface text-brand-500 shadow-[0_1px_2px_rgba(7,31,68,0.05)]" aria-hidden="true">
           {React.createElement(icon, { size: 17, strokeWidth: 2 })}
         </span>
         <ol className="flex min-w-0 items-center gap-1.5 text-sm">

@@ -66,7 +66,7 @@ function readInitialNotice() {
 
 function Notice({ tone, children }) {
   const tones = {
-    info: 'bg-[#EEF4FD] border-[#D3E2F8] text-[#0B1B3A]',
+    info: 'bg-[#EEF4FD] border-[#D3E2F8] text-[#071F44]',
     error: 'bg-[#FEF3F2] border-[#FBD5D1] text-[#9A2617]',
     success: 'bg-[#ECFDF3] border-[#BBEBCD] text-[#086B3A]'
   };
@@ -149,7 +149,7 @@ function PasswordField({ id, label, value, onChange, autoComplete, placeholder, 
             disabled={disabled}
             aria-label={visible ? 'Hide password' : 'Show password'}
             aria-pressed={visible}
-            className="shm-focus absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748F] transition-colors duration-200 hover:bg-[#EEF4FD] hover:text-[#0B1B3A] cursor-pointer disabled:cursor-not-allowed"
+            className="shm-focus absolute right-1.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#64748F] transition-colors duration-200 hover:bg-[#EEF4FD] hover:text-[#071F44] cursor-pointer disabled:cursor-not-allowed"
           >
             <VisibilityIcon visible={visible} />
           </button>
@@ -170,7 +170,7 @@ function ResetSteps({ current }) {
         return (
           <li key={label} className="flex flex-1 flex-col gap-2" aria-current={state === 'active' ? 'step' : undefined}>
             <span className={`shm-step-bar ${state !== 'todo' ? 'is-on' : ''}`} />
-            <span className={`text-[11px] font-semibold uppercase tracking-[0.08em] ${state === 'todo' ? 'text-[#8090A8]' : 'text-[#246BDE]'}`}>
+            <span className={`text-[11px] font-semibold uppercase tracking-[0.08em] ${state === 'todo' ? 'text-[#8090A8]' : 'text-[#0C62B4]'}`}>
               <span className="sr-only">Step {i + 1}: </span>{label}
               {state === 'done' && <span className="sr-only"> (completed)</span>}
             </span>
@@ -186,7 +186,7 @@ function BackLink({ onClick, children }) {
     <button
       type="button"
       onClick={onClick}
-      className="shm-focus group -ml-2 mb-5 inline-flex h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-[#64748F] transition-colors duration-200 hover:text-[#0B1B3A] cursor-pointer"
+      className="shm-focus group -ml-2 mb-5 inline-flex h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-[#64748F] transition-colors duration-200 hover:text-[#071F44] cursor-pointer"
     >
       <ArrowLeft size={16} className="transition-transform duration-200 group-hover:-translate-x-0.5" aria-hidden="true" />
       {children}
@@ -195,7 +195,7 @@ function BackLink({ onClick, children }) {
 }
 
 function Eyebrow({ children, tone = 'blue' }) {
-  const color = { blue: 'text-[#246BDE]', amber: 'text-[#B54708]', red: 'text-[#B42318]' }[tone];
+  const color = { blue: 'text-[#0C62B4]', amber: 'text-[#B54708]', red: 'text-[#B42318]' }[tone];
   return <p className={`shm-eyebrow ${color}`}>{children}</p>;
 }
 
@@ -783,7 +783,7 @@ export default function Auth() {
   const enterClass = slideDir === 'back' ? 'shm-slide-back' : authCardView === 'login' || isStatusView ? 'shm-fade-in' : 'shm-slide-fwd';
 
   return (
-    <div className="shm-auth relative flex min-h-dvh flex-col bg-[#F7F9FD] lg:grid lg:h-dvh lg:grid-cols-[53fr_47fr] lg:overflow-hidden selection:bg-[#246BDE] selection:text-white">
+    <div className="shm-auth relative flex min-h-dvh flex-col bg-[#F7F9FD] lg:grid lg:h-dvh lg:grid-cols-[53fr_47fr] lg:overflow-hidden selection:bg-[#0C62B4] selection:text-white">
 
       {/* Global Security Lockout Modal */}
       <LockoutModal />
@@ -892,7 +892,7 @@ export default function Auth() {
 
                   <div className="shm-divider mt-7 pt-5 text-center shm-short:mt-5 shm-short:pt-4">
                     <p className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-[#33415C]">
-                      <Users size={14} className="text-[#246BDE]" aria-hidden="true" />
+                      <Users size={14} className="text-[#0C62B4]" aria-hidden="true" />
                       All authorized roles sign in here.
                     </p>
                     <p className="mt-1.5 text-[13.5px] text-[#64748F]">
@@ -959,7 +959,7 @@ export default function Auth() {
                   <Eyebrow>Verify it's you</Eyebrow>
                   <h2 className="shm-h2 mt-2">Check your email</h2>
                   <p className="shm-lede mt-2">
-                    We sent a 6-digit code to <span className="font-semibold text-[#0B1B3A] break-all">{maskEmail(forgotEmail.trim())}</span>. It expires in 10 minutes.
+                    We sent a 6-digit code to <span className="font-semibold text-[#071F44] break-all">{maskEmail(forgotEmail.trim())}</span>. It expires in 10 minutes.
                   </p>
 
                   {forgotMessage.text && (
@@ -994,7 +994,7 @@ export default function Auth() {
                         type="button"
                         onClick={handleResend}
                         disabled={forgotLoading}
-                        className="shm-focus inline-flex h-11 items-center gap-1 rounded px-1 font-semibold text-[#246BDE] transition-colors duration-200 hover:text-[#0B1B3A] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                        className="shm-focus inline-flex h-11 items-center gap-1 rounded px-1 font-semibold text-[#0C62B4] transition-colors duration-200 hover:text-[#071F44] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         <RotateCw size={13} aria-hidden="true" /> resend code
                       </button>
@@ -1137,7 +1137,7 @@ export default function Auth() {
                   {initialNotice?.kind === 'replaced' && (
                     <p className="mt-3">
                       Wasn't you?{' '}
-                      <button type="button" onClick={goToForgot} className="shm-focus rounded font-semibold text-[#246BDE] transition-colors duration-200 hover:text-[#0B1B3A] cursor-pointer">Reset your password</button>
+                      <button type="button" onClick={goToForgot} className="shm-focus rounded font-semibold text-[#0C62B4] transition-colors duration-200 hover:text-[#071F44] cursor-pointer">Reset your password</button>
                     </p>
                   )}
                 </StatusScreen>
@@ -1178,12 +1178,12 @@ export default function Auth() {
       {/* ============================================================ */}
       {activationState.isOpen && createPortal(
         <div className="shm-auth fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-[#050D20]/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="activation-title">
-          <div className="shm-fade-in my-auto w-full max-w-[440px] rounded-[24px] bg-white p-7 text-[#0B1B3A] shadow-[0_24px_64px_-16px_rgba(5,13,32,0.5)] sm:p-9">
+          <div className="shm-fade-in my-auto w-full max-w-[440px] rounded-[24px] bg-white p-7 text-[#071F44] shadow-[0_24px_64px_-16px_rgba(5,13,32,0.5)] sm:p-9">
             <StepIcon><KeyRound size={20} /></StepIcon>
             <Eyebrow>Account activation</Eyebrow>
             <h3 id="activation-title" className="shm-h2 mt-2">Set your password</h3>
             <p className="shm-lede mt-2">
-              Welcome, <span className="font-semibold text-[#0B1B3A]">{activationState.user?.fullName || 'Employee'}</span>. Create a permanent password to activate your account. This device will be bound to your profile.
+              Welcome, <span className="font-semibold text-[#071F44]">{activationState.user?.fullName || 'Employee'}</span>. Create a permanent password to activate your account. This device will be bound to your profile.
             </p>
 
             {(error || success) && (

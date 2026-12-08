@@ -10,18 +10,18 @@ export const THEMES = {
     id: 'shm',
     name: 'SHM Brand',
     subtitle: 'Navy & Royal Blue',
-    primary: '#1560D0',
-    hover: '#0F4FB0',
+    primary: '#0C62B4',
+    hover: '#0A4E92',
     light: '#EAF2FD',
     border: '#A9C9F2',
-    text: '#0F4FB0',
-    badge: 'bg-[#EAF2FD] text-[#0F4FB0] border-[#C9DCF6] shadow-blue-100',
-    navActive: 'bg-gradient-to-r from-[#0A1B3D] to-[#1560D0] text-white shadow-lg shadow-[#1560D0]/25',
-    btnPrimary: 'bg-gradient-to-r from-[#0A1B3D] to-[#1560D0] hover:from-[#13306E] hover:to-[#2B8BE6] text-white shadow-lg shadow-[#1560D0]/30',
-    swatch: 'bg-gradient-to-r from-[#0A1B3D] to-[#1560D0]',
-    gradient: 'linear-gradient(135deg, #0A1B3D 0%, #13306E 45%, #1560D0 100%)',
-    glow: 'rgba(21, 96, 208, 0.28)',
-    ring: 'focus:ring-blue-200 focus:border-[#1560D0]'
+    text: '#0A4E92',
+    badge: 'bg-[#EAF2FD] text-[#0A4E92] border-[#C9DCF6] shadow-brand-100',
+    navActive: 'bg-gradient-to-r from-[#071F44] to-[#0C62B4] text-white shadow-lg shadow-[#0C62B4]/25',
+    btnPrimary: 'bg-gradient-to-r from-[#071F44] to-[#0C62B4] hover:from-[#0B2C5E] hover:to-[#0F77D2] text-white shadow-lg shadow-[#0C62B4]/30',
+    swatch: 'bg-gradient-to-r from-[#071F44] to-[#0C62B4]',
+    gradient: 'linear-gradient(135deg, #071F44 0%, #0B2C5E 45%, #0C62B4 100%)',
+    glow: 'rgba(12, 98, 180, 0.28)',
+    ring: 'focus:ring-brand-200 focus:border-[#0C62B4]'
   }
 };
 

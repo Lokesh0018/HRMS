@@ -48,6 +48,7 @@ const NavItem = memo(({
       onClick={onItemClick}
       aria-current={isCurrentActive ? 'page' : undefined}
       className={`shm-nav-item cursor-pointer select-none ${isCurrentActive ? 'is-active' : ''}`}
+      data-tip={`${label}${badge > 0 ? ` · ${badge}` : ''}`}
     >
       <span className="relative flex shrink-0">
         <Icon size={19} className="shm-nav-icon" aria-hidden="true" />
@@ -56,7 +57,6 @@ const NavItem = memo(({
       <span className="shm-fade-label min-w-0 flex-1 truncate">{label}</span>
       {badge > 0 && <span className="shm-nav-count" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>}
       {badge > 0 && <span className="sr-only">, {badge} pending</span>}
-      <span className="shm-nav-tip" role="tooltip">{label}{badge > 0 ? ` · ${badge}` : ''}</span>
     </NavLink>
   );
 });
@@ -218,6 +218,16 @@ export default function Layout() {
   }, [user?.role]);
 
   const attention = useAttentionCounts(user?.role);
+
+  // Rail tooltip: rendered outside the scrolling nav (fixed) so it is never clipped
+  const [railTip, setRailTip] = useState(null);
+  const showRailTip = (e) => {
+    const item = e.target.closest?.('.shm-nav-item');
+    if (!item || !isCollapsed || !window.matchMedia('(min-width: 768px)').matches) return;
+    const b = item.getBoundingClientRect();
+    setRailTip({ label: item.dataset.tip, top: b.top + b.height / 2, left: b.right + 14 });
+  };
+  const hideRailTip = () => setRailTip(null);
   const isDashboard = location.pathname === '/admin/overview' || location.pathname === '/admin/dashboard' || location.pathname === '/overview';
 
   const handleNavItemClick = () => {
@@ -230,7 +240,7 @@ export default function Layout() {
         role="status"
         aria-label="Loading SHM HRMS"
         className="relative flex h-screen w-full items-center justify-center overflow-hidden"
-        style={{ background: 'radial-gradient(130% 130% at 50% 30%,#13284d 0%,#0B1B3A 45%,#060f20 100%)' }}
+        style={{ background: 'radial-gradient(130% 130% at 50% 30%,#13284d 0%,#071F44 45%,#060f20 100%)' }}
       >
         <style>{`
           .shm-stage{position:relative;width:132px;height:132px;display:grid;place-items:center}
@@ -337,12 +347,12 @@ export default function Layout() {
       {/* ================= SIDEBAR ================= */}
       <aside
         aria-label="Primary navigation"
-        className={`shm-side fixed inset-y-0 left-0 z-50 flex flex-col shadow-2xl select-none md:relative md:translate-x-0 md:rounded-[22px] md:shadow-[0_18px_40px_-20px_rgba(32,33,42,0.55)] ${
+        className={`shm-side fixed inset-y-0 left-0 z-50 flex flex-col shadow-2xl select-none md:relative md:translate-x-0 md:rounded-[22px] md:shadow-[0_18px_40px_-18px_rgba(7,31,68,0.65)] ${
           isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         } ${isCollapsed ? 'is-collapsed' : ''}`}
       >
         {/* Brand */}
-        <div className="shm-side-brand relative flex h-16 shrink-0 items-center justify-between gap-2 border-b border-white/[0.08]">
+        <div className="shm-side-brand relative flex h-16 shrink-0 items-center justify-between gap-2 border-b border-white/[0.18]">
           <button
             type="button"
             onClick={() => {
@@ -360,13 +370,13 @@ export default function Layout() {
             </span>
             <span className="shm-fade-label min-w-0 leading-tight">
               <span className="block truncate font-display text-[14px] font-semibold tracking-tight text-white">SHM Technologies</span>
-              <span className="block truncate text-xs text-[#8EA0BE]">{role === 'Admin' ? 'Administrator' : role} workspace</span>
+              <span className="block truncate text-xs text-white/75">{role === 'Admin' ? 'Administrator' : role} workspace</span>
             </span>
           </button>
           {/* Phones: close the drawer */}
           <button
             type="button"
-            className="shm-icon-btn shm-close-mobile h-9 w-9 shrink-0 text-[#8EA0BE] hover:bg-white/10 hover:text-white cursor-pointer"
+            className="shm-icon-btn shm-close-mobile h-9 w-9 shrink-0 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
             onClick={() => setIsMobileMenuOpen(false)}
             aria-label="Close navigation menu"
           >
@@ -375,7 +385,7 @@ export default function Layout() {
           {/* Desktop: collapse the sidebar (hidden once collapsed; the logo expands it again) */}
           <button
             type="button"
-            className="shm-icon-btn shm-side-collapse h-8 w-8 shrink-0 text-[#8EA0BE] hover:bg-white/10 hover:text-white cursor-pointer"
+            className="shm-icon-btn shm-side-collapse h-8 w-8 shrink-0 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
             onClick={() => setSidebarCollapsed(true)}
             aria-label="Collapse sidebar"
             aria-expanded={true}
@@ -386,7 +396,8 @@ export default function Layout() {
         </div>
 
         {/* Navigation */}
-        <nav ref={sidebarNavRef} aria-label="Main" className="shm-side-scroll flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-3 py-3">
+        <nav ref={sidebarNavRef} aria-label="Main" className="shm-side-scroll flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-3 py-3"
+          onMouseOver={showRailTip} onMouseLeave={hideRailTip} onFocus={showRailTip} onBlur={hideRailTip} onScroll={hideRailTip}>
           <SectionLabel>Workspace</SectionLabel>
 
           {isAdmin && nav({ to: '/admin/overview', aliases: ['/admin/dashboard', '/overview'], icon: LayoutDashboard, label: 'Overview' })}
@@ -423,13 +434,13 @@ export default function Layout() {
         </nav>
 
         {/* User */}
-        <div className="shrink-0 border-t border-white/[0.08] p-3">
+        <div className="shrink-0 border-t border-white/[0.18] p-3">
           <div className={`shm-user-card flex items-center gap-3 rounded-lg p-1.5 ${isCollapsed ? 'md:flex-col md:gap-2' : ''}`}>
             <button type="button" onClick={goProfile} className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left cursor-pointer ${isCollapsed ? 'md:flex-none md:justify-center md:gap-0' : ''}`} title="View my profile">
               <span className="shrink-0">{avatar(isCollapsed ? 'h-10 w-10' : 'h-8 w-8', 'rounded-full ring-2 ring-white/10')}</span>
               <span className="shm-fade-label min-w-0 leading-tight">
                 <span className="block truncate text-[13px] font-semibold text-white">{user.full_name}</span>
-                <span className="block truncate text-xs text-[#8EA0BE]">{user.employee_id || user.role}</span>
+                <span className="block truncate text-xs text-white/75">{user.employee_id || user.role}</span>
               </span>
             </button>
             <button
@@ -437,13 +448,17 @@ export default function Layout() {
               onClick={(e) => { e.stopPropagation(); logout(); }}
               aria-label="Sign out"
               title="Sign out"
-              className="shm-icon-btn h-8 w-8 shrink-0 text-[#8EA0BE] hover:bg-white/10 hover:text-white cursor-pointer"
+              className="shm-icon-btn h-8 w-8 shrink-0 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
             >
               <LogOut size={17} />
             </button>
           </div>
         </div>
       </aside>
+
+      {railTip && isCollapsed && (
+        <div className="shm-rail-tip" style={{ top: railTip.top, left: railTip.left }} aria-hidden="true">{railTip.label}</div>
+      )}
 
       {/* ================= MAIN ================= */}
       <div className="shm-workspace relative z-10 flex h-full min-w-0 flex-1 flex-col overflow-hidden md:rounded-[26px]">

@@ -1,7 +1,7 @@
 /* ==========================================================================
    SHM Auth — "SHM Enterprise Workspace"
    53 / 47 split: navy brand environment (left) + light auth workspace (right).
-     Navy   #07152F  #0B1B3A  #102C55   Blue  #174A91  #246BDE  #A9D0FF
+     Navy   #04132C  #071F44  #102C55   Blue  #174A91  #0C62B4  #A9D0FF
      Surface #F7F9FD   Text #10213F   Muted #71809A   Border #DCE5F2
    Spacing follows a 4/8px rhythm. `shm-short:` (max-height 720px) lives in index.css.
    ========================================================================== */
@@ -20,8 +20,8 @@
   background:
     radial-gradient(55% 40% at 18% 28%, rgba(23, 74, 145, 0.45) 0%, rgba(23, 74, 145, 0) 72%),
     radial-gradient(60% 45% at 55% 72%, rgba(36, 107, 222, 0.2) 0%, rgba(36, 107, 222, 0) 70%),
-    linear-gradient(165deg, #0B1B3A 0%, #0A1834 40%, #07152F 100%);
-  background-color: #07152F;
+    linear-gradient(165deg, #071F44 0%, #0A1834 40%, #04132C 100%);
+  background-color: #04132C;
   isolation: isolate;
 }
 /* Fine seam where the two halves meet */
@@ -124,7 +124,7 @@
   text-transform: uppercase;
   color: rgba(195, 209, 232, 0.66);
 }
-.shm-brand-tagline span[aria-hidden] { color: #246BDE; }
+.shm-brand-tagline span[aria-hidden] { color: #0C62B4; }
 
 /* ---------- Employee lifecycle visual (own grid row) ----------
    Loop (6s, after a 1.4s entrance): the progress light runs the rail linearly for
@@ -356,7 +356,7 @@
 .shm-mhead {
   background:
     radial-gradient(70% 120% at 100% 0%, rgba(23, 74, 145, 0.6) 0%, rgba(23, 74, 145, 0) 65%),
-    linear-gradient(165deg, #0B1B3A 0%, #07152F 100%);
+    linear-gradient(165deg, #071F44 0%, #04132C 100%);
 }
 .shm-mhead .shm-bg-blob { animation: none; }
 .shm-auth .shm-h1-mobile {
@@ -384,7 +384,7 @@
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.03em;
-  color: #0B1B3A;
+  color: #071F44;
 }
 @media (min-width: 640px) { .shm-auth .shm-h2 { font-size: 2.125rem; } } /* 34px */
 @media (min-width: 1280px) and (min-height: 860px) { .shm-auth .shm-h2 { font-size: 2.25rem; } } /* 36px */
@@ -423,7 +423,7 @@
 }
 .shm-step-icon.is-sm { width: 2.25rem; height: 2.25rem; margin-bottom: 0; border-radius: 0.625rem; }
 .shm-step-icon.is-blue {
-  color: #246BDE;
+  color: #0C62B4;
   background: linear-gradient(160deg, #F4F8FF 0%, #E6EFFD 100%);
   box-shadow: inset 0 0 0 1px #D6E4FA, inset 0 1px 0 #FFFFFF, 0 6px 14px -8px rgba(36, 107, 222, 0.45);
 }
@@ -432,7 +432,7 @@
 
 .shm-divider { border-top: 1px solid #E5EAF2; }
 .shm-link {
-  color: #246BDE;
+  color: #0C62B4;
   font-weight: 600;
   text-decoration: underline;
   text-decoration-color: transparent;
@@ -460,7 +460,7 @@
 .shm-field:hover:not(:disabled):not(:focus) { border-color: #C2CFE3; }
 .shm-field:focus {
   outline: none;
-  border-color: #246BDE;
+  border-color: #0C62B4;
   box-shadow: 0 0 0 4px rgba(36, 107, 222, 0.11);
 }
 .shm-field:disabled {
@@ -505,10 +505,10 @@
   pointer-events: none;
   transition: color 180ms ease, background-color 180ms ease;
 }
-.shm-fieldwrap:focus-within .shm-field-icon { color: #246BDE; background: #E9F1FD; }
+.shm-fieldwrap:focus-within .shm-field-icon { color: #0C62B4; background: #E9F1FD; }
 .shm-fieldwrap:has([aria-invalid="true"]) .shm-field-icon { color: #D9534A; background: #FEF3F2; }
 .shm-auth .shm-fieldwrap .shm-label { transition: color 180ms ease; }
-.shm-auth .shm-fieldwrap:focus-within .shm-label { color: #246BDE; }
+.shm-auth .shm-fieldwrap:focus-within .shm-label { color: #0C62B4; }
 
 /* Password visibility icon cross-fade */
 .shm-eye { position: relative; display: inline-flex; width: 18px; height: 18px; }
@@ -539,11 +539,11 @@
   cursor: pointer;
   transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, background-size 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-.shm-check:hover:not(:disabled) { border-color: #246BDE; background-color: #F3F7FE; }
+.shm-check:hover:not(:disabled) { border-color: #0C62B4; background-color: #F3F7FE; }
 .shm-check:checked,
 .shm-check:checked:hover:not(:disabled) {
-  border-color: #246BDE;
-  background-color: #246BDE;
+  border-color: #0C62B4;
+  background-color: #0C62B4;
   background-size: 0.78rem 0.78rem;
 }
 .shm-check:focus-visible { outline: none; box-shadow: 0 0 0 4px rgba(36, 107, 222, 0.22); }
@@ -570,7 +570,7 @@
   overflow: hidden;
   isolation: isolate;
   color: #fff;
-  background: linear-gradient(180deg, #102C55 0%, #07152F 100%);
+  background: linear-gradient(180deg, #102C55 0%, #04132C 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 1px 2px rgba(7, 21, 47, 0.25),
@@ -610,7 +610,7 @@
 }
 
 .shm-btn-secondary {
-  color: #0B1B3A;
+  color: #071F44;
   background: #fff;
   box-shadow: inset 0 0 0 1px #DCE5F2, 0 1px 2px rgba(11, 27, 58, 0.04);
   transition: background-color 180ms ease, box-shadow 180ms ease;
@@ -618,7 +618,7 @@
 .shm-btn-secondary:hover { background: #F7F9FD; box-shadow: inset 0 0 0 1px #C4D1E4, 0 1px 2px rgba(11, 27, 58, 0.06); }
 
 .shm-focus:focus-visible {
-  outline: 2px solid #246BDE;
+  outline: 2px solid #0C62B4;
   outline-offset: 2px;
 }
 
@@ -636,7 +636,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(90deg, #174A91, #246BDE);
+  background: linear-gradient(90deg, #174A91, #0C62B4);
   transform: scaleX(0);
   transform-origin: left center;
   transition: transform 420ms cubic-bezier(0.22, 0.8, 0.24, 1) 120ms;
@@ -654,7 +654,7 @@
   font-size: 1.5rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  caret-color: #246BDE;
+  caret-color: #0C62B4;
 }
 .shm-otp-cell.is-filled { border-color: #A9C8F2; background: #F7F9FD; }
 .shm-otp-cell:disabled { opacity: 0.6; cursor: not-allowed; }

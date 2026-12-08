@@ -106,13 +106,13 @@ export default function UpdatePassword() {
     <div className="flex min-h-screen bg-slate-950 font-sans items-center justify-center p-4 relative overflow-hidden">
       
       {/* Ambient background glow */}
-      <div className="absolute -top-40 -left-40 w-96 h-96 rounded-full bg-blue-600/15 blur-3xl pointer-events-none"></div>
-      <div className="absolute -bottom-40 -right-40 w-96 h-96 rounded-full bg-cyan-500/15 blur-3xl pointer-events-none"></div>
+      <div className="absolute -top-40 -left-40 w-96 h-96 rounded-full bg-brand-500/15 blur-3xl pointer-events-none"></div>
+      <div className="absolute -bottom-40 -right-40 w-96 h-96 rounded-full bg-brand-400/15 blur-3xl pointer-events-none"></div>
 
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl text-white relative z-10">
         
         <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 bg-cyan-500/10 border border-cyan-500/30 rounded-2xl text-cyan-400">
+          <div className="p-3 bg-brand-400/10 border border-brand-400/30 rounded-2xl text-brand-300">
             <KeyRound size={24} />
           </div>
           <div>
@@ -123,7 +123,7 @@ export default function UpdatePassword() {
 
         {verifying ? (
           <div className="py-12 flex flex-col items-center justify-center gap-3 text-slate-400 text-xs font-semibold">
-            <Loader2 size={24} className="animate-spin text-cyan-400" />
+            <Loader2 size={24} className="animate-spin text-brand-300" />
             <span>Validating secure reset token...</span>
           </div>
         ) : !tokenValid ? (
@@ -140,7 +140,7 @@ export default function UpdatePassword() {
 
             <Link
               to="/auth"
-              className="w-full py-3.5 bg-slate-800 hover:bg-slate-700 text-cyan-400 font-bold rounded-2xl text-xs flex items-center justify-center gap-2 border border-slate-700 transition-all cursor-pointer"
+              className="w-full py-3.5 bg-slate-800 hover:bg-slate-700 text-brand-300 font-bold rounded-2xl text-xs flex items-center justify-center gap-2 border border-slate-700 transition-all cursor-pointer"
             >
               <ArrowLeft size={16} />
               <span>Return to Login / Request New Link</span>
@@ -151,7 +151,7 @@ export default function UpdatePassword() {
             {targetUser && (
               <div className="p-3 bg-slate-800/80 rounded-2xl border border-slate-700/80 text-xs space-y-1">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Target Account</span>
-                <p className="font-bold text-cyan-300">{targetUser.fullName || targetUser.email}</p>
+                <p className="font-bold text-brand-200">{targetUser.fullName || targetUser.email}</p>
                 <p className="text-[11px] text-slate-400 font-mono">{targetUser.email}</p>
               </div>
             )}
@@ -178,7 +178,7 @@ export default function UpdatePassword() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Min 8 chars (1 upper, 1 digit, 1 symbol)"
-                    className="w-full bg-slate-800 border border-slate-700 focus:border-cyan-500 rounded-2xl pl-11 pr-11 py-3.5 text-sm outline-none text-white placeholder:text-slate-500 font-mono"
+                    className="w-full bg-slate-800 border border-slate-700 focus:border-brand-400 rounded-2xl pl-11 pr-11 py-3.5 text-sm outline-none text-white placeholder:text-slate-500 font-mono"
                   />
                   <button
                     type="button"
@@ -202,7 +202,7 @@ export default function UpdatePassword() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter identical password"
-                    className="w-full bg-slate-800 border border-slate-700 focus:border-cyan-500 rounded-2xl pl-11 pr-11 py-3.5 text-sm outline-none text-white placeholder:text-slate-500 font-mono"
+                    className="w-full bg-slate-800 border border-slate-700 focus:border-brand-400 rounded-2xl pl-11 pr-11 py-3.5 text-sm outline-none text-white placeholder:text-slate-500 font-mono"
                   />
                   <button
                     type="button"
@@ -217,7 +217,7 @@ export default function UpdatePassword() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3.5 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 disabled:opacity-50 text-white font-bold rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-cyan-950/50 cursor-pointer transition-all mt-2"
+                className="w-full py-3.5 bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-400 hover:to-brand-400 disabled:opacity-50 text-white font-bold rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg shadow-brand-950/50 cursor-pointer transition-all mt-2"
               >
                 {loading ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
                 <span>Save & Activate New Password</span>

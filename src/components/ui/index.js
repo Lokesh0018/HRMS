@@ -13,5 +13,5 @@ export {
   Field, Input, Select, Textarea,
   Modal, Toolbar, Meter,
 } from './data';
-export { TickMeter, ColumnChart, RingChart, StackColumn, LineArea, MiniBars, CountUp } from './charts';
+export { TickMeter, ColumnChart, RingChart, StackColumn, LineArea, MiniBars, CountUp, RingPanel } from './charts';
 export { CHART } from './tokens';

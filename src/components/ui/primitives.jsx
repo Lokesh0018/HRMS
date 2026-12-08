@@ -188,7 +188,7 @@ export function Segmented({ options, value, onChange, label, size = 'md', fluid 
               'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
               size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
               fluid && 'flex-1',
-              on ? 'bg-surface text-ink shadow-[0_1px_3px_rgba(32,33,42,0.08)]' : 'text-ink-3 hover:text-ink'
+              on ? 'bg-surface text-ink shadow-[0_1px_3px_rgba(7,31,68,0.08)]' : 'text-ink-3 hover:text-ink'
             )}
           >
             {o.icon && React.createElement(o.icon, { size: 14, 'aria-hidden': true })}

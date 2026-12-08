@@ -13,7 +13,7 @@ import { ProtectedAvatar } from '../../utils/fileClient';
 import {
   PageHeader, Card, CardHeader, CardBody, CardFooter, StatCard, Button, Badge, Segmented,
   EmptyState, ErrorState, SkeletonRows, Skeleton, cn,
-  TickMeter, ColumnChart, RingChart, LineArea, MiniBars, CountUp, CHART
+  TickMeter, ColumnChart, RingPanel, LineArea, MiniBars, CountUp, CHART
 } from '../../components/ui';
 import './adminCharts.css';
 
@@ -23,12 +23,12 @@ import './adminCharts.css';
 /* ------------------------------------------------------------------ */
 
 const C = {
-  navy: '#071A36',
-  ocean: '#102E59',
-  royal: '#2463A9',
-  electric: '#438BFF',
-  royal300: '#8DB8FF',
-  frost: '#DCEBFA',
+  navy: '#071F44',
+  ocean: '#0B2C5E',
+  royal: '#0C62B4',
+  electric: '#0F77D2',
+  royal300: '#9CC3EC',
+  frost: '#E1ECFA',
   gold: '#B38700',
   grid: '#E3ECF7',
   axis: '#D9E5F3',
@@ -146,6 +146,40 @@ function PersonAvatar({ src, name, size = 'h-8 w-8' }) {
 /* ------------------------------------------------------------------ */
 
 // Smooth path through points (Catmull-Rom -> cubic Bézier), clamped to the plot box
+/** Card title row: title + muted caption, optional arrow link or right-side content. */
+function CardTop({ id, title, caption, to, linkLabel, right, dark = false }) {
+  return (
+    <div className="relative flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h2 id={id} className={cn('text-base font-medium tracking-[-0.01em]', dark ? 'text-white' : 'text-ink')}>{title}</h2>
+        {caption && <p className={cn('mt-0.5 truncate text-[13px]', dark ? 'text-white/60' : 'text-ink-4')}>{caption}</p>}
+      </div>
+      {right}
+      {to && (
+        <Link to={to} aria-label={linkLabel}
+          className={cn('shm-arrow flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
+            dark ? 'border-white/20 text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-white' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink focus-visible:outline-brand-500')}>
+          <ArrowRight size={15} aria-hidden="true" />
+        </Link>
+      )}
+    </div>
+  );
+}
+
+/** Small swatch legend under a chart. */
+function MeterLegend({ items, className }) {
+  return (
+    <ul className={cn('mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-3', className)} aria-hidden="true">
+      {items.map((it) => (
+        <li key={it.label} className="flex items-center gap-1.5">
+          <span className={cn('h-2.5 w-2.5 rounded-[4px]', it.hatch && 'shm-hatch')} style={it.hatch ? undefined : { background: it.color }} />
+          {it.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Header tools (search, notifications, profile) supplied by the layout; shown in the greeting row on desktop. */
 function DashboardTools({ extra }) {
   const ctx = useOutletContext() || {};
@@ -524,17 +558,16 @@ export default function AdminOverview() {
   const roleRing = roleSegments.map((s, i) => ({ ...s, label: s.key === 'Staff' ? 'Staff' : s.label, color: [CHART.charcoal, CHART.cyan, CHART.blue, CHART.light][i] }));
   const dash = (v) => (initialLoad ? '—' : v);
   const cardTitle = 'text-base font-medium tracking-[-0.01em] text-ink';
-  const pill = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums';
 
   return (
-    <div className="flex flex-col gap-5 pb-4">
+    <div className="flex flex-col gap-6 pb-4">
 
       {/* ================= Greeting row (reference: serif greeting + tools) ================= */}
       <section className="shm-rise relative z-20 flex flex-col gap-4 md:flex-row md:items-start md:justify-between" aria-labelledby="ov-hero-title">
         <div className="min-w-0">
           <h1 id="ov-hero-title" className="font-serif text-[30px] font-medium leading-tight text-ink sm:text-[36px]">{greeting}, {firstName}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-3">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-surface text-warning-600 shadow-[0_1px_2px_rgba(32,33,42,0.06)]" aria-hidden="true"><DaytimeIcon size={14} /></span>
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-surface text-warning-600 shadow-[0_1px_2px_rgba(7,31,68,0.06)]" aria-hidden="true"><DaytimeIcon size={14} /></span>
             Your workforce at a glance · {todayLabel}
             {todayHoliday && <span className="ml-2 text-warning-700">· {todayHoliday.name || 'Holiday'}, check-ins not counted</span>}
           </p>
@@ -542,7 +575,7 @@ export default function AdminOverview() {
         <DashboardTools
           extra={
             <button type="button" onClick={refresh} disabled={refreshing} aria-busy={refreshing}
-              className="flex h-11 cursor-pointer items-center gap-2.5 rounded-full border border-line bg-surface pl-3 pr-4 text-left shadow-[0_1px_2px_rgba(32,33,42,0.04)] transition-colors hover:border-line-strong disabled:cursor-wait"
+              className="flex h-11 cursor-pointer items-center gap-2.5 rounded-full border border-line bg-surface pl-3 pr-4 text-left shadow-[0_1px_2px_rgba(7,31,68,0.04)] transition-colors hover:border-line-strong disabled:cursor-wait"
               aria-label={refreshing ? 'Syncing dashboard' : `Sync now. Last sync ${timeAgo(lastUpdated, now)}`}>
               <RefreshCw size={17} className={cn('text-ink-3', refreshing && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
               <span className="leading-tight">
@@ -561,134 +594,106 @@ export default function AdminOverview() {
       </section>
 
       {/* ================= Reference grid: 2 analytic columns + feature column ================= */}
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(280px,0.78fr)]">
-        <div className="shm-stagger grid grid-cols-1 gap-5 md:grid-cols-2 xl:col-span-2">
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(280px,0.78fr)]">
+        <div className="shm-stagger grid grid-cols-1 gap-6 md:grid-cols-2 xl:col-span-2">
 
-          {/* Attendance rate — tick meter (Delivery Rate) */}
-          <Card as="section" className="shm-hover p-5 sm:p-6" aria-labelledby="ov-rate">
-            <div className="flex items-start justify-between gap-3">
-              <h2 id="ov-rate" className={cardTitle}>Attendance rate</h2>
-              <Link to="/admin/attendance" className="shm-arrow rounded-md p-1 text-ink-4 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500" aria-label="Open attendance log"><ArrowRight size={16} /></Link>
-            </div>
+          {/* Attendance rate — tick meter */}
+          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-rate">
+            <CardTop id="ov-rate" title="Attendance rate" caption={todayHoliday ? 'Holiday today' : 'Today'} to="/admin/attendance" linkLabel="Open attendance log" />
             {errors.attendance ? <ErrorState title="Couldn’t load attendance" onRetry={refresh} className="py-4" /> : (
               <>
-                <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <p className="font-serif text-[34px] leading-none text-ink tabular-nums">{initialLoad ? '—' : <CountUp value={attendanceRate} format={(n) => `${Math.round(n)}%`} />}</p>
-                  {!initialLoad && <span className={cn(pill, 'bg-brand-50 text-brand-500')}><TrendingUp size={12} aria-hidden="true" />{presentCount}/{activeEmployeesCount}</span>}
-                  <span className="ml-auto text-sm text-ink-3">{dash(`${notInPct}% not in`)}</span>
+                <div className="mt-5 flex items-end justify-between gap-3">
+                  <p className="font-serif text-[38px] leading-none text-ink tabular-nums">{initialLoad ? '—' : <CountUp value={attendanceRate} format={(n) => `${Math.round(n)}%`} />}</p>
+                  <p className="pb-1 text-right text-sm text-ink-3">{dash(<><span className="font-medium text-ink">{presentCount}</span> of {activeEmployeesCount} in</>)}</p>
                 </div>
-                <TickMeter className="mt-5" ticks={44} total={Math.max(1, activeEmployeesCount)}
-                  segments={[{ value: onTimeCount, color: CHART.cyan }, { value: lateCount, color: CHART.blue }]}
+                <TickMeter className="mt-5" ticks={44} total={Math.max(1, activeEmployeesCount)} unit="people" restLabel="Not in yet"
+                  segments={[{ label: 'On time', value: onTimeCount, color: CHART.cyan }, { label: 'Late', value: lateCount, color: CHART.blue }]}
                   label={`${onTimeCount} on time, ${lateCount} late, of ${activeEmployeesCount} active employees`} />
+                <MeterLegend items={[{ label: 'On time', color: CHART.cyan }, { label: 'Late', color: CHART.blue }, { label: 'Not in', color: CHART.grey }]} />
               </>
             )}
           </Card>
 
-          {/* Pending approvals — tick meter by type (Campaigns) */}
-          <Card as="section" className="shm-hover p-5 sm:p-6" aria-labelledby="ov-appr">
-            <div className="flex items-start justify-between gap-3">
-              <h2 id="ov-appr" className={cardTitle}>Pending approvals</h2>
-              <Link to="/admin/requests" className="shm-arrow rounded-md p-1 text-ink-4 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500" aria-label="Open requests"><ArrowRight size={16} /></Link>
-            </div>
+          {/* Pending approvals — tick meter by type */}
+          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-appr">
+            <CardTop id="ov-appr" title="Pending approvals" caption="Awaiting a decision" to="/admin/requests" linkLabel="Open requests" />
             {queueErrors && !initialLoad ? <ErrorState title="Some requests couldn’t be loaded" onRetry={refresh} className="py-4" /> : (
               <>
-                <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <p className="font-serif text-[34px] leading-none text-ink tabular-nums">{initialLoad ? '—' : <CountUp value={totalPendingApprovals} />}</p>
-                  {!initialLoad && <span className={cn(pill, 'bg-brand-50 text-brand-500')}>{leaveRequests.length} leave</span>}
-                  <span className="ml-auto text-sm text-ink-3">{dash(`${attendanceRequests.length} attendance${isAdmin ? ` · ${fieldVisitRequests.length} field` : ''}`)}</span>
+                <div className="mt-5 flex items-end justify-between gap-3">
+                  <p className="font-serif text-[38px] leading-none text-ink tabular-nums">{initialLoad ? '—' : <CountUp value={totalPendingApprovals} />}</p>
+                  <p className="pb-1 text-right text-sm text-ink-3">{dash(totalPendingApprovals > 0 ? 'requests waiting' : 'All caught up')}</p>
                 </div>
-                <TickMeter className="mt-5" ticks={44} total={Math.max(10, pendingQueueTotal * 2)}
-                  segments={[{ value: leaveRequests.length, color: CHART.blue }, { value: attendanceRequests.length, color: CHART.cyan }, { value: fieldVisitRequests.length, color: CHART.charcoal }]}
+                <TickMeter className="mt-5" ticks={44} total={Math.max(1, pendingQueueTotal)} unit="requests"
+                  segments={[
+                    { label: 'Leave', value: leaveRequests.length, color: CHART.blue },
+                    { label: 'Attendance', value: attendanceRequests.length, color: CHART.cyan },
+                    { label: 'Field visits', value: fieldVisitRequests.length, color: CHART.charcoal }
+                  ]}
                   label={`${leaveRequests.length} leave, ${attendanceRequests.length} attendance and ${fieldVisitRequests.length} field-visit requests pending`} />
+                <MeterLegend items={[{ label: 'Leave', color: CHART.blue }, { label: 'Attendance', color: CHART.cyan }, ...(isAdmin ? [{ label: 'Field', color: CHART.charcoal }] : [])]} />
               </>
             )}
           </Card>
 
-          {/* Today's attendance — ring + breakdown (feature) */}
-          <Card as="section" className="shm-hover p-5 sm:p-6" aria-labelledby="ov-today">
-            <div className="flex items-start justify-between gap-3">
-              <h2 id="ov-today" className={cardTitle}>Today’s attendance</h2>
-              <Badge tone={isConnected ? 'success' : 'neutral'} dot pulse={isConnected} size="xs">{isConnected ? 'Live' : 'Paused'}</Badge>
-            </div>
+          {/* Today's attendance — ring + legend (linked hover) */}
+          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-today">
+            <CardTop id="ov-today" title="Today’s attendance" caption={`${activeEmployeesCount} active employees`}
+              right={<span className="flex items-center gap-1.5 text-xs text-ink-3"><span className={cn('h-1.5 w-1.5 rounded-full', isConnected ? 'bg-success-600' : 'bg-ink-4')} aria-hidden="true" />{isConnected ? 'Live' : 'Paused'}</span>} />
             {errors.attendance ? <ErrorState title="Couldn’t load attendance" onRetry={refresh} className="py-4" />
               : initialLoad ? <Skeleton className="mt-5 h-40 w-full" />
               : (
-                <div className="mt-5 flex flex-col items-center gap-5 sm:flex-row md:flex-col xl:flex-row">
-                  <RingChart size={140} thickness={15} segments={ringSegments} label={`${presentCount} of ${activeEmployeesCount} present`}
-                    center={<><span className="font-serif text-[26px] leading-none text-ink"><CountUp value={attendanceRate} format={(n) => `${Math.round(n)}%`} /></span><span className="mt-1 text-[11px] text-ink-3">present</span></>} />
-                  <dl className="w-full min-w-0 flex-1 space-y-2.5 text-sm">
-                    {[
-                      { k: 'Present', v: presentCount, c: null },
-                      ...ringSegments.map((s) => ({ k: s.label, v: s.value, c: s.color })),
-                      { k: 'Total active', v: activeEmployeesCount, c: null }
-                    ].map((x) => (
-                      <div key={x.k} className="flex items-center justify-between gap-3">
-                        <dt className="flex min-w-0 items-center gap-2 text-ink-2">
-                          <span className={cn('h-2 w-2 shrink-0 rounded-full', !x.c && 'border border-ink-4')} style={x.c ? { background: x.c } : undefined} aria-hidden="true" />
-                          <span className="truncate">{x.k}</span>
-                        </dt>
-                        <dd className="font-medium tabular-nums text-ink">{x.v}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
+                <RingPanel className="mt-6 sm:flex-row md:flex-col xl:flex-row" segments={ringSegments} label={`${presentCount} of ${activeEmployeesCount} present`}
+                  extraRows={[{ key: 'present', label: 'Present', value: presentCount }]}
+                  center={<><span className="font-serif text-[26px] leading-none text-ink"><CountUp value={attendanceRate} format={(n) => `${Math.round(n)}%`} /></span><span className="mt-1 text-[11px] text-ink-3">present</span></>} />
               )}
           </Card>
 
-          {/* Workforce distribution — ring with % pills (Messages by Type) */}
-          <Card as="section" className="shm-hover p-5 sm:p-6" aria-labelledby="ov-dist">
-            <div className="flex items-start justify-between gap-3">
-              <h2 id="ov-dist" className={cardTitle}>Workforce by role</h2>
-              <span className="rounded-full border border-line px-2.5 py-0.5 text-xs text-ink-3">{totalEmployeesCount} people</span>
-            </div>
+          {/* Workforce by role — ring + legend (linked hover) */}
+          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-dist">
+            <CardTop id="ov-dist" title="Workforce by role" caption={joinedThisMonth > 0 ? `${totalEmployeesCount} people · +${joinedThisMonth} in ${monthName}` : `${totalEmployeesCount} people`} to="/admin/employees" linkLabel="Open employee directory" />
             {errors.employees ? <ErrorState title="Couldn’t load employees" onRetry={refresh} className="py-4" />
               : initialLoad ? <Skeleton className="mt-5 h-40 w-full" />
               : roleTotal === 0 ? <EmptyState compact icon={PieChart} title="No employees yet" description="Role distribution appears once people are onboarded." />
               : (
-                <div className="mt-5 flex flex-col items-center gap-5 sm:flex-row md:flex-col xl:flex-row">
-                  <RingChart size={140} thickness={15} segments={roleRing} label={`Workforce by role, ${roleTotal} people`} />
-                  <ul className="w-full min-w-0 flex-1 space-y-3 text-sm">
-                    {roleRing.map((s) => (
-                      <li key={s.key} className="flex items-center justify-between gap-3">
-                        <span className="flex min-w-0 items-center gap-2 text-ink-2"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: s.color }} aria-hidden="true" /><span className="truncate">{s.label}</span></span>
-                        <span className="flex items-center gap-2">
-                          <span className={cn(pill, 'bg-subtle text-ink-3')}>{pct(s.value, roleTotal)}%</span>
-                          <span className="w-6 text-right font-medium tabular-nums text-ink">{s.value}</span>
-                        </span>
-                      </li>
-                    ))}
-                    <li className="pt-1 text-right text-xs text-ink-4">{joinedThisMonth > 0 ? `+${joinedThisMonth} joined in ${monthName}` : `${activeEmployeesCount} active`}</li>
-                  </ul>
-                </div>
+                <RingPanel className="mt-6 sm:flex-row md:flex-col xl:flex-row" segments={roleRing} showShare label={`Workforce by role, ${roleTotal} people`}
+                  center={<><span className="font-serif text-[26px] leading-none text-ink">{roleTotal}</span><span className="mt-1 text-[11px] text-ink-3">people</span></>} />
               )}
           </Card>
 
-          {/* Attendance by day — columns with hatched absent caps (Messages by Month) */}
-          <Card as="section" className="shm-hover p-5 sm:p-6 md:col-span-2" aria-labelledby="ov-trend">
+          {/* Attendance by day — columns, tooltip on hover */}
+          <Card as="section" className="shm-hover p-6 md:col-span-2" aria-labelledby="ov-trend">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 id="ov-trend" className={cardTitle}>Attendance by day</h2>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2">
-                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-brand-300" aria-hidden="true" />Present</span>
-                  <span className="flex items-center gap-1.5"><span className="shm-hatch h-2 w-2 rounded-full" aria-hidden="true" />Absent</span>
-                  {trendSummary && !errors.trend && <span className="text-ink-4">Avg {trendSummary.avg}% · best {trendSummary.best.short} {trendSummary.best.date}</span>}
-                </div>
+                <p className="mt-1 text-[13px] text-ink-4">{trendSummary && !errors.trend ? `Average ${trendSummary.avg}% · best on ${trendSummary.best.short} ${trendSummary.best.date}` : 'Present and absent per working day'}</p>
               </div>
               <Segmented size="sm" label="Trend range" value={range} onChange={setRange} options={RANGES.map((r) => ({ value: r, label: RANGE_LABELS[r] }))} />
             </div>
-            <div className="mt-6">
+            <div className="mt-7">
               {errors.trend ? <ErrorState title="Couldn’t load the attendance trend" onRetry={refresh} />
                 : initialLoad ? <Skeleton className="h-60 w-full" />
                 : <ColumnChart data={columns} max={Math.max(1, trendHeadcount)} highlightKey={todayKey} height={230} valueLabel="Present" capLabel="Absent" caption="Present and absent employees per working day" />}
             </div>
+            <MeterLegend className="mt-5 border-t border-line pt-4" items={[{ label: 'Present', color: CHART.light }, { label: 'Absent', hatch: true }, { label: 'Today', color: CHART.blue }]} />
           </Card>
         </div>
 
         {/* Feature column */}
-        <div className="shm-stagger grid grid-cols-1 gap-5 md:grid-cols-2 xl:flex xl:flex-col">
-          {/* Blue gradient feature card (Contacts) */}
-          <section className="shm-sheen shm-hover relative flex min-h-[300px] flex-col overflow-hidden rounded-card bg-[linear-gradient(160deg,#4A9BE0_0%,#2585D6_45%,#1C6FB8_100%)] p-5 text-white shadow-[0_18px_36px_-18px_rgba(37,133,214,0.75)] sm:p-6 md:row-span-2 xl:flex-1" aria-labelledby="ov-head">
-            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_60%_at_100%_0%,rgba(255,255,255,0.22),rgba(255,255,255,0)_60%)]" aria-hidden="true" />
+        <div className="shm-stagger grid grid-cols-1 gap-6 md:grid-cols-2 xl:flex xl:flex-col">
+          {/* Blue gradient feature card */}
+          <section className="shm-sheen shm-hover relative flex min-h-[300px] flex-col overflow-hidden rounded-card bg-[linear-gradient(165deg,#0B2C5E_0%,#071F44_55%,#04132C_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(7,31,68,0.75)] md:row-span-2 xl:flex-1" aria-labelledby="ov-head">
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_55%_at_100%_0%,rgba(15,119,210,0.45),rgba(15,119,210,0)_65%),radial-gradient(80%_45%_at_0%_100%,rgba(12,98,180,0.35),rgba(12,98,180,0)_70%)]" aria-hidden="true" />
+            {/* Logo swoosh arc */}
+            <svg className="pointer-events-none absolute -right-10 top-24 h-40 w-[130%] opacity-60" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="ov-swoosh" x1="0" x2="1" y1="0" y2="0">
+                  <stop offset="0%" stopColor="#0F77D2" stopOpacity="0" />
+                  <stop offset="60%" stopColor="#0F77D2" stopOpacity="0.55" />
+                  <stop offset="100%" stopColor="#4F9BE6" stopOpacity="0.9" />
+                </linearGradient>
+              </defs>
+              <path d="M0 110 C120 40 260 20 400 30" fill="none" stroke="url(#ov-swoosh)" strokeWidth="6" strokeLinecap="round" />
+            </svg>
             <div className="pointer-events-none absolute inset-x-0 top-[28%] h-40 overflow-hidden opacity-70" aria-hidden="true">
               <svg className="shm-waves h-full w-[200%]" viewBox="0 0 1200 160" preserveAspectRatio="none">
                 {[0, 1, 2, 3].map((k) => (
@@ -697,81 +702,62 @@ export default function AdminOverview() {
                 ))}
               </svg>
             </div>
-            <div className="relative flex items-start justify-between gap-3">
-              <h2 id="ov-head" className="text-base font-medium text-white/90">Workforce</h2>
-              <Link to="/admin/employees" className="shm-arrow rounded-md p-1 text-white/70 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-white" aria-label="Open employee directory"><ArrowRight size={16} /></Link>
-            </div>
-            <p className="relative mt-3 font-serif text-[34px] leading-none tabular-nums">{initialLoad ? '—' : <CountUp value={activeEmployeesCount} />}</p>
-            <p className="relative mt-2 flex flex-wrap items-center gap-2 text-sm text-white/85">
-              {joinedThisMonth} new in {monthName}
-              <span className={cn(pill, 'bg-white/20 text-white')}><TrendingUp size={12} aria-hidden="true" />{totalEmployeesCount} total</span>
-            </p>
-            <div className="relative mt-auto pt-6">
+            <CardTop dark id="ov-head" title="Workforce" caption="Active headcount" to="/admin/employees" linkLabel="Open employee directory" />
+            <p className="relative mt-5 font-serif text-[38px] leading-none tabular-nums">{initialLoad ? '—' : <CountUp value={activeEmployeesCount} />}</p>
+            <p className="relative mt-2 text-sm text-white/80">{joinedThisMonth > 0 ? `${joinedThisMonth} joined in ${monthName}` : `No new joiners in ${monthName}`}</p>
+            <div className="relative mt-auto pt-8">
               {errors.employees ? <p className="text-sm text-white/80">Headcount unavailable</p>
-                : <MiniBars data={growth} height={150} label={`Active headcount at the end of each of the last 8 months, now ${activeEmployeesCount}`} />}
+                : <MiniBars data={growth} height={150} valueLabel="active" label={`Active headcount at the end of each of the last 8 months, now ${activeEmployeesCount}`} />}
             </div>
           </section>
 
-          {/* Payroll (Credits) */}
-          <Card as="section" className="shm-hover p-5" aria-labelledby="ov-pay">
-            <div className="flex items-start justify-between gap-3">
-              <h2 id="ov-pay" className={cn(cardTitle, 'flex items-center gap-2')}><Wallet size={17} className="text-ink-3" aria-hidden="true" />Monthly payroll</h2>
-              <span className="text-xs text-ink-4">{monthName}</span>
+          {/* Payroll */}
+          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-pay">
+            <CardTop id="ov-pay" title="Monthly payroll" caption={`${monthName} · gross`} />
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <p className="font-serif text-[30px] leading-none tabular-nums text-ink">{errors.employees || initialLoad ? '—' : <CountUp value={monthlyGross} duration={1100} format={(n) => inr.format(n)} />}</p>
+              <Link to="/admin/payroll" className="shm-arrow flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-900 text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-label="Open payroll"><ArrowRight size={16} aria-hidden="true" /></Link>
             </div>
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <p className="flex min-w-0 items-baseline gap-2">
-                <span className="font-serif text-[28px] leading-none tabular-nums text-ink">{errors.employees || initialLoad ? '—' : <CountUp value={monthlyGross} duration={1100} format={(n) => inr.format(n)} />}</span>
-                <span className="truncate text-xs text-ink-4">gross</span>
-              </p>
-              <Link to="/admin/payroll" className="shm-arrow flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-900 text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500" aria-label="Open payroll"><ArrowRight size={16} aria-hidden="true" /></Link>
-            </div>
-            <div className="mt-4">
-              <div className="flex h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${payrollSummary.processedCount} of ${payrollSummary.totalEmployees} payslips processed`}>
-                <span className="rounded-full bg-cyan-500" style={{ width: `${processedPct}%` }} />
+            <div className="mt-5">
+              <div className="flex h-1.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${payrollSummary.processedCount} of ${payrollSummary.totalEmployees} payslips processed`}>
+                <span className="shm-grow-x rounded-full bg-cyan-500" style={{ width: `${processedPct}%` }} />
               </div>
-              <div className="mt-2 flex justify-between text-xs text-ink-3">
-                <span><strong className="font-semibold text-ink">{payrollSummary.processedCount}</strong> processed</span>
-                <span><strong className="font-semibold text-ink">{Math.max(0, payrollSummary.totalEmployees - payrollSummary.processedCount)}</strong> pending</span>
+              <div className="mt-2.5 flex justify-between text-xs text-ink-3">
+                <span><span className="font-medium text-ink">{payrollSummary.processedCount}</span> processed</span>
+                <span><span className="font-medium text-ink">{Math.max(0, payrollSummary.totalEmployees - payrollSummary.processedCount)}</span> pending</span>
               </div>
             </div>
           </Card>
 
-          {/* Dark analytics card (Texts Sent) */}
-          <section className="glass-dark shm-hover relative overflow-hidden rounded-card p-5 sm:p-6" aria-labelledby="ov-dark">
-            <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgba(80,213,198,0.18),rgba(80,213,198,0))]" aria-hidden="true" />
-            <div className="flex items-start justify-between gap-3">
-              <h2 id="ov-dark" className="text-base font-medium text-white">Check-ins</h2>
-              <span className="rounded-full border border-white/15 px-2.5 py-0.5 text-xs text-white/75">{RANGE_LABELS[range]}</span>
-            </div>
-            <p className="mt-3 font-serif text-[34px] leading-none tabular-nums text-white">{errors.attendance || initialLoad ? '—' : <CountUp value={presentCount} />}</p>
-            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-white/75">
-              {lateCount} late today
-              <span className={cn(pill, 'bg-white/10 text-white')}><TrendingUp size={12} aria-hidden="true" />{attendanceRate}%</span>
-              {presentCount > 0 && <span className="text-xs text-white/50">{lateShare}% late</span>}
-            </p>
-            <div className="mt-4">
+          {/* Dark analytics card */}
+          <section className="shm-hover relative overflow-hidden rounded-card bg-[linear-gradient(160deg,#1A72CC_0%,#0C62B4_50%,#0A4E92_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(12,98,180,0.75)]" aria-labelledby="ov-dark">
+            <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,0.18),rgba(255,255,255,0))]" aria-hidden="true" />
+            <CardTop dark id="ov-dark" title="Check-ins" caption={`Attendance rate · ${RANGE_LABELS[range]}`} />
+            <p className="relative mt-4 font-serif text-[38px] leading-none tabular-nums text-white">{errors.attendance || initialLoad ? '—' : <CountUp value={presentCount} />}</p>
+            <p className="relative mt-2 text-sm text-white/70">{lateCount > 0 ? `${lateCount} late today · ${lateShare}% of check-ins` : 'No late arrivals today'}</p>
+            <div className="relative mt-5">
               {errors.trend ? <p className="text-sm text-white/70">Trend unavailable</p>
                 : initialLoad ? <div className="h-[110px] animate-pulse rounded-xl bg-white/5" />
-                : <LineArea dark values={rateLine} labels={lineLabels} max={100} height={110} label={`Attendance rate per working day over ${RANGE_LABELS[range]}`} caption="Attendance rate per working day (%)" />}
+                : <LineArea dark values={rateLine} labels={lineLabels} pointLabels={trendDays.map((d) => d.label)} format={(v) => `${v}% attendance`} max={100} height={110}
+                    label={`Attendance rate per working day over ${RANGE_LABELS[range]}`} caption="Attendance rate per working day (%)" />}
             </div>
           </section>
         </div>
       </section>
 
       {/* ================= KPI cards ================= */}
-      <section aria-label="Key metrics" className="shm-stagger grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard featured to="/admin/employees" icon={Users} tone="brand" label="Total workforce" value={<CountUp value={totalEmployeesCount} />}
-          delta={joinedThisMonth > 0 ? <Badge tone="info" icon={TrendingUp}>+{joinedThisMonth} this month</Badge> : <Badge tone="brand">{activeEmployeesCount} active</Badge>}
-          hint={joinedThisMonth > 0 ? `${activeEmployeesCount} active` : 'No new joiners this month'}
+      <section aria-label="Key metrics" className="shm-stagger grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard to="/admin/employees" icon={Users} tone="brand" label="Total workforce" value={<CountUp value={totalEmployeesCount} />}
+          hint={joinedThisMonth > 0 ? `${activeEmployeesCount} active · +${joinedThisMonth} this month` : `${activeEmployeesCount} active`}
           loading={initialLoad} error={errors.employees} />
-        <StatCard featured to="/admin/attendance" icon={CheckCircle2} tone="cyan" label="Present today" value={<CountUp value={presentCount} />}
-          delta={<Badge tone="info">{attendanceRate}%</Badge>} hint={`${onTimeCount} on time · ${lateCount} late`}
+        <StatCard to="/admin/attendance" icon={CheckCircle2} tone="cyan" label="Present today" value={<CountUp value={presentCount} />}
+          hint={`${attendanceRate}% · ${onTimeCount} on time · ${lateCount} late`}
           loading={initialLoad} error={errors.attendance} />
-        <StatCard featured to="/admin/requests" icon={Hourglass} tone={totalPendingApprovals > 0 ? 'warning' : 'cyan'} label="Pending approvals" value={<CountUp value={totalPendingApprovals} />}
+        <StatCard to="/admin/requests" icon={Hourglass} tone={totalPendingApprovals > 0 ? 'warning' : 'cyan'} label="Pending approvals" value={<CountUp value={totalPendingApprovals} />}
           hint={totalPendingApprovals > 0 ? 'Awaiting your decision' : 'All caught up'}
           loading={initialLoad} error={queueErrors} />
-        <StatCard featured to="/admin/payroll" icon={Wallet} tone="brand" label="Monthly payroll" value={<CountUp value={monthlyGross} duration={1100} format={(n) => inr.format(n)} />}
-          delta={<Badge tone="neutral">{payrollSummary.processedCount}/{payrollSummary.totalEmployees} processed</Badge>} hint="Gross, active employees"
+        <StatCard to="/admin/payroll" icon={Wallet} tone="brand" label="Monthly payroll" value={<CountUp value={monthlyGross} duration={1100} format={(n) => inr.format(n)} />}
+          hint={`Gross · ${payrollSummary.processedCount}/${payrollSummary.totalEmployees} processed`}
           loading={initialLoad} error={errors.employees} />
         <StatCard to="/admin/attendance" icon={UserX} tone={notCheckedInCount > 0 ? 'danger' : 'neutral'} label="Not checked in" value={<CountUp value={notCheckedInCount} />}
           hint={`${notInPct}% of active · excludes leave`} loading={initialLoad} error={errors.attendance || errors.employees} />
@@ -784,7 +770,7 @@ export default function AdminOverview() {
       </section>
 
       {/* ================= Approvals + recent activity ================= */}
-      <section className="shm-stagger grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <section className="shm-stagger grid grid-cols-1 gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-7">
           <CardHeader
             icon={Inbox}
@@ -873,8 +859,8 @@ export default function AdminOverview() {
       </section>
 
       {/* ================= Security · geofence & shifts · celebrations ================= */}
-      <section className="shm-stagger grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="flex flex-col gap-5 lg:col-span-7">
+      <section className="shm-stagger grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="flex flex-col gap-6 lg:col-span-7">
         <Card>
           <CardHeader icon={BarChart3} title="Employee performance" description="Completed tasks per person" />
           {errors.tasks ? <ErrorState title="Couldn’t load tasks" onRetry={refresh} />
@@ -939,7 +925,7 @@ export default function AdminOverview() {
         </Card>
         </div>
 
-        <div className="flex flex-col gap-5 lg:col-span-5">
+        <div className="flex flex-col gap-6 lg:col-span-5">
           <Card>
             <CardHeader icon={Radar} title="Geofence & shifts"
               badge={geo ? <Badge tone={Number(geo.is_active) ? 'success' : 'neutral'} dot>{Number(geo.is_active) ? 'Fence active' : 'Fence off'}</Badge> : null} />

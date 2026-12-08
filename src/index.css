@@ -10,46 +10,47 @@
 /* shadow-card, rounded-card, font-display …                                  */
 /* ========================================================================= */
 @theme {
-  /* SHM soft-blue SaaS palette */
-  --color-brand-950: #17181C;
-  --color-brand-900: #20212A;   /* charcoal ink: dark cards, strong text, rail */
-  --color-brand-800: #2C2E37;
-  --color-brand-700: #175C99;
-  --color-brand-600: #1C6FB8;   /* primary hover */
-  --color-brand-500: #2585D6;   /* Primary blue */
-  --color-brand-400: #4A9BE0;
-  --color-brand-300: #A9CEF2;   /* Light blue */
-  --color-brand-200: #CDE3F8;
-  --color-brand-100: #E2EFFB;
-  --color-brand-50:  #F1F7FD;
+  /* SHM logo palette: navy #071F44 (wordmark/ring) · royal #0C62B4 (swoosh) · bright #0F77D2 */
+  --color-brand-950: #04132C;
+  --color-brand-900: #071F44;   /* logo navy: dark cards, strong UI, tooltips */
+  --color-brand-800: #0B2C5E;
+  --color-brand-700: #0A4E92;
+  --color-brand-600: #0A559E;   /* primary hover */
+  --color-brand-500: #0C62B4;   /* logo royal blue: primary */
+  --color-brand-400: #0F77D2;   /* logo bright blue */
+  --color-brand-300: #9CC3EC;   /* light blue */
+  --color-brand-200: #C9DDF5;
+  --color-brand-100: #E1ECFA;
+  --color-brand-50:  #F0F6FD;
 
-  --color-cyan-500: #50D5C6;    /* Cyan accent (fills, progress, chart series) */
-  --color-cyan-600: #2DB7A8;
-  --color-cyan-100: #DDF7F4;
-  --color-cyan-50:  #EFFBF9;
+  /* Secondary accent: sky blue from the logo family (token name kept for compatibility) */
+  --color-cyan-500: #4F9BE6;
+  --color-cyan-600: #2F80CF;
+  --color-cyan-100: #DCEBFB;
+  --color-cyan-50:  #EDF5FD;
 
-  --color-charcoal: #202126;    /* Sidebar / dark analytics card */
+  --color-charcoal: #071F44;    /* logo navy for dark surfaces */
 
   /* Surfaces */
-  --color-canvas: #EAF2F9;      /* app background */
-  --color-workspace: #F5F8FB;   /* rounded central workspace */
+  --color-canvas: #E9F1FA;      /* app background */
+  --color-workspace: #F4F8FD;   /* rounded central workspace */
   --color-surface: #FFFFFF;     /* cards, menus, modals, inputs */
-  --color-subtle: #F6F8FB;      /* table heads, wells */
-  --color-muted: #EEF2F6;       /* hover, segmented track */
-  --color-line: #E8EDF2;        /* default border */
-  --color-line-strong: #D6DEE7; /* control border */
+  --color-subtle: #F5F8FC;      /* table heads, wells */
+  --color-muted: #ECF2F9;       /* hover, segmented track */
+  --color-line: #E3EAF3;        /* default border */
+  --color-line-strong: #CFDBEA; /* control border */
 
-  /* Text */
-  --color-ink: #20212A;         /* primary text */
-  --color-ink-2: #3F434F;       /* secondary emphasis */
-  --color-ink-3: #6B7480;       /* readable secondary (4.7:1) */
-  --color-ink-4: #87909C;       /* muted meta / placeholder (brand secondary) */
+  /* Text (navy-tinted) */
+  --color-ink: #0B1B36;         /* primary text */
+  --color-ink-2: #2E3E5C;       /* secondary emphasis */
+  --color-ink-3: #5C6B84;       /* readable secondary */
+  --color-ink-4: #8592A8;       /* muted meta / placeholder */
 
   /* Status (no orange: warning uses gold) */
   --color-success-50: #EAFAF3;  --color-success-200: #AEE7CB;  --color-success-600: #14945C;  --color-success-700: #0F7449;
   --color-warning-50: #FDF8E6;  --color-warning-200: #F1DC98;  --color-warning-600: #B38700;  --color-warning-700: #856300;
   --color-danger-50:  #FEF2F2;  --color-danger-200:  #FBCACA;  --color-danger-600:  #D92D20;  --color-danger-700:  #B42318;
-  --color-info-50:    #F1F7FD;  --color-info-200:    #CDE3F8;  --color-info-600:    #2585D6;  --color-info-700:    #1C6FB8;
+  --color-info-50:    #F0F6FD;  --color-info-200:    #C9DDF5;  --color-info-600:    #0C62B4;  --color-info-700:    #0A4E92;
 
   /* Type */
   --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -59,24 +60,24 @@
   /* Radius & elevation (soft) */
   --radius-card: 20px;
   --radius-control: 12px;
-  --shadow-card: 0 1px 2px rgba(32, 33, 42, 0.03), 0 10px 30px -16px rgba(37, 82, 140, 0.18);
-  --shadow-raised: 0 2px 4px rgba(32, 33, 42, 0.04), 0 18px 36px -18px rgba(37, 82, 140, 0.28);
-  --shadow-pop: 0 24px 48px -18px rgba(32, 33, 42, 0.30), 0 4px 10px -4px rgba(32, 33, 42, 0.08);
+  --shadow-card: 0 1px 2px rgba(7, 31, 68, 0.03), 0 10px 30px -16px rgba(7, 31, 68, 0.18);
+  --shadow-raised: 0 2px 4px rgba(7, 31, 68, 0.04), 0 18px 36px -18px rgba(7, 31, 68, 0.28);
+  --shadow-pop: 0 24px 48px -18px rgba(7, 31, 68, 0.30), 0 4px 10px -4px rgba(7, 31, 68, 0.08);
 }
 
 :root, [data-theme="shm"] {
-  /* SHM brand (matches the login page): ink #0A1B3D, royal #1560D0, sky #2B8BE6 */
-  --theme-primary: #1560D0;
-  --theme-hover: #0F4FB0;
+  /* SHM brand (matches the login page): ink #071F44, royal #0C62B4, sky #0F77D2 */
+  --theme-primary: #0C62B4;
+  --theme-hover: #0A4E92;
   --theme-light: #EAF2FD;
   --theme-border: #A9C9F2;
-  --theme-text: #0F4FB0;
-  --theme-gradient: linear-gradient(135deg, #0A1B3D 0%, #13306E 45%, #1560D0 100%);
-  --theme-glow: rgba(21, 96, 208, 0.22);
+  --theme-text: #0A4E92;
+  --theme-gradient: linear-gradient(135deg, #071F44 0%, #0B2C5E 45%, #0C62B4 100%);
+  --theme-glow: rgba(12, 98, 180, 0.22);
   --theme-glow-secondary: rgba(43, 139, 230, 0.16);
   --theme-bg-soft: #F4F8FE;
-  --theme-sidebar-active: linear-gradient(135deg, #0A1B3D 0%, #1560D0 100%);
-  --theme-badge: #1560D0;
+  --theme-sidebar-active: linear-gradient(135deg, #071F44 0%, #0C62B4 100%);
+  --theme-badge: #0C62B4;
 }
 
 /* ========================================================================= */
@@ -271,7 +272,7 @@ input::-webkit-credentials-auto-fill-button {
 }
 /* Hatched fill used by chart caps (reference "closed" pattern) */
 .shm-hatch {
-  background-image: repeating-linear-gradient(135deg, rgba(37, 133, 214, 0.32) 0 2px, rgba(37, 133, 214, 0) 2px 6px);
+  background-image: repeating-linear-gradient(135deg, rgba(12, 98, 180, 0.32) 0 2px, rgba(12, 98, 180, 0) 2px 6px);
   background-color: rgba(169, 206, 242, 0.25);
 }
 .shm-hatch-white {
@@ -510,6 +511,13 @@ input::-webkit-credentials-auto-fill-button {
 .shm-pop { animation: shm-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both; animation-delay: var(--d, 800ms); }
 @keyframes shm-pop { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
 
+.shm-fade-swap { animation: shm-fade-swap 200ms ease both; }
+@keyframes shm-fade-swap { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+/* Chart tooltip entrance */
+.shm-tip { animation: shm-tip 160ms ease-out both; }
+@keyframes shm-tip { from { opacity: 0; translate: -50% 4px; } to { opacity: 1; translate: -50% 0; } }
+
 /* Live ping ring */
 .shm-ping { animation: shm-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
 @keyframes shm-ping { 75%, 100% { transform: scale(2.2); opacity: 0; } }
@@ -528,7 +536,7 @@ input::-webkit-credentials-auto-fill-button {
 .shm-sheen:hover::after { transform: translateX(120%); }
 
 @media (prefers-reduced-motion: reduce) {
-  .shm-grow-y, .shm-tick-in, .shm-ring-arc, .shm-stagger > *, .shm-rise, .shm-fade-late, .shm-pop, .shm-ping, .shm-waves { animation: none !important; }
+  .shm-grow-y, .shm-tick-in, .shm-ring-arc, .shm-tip, .shm-fade-swap, .shm-stagger > *, .shm-rise, .shm-fade-late, .shm-pop, .shm-ping, .shm-waves { animation: none !important; }
   .shm-draw { animation: none; stroke-dashoffset: 0; }
   .shm-hover:hover { transform: none; }
   .shm-sheen::after { display: none; }
@@ -540,3 +548,6 @@ input::-webkit-credentials-auto-fill-button {
   letter-spacing: -0.015em;
   font-feature-settings: "lnum" 1;
 }
+.shm-grow-x { transform-origin: left center; animation: shm-grow-x 900ms cubic-bezier(0.22, 0.8, 0.24, 1) 300ms both; }
+@keyframes shm-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .shm-grow-x { animation: none !important; } }
