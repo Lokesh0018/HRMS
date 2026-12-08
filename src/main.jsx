@@ -4,9 +4,6 @@ import { BrowserRouter } from 'react-router-dom'
 import '@fontsource-variable/plus-jakarta-sans'
 import './index.css'
 import App from './App.jsx'
-// Bento light theme (after the app's own CSS so it takes precedence)
-import './theme-bento.css'
-import './theme-bento-base.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
