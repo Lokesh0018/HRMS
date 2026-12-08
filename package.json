@@ -11,7 +11,6 @@
     "dev:client": "vite",
     "dev:server": "npm --prefix server run dev",
     "build": "vite build",
-    "theme:generate": "node scripts/gen-theme.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "server": "node server/index.js",
