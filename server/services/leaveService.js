@@ -345,9 +345,7 @@ export async function validateApplication({ userId, leaveType, fromDate, toDate 
   if (!['Regular', 'Emergency', 'Unpaid'].includes(leaveType)) return { ok: false, error: 'Leave type must be Regular, Emergency or Unpaid.' };
   if (!isValidYmd(fromDate) || !isValidYmd(toDate)) return { ok: false, error: 'Please choose valid From and To dates.' };
   if (fromDate > toDate) return { ok: false, error: 'From date cannot be after To date.' };
-  // Existing HRMS rule: no past dates for regular leave; emergency may start today
-  const today = istTodayStr();
-  if (fromDate < today) return { ok: false, error: 'Leave can’t start in the past.' };
+  // Past dates are allowed: employees can apply for leave they already took (reviewed by Admin/HR as usual)
 
   const { days, dates } = await countLeaveDays(fromDate, toDate);
   if (days <= 0) return { ok: false, error: 'The selected dates are all Sundays or company holidays — no leave is needed.' };

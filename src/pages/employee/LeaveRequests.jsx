@@ -420,7 +420,6 @@ export default function LeaveRequests() {
   const rows = listTab === 'active' ? activeRequests : pastRequests;
   const allocations = balance?.allocations || [];
   const emergency = summary?.emergency || { total: 0, pending: 0, approved: 0, rejected: 0 };
-  const today = localTodayStr();
 
 
   const segBtn = (active) =>
@@ -510,7 +509,6 @@ export default function LeaveRequests() {
                 id="leave-from"
                 type="date"
                 required
-                min={today}
                 value={form.fromDate}
                 onChange={(e) => setForm(f => ({ ...f, fromDate: e.target.value, toDate: f.toDate && f.toDate < e.target.value ? e.target.value : f.toDate }))}
                 className={`${INPUT_CLS} cursor-pointer`}
@@ -521,7 +519,7 @@ export default function LeaveRequests() {
                 id="leave-to"
                 type="date"
                 required
-                min={form.fromDate || today}
+                min={form.fromDate || undefined}
                 value={form.toDate}
                 onChange={(e) => setForm(f => ({ ...f, toDate: e.target.value }))}
                 className={`${INPUT_CLS} cursor-pointer`}
