@@ -13,7 +13,7 @@ import { ProtectedAvatar } from '../../utils/fileClient';
 import {
   PageHeader, Card, CardHeader, StatCard, Button, IconButton, Badge, Segmented,
   EmptyState, SkeletonRows, Spinner, Avatar, DescriptionList,
-  Table, THead, TH, TR, TD, FIELD, cn
+  Table, THead, TH, TR, TD, RowActions, Meter, FIELD, cn, notify
 } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
@@ -21,8 +21,8 @@ import {
 /* ------------------------------------------------------------------ */
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500';
 const LINK = `inline-flex cursor-pointer items-center gap-1 rounded font-medium text-brand-500 hover:text-brand-600 hover:underline underline-offset-4 ${FOCUS}`;
-const ACTION_BTN = 'w-full sm:w-auto';
-const SECTION_H = 'mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3';
+const ACTION_BTN = 'w-full max-sm:h-11 sm:w-auto';
+const SECTION_H = 'mb-2 text-[15px] font-semibold text-ink';
 
 const CATEGORY_META = {
   attendance: {
@@ -123,15 +123,16 @@ function DecisionModal({ id, icon, title, subtitle, busy, onClose, children }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
-        className="shm-menu flex max-h-[94vh] w-full max-w-xl flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card"
+        className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-xl sm:rounded-card"
       >
+        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
               <Icon size={18} />
             </span>
             <div className="min-w-0">
-              <h2 id={`${id}-title`} className="truncate font-display text-base font-semibold leading-6 text-ink">{title}</h2>
+              <h2 id={`${id}-title`} className="truncate text-base font-medium leading-6 tracking-[-0.01em] text-ink">{title}</h2>
               <p className="mt-0.5 truncate text-[13px] leading-5 text-ink-3">{subtitle}</p>
             </div>
           </div>
@@ -159,7 +160,7 @@ function ModalWho({ request }) {
 function ModalFooter({ status, busy, spinning, onCancel }) {
   const approve = status === 'Approved';
   return (
-    <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+    <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
       <Button variant="secondary" onClick={onCancel} className={ACTION_BTN}>Cancel</Button>
       <Button
         type="submit"
@@ -219,7 +220,7 @@ function LeaveStatusPills({ req }) {
   return (
     <div className="flex flex-wrap items-center gap-1">
       {isCancelled ? <Badge tone="neutral" dot>Cancelled</Badge> : <StatusPill status={req.status} />}
-      {req.pay_status && <Badge tone={PAY_TONE[req.pay_status] || PAY_TONE.Pending}>{req.pay_status}</Badge>}
+      {req.pay_status && <Badge tone={PAY_TONE[req.pay_status] || PAY_TONE.Pending} dot>{req.pay_status}</Badge>}
     </div>
   );
 }
@@ -228,7 +229,7 @@ function BalanceStat({ label, value, tone = 'text-ink' }) {
   return (
     <div className="bg-surface px-3 py-2.5">
       <p className="text-xs font-medium text-ink-3">{label}</p>
-      <p className={`mt-1 font-display text-lg font-bold leading-none tabular-nums ${tone}`}>{value ?? '—'}</p>
+      <p className={`mt-1 font-serif text-xl font-normal leading-none tabular-nums ${tone}`}>{value ?? '—'}</p>
     </div>
   );
 }
@@ -332,8 +333,8 @@ function LeaveHistoryModal({ state, onClose }) {
           </>
         )}
       </div>
-      <div className="flex shrink-0 justify-end border-t border-line bg-subtle px-5 py-3">
-        <Button variant="secondary" onClick={onClose}>Close</Button>
+      <div className="flex shrink-0 justify-end border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <Button variant="secondary" onClick={onClose} className={ACTION_BTN}>Close</Button>
       </div>
     </DecisionModal>
   );
@@ -342,7 +343,7 @@ function LeaveHistoryModal({ state, onClose }) {
 function LeaveRowActions({ req, canDecide, busy, onReview, onCancel, onHistory }) {
   const cancellable = req.status === 'Pending' || req.status === 'Approved';
   return (
-    <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
+    <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 md:flex md:flex-wrap md:items-center md:justify-end md:gap-1.5 [&>button]:max-md:h-11 [&>button]:max-md:w-full">
       {req.status === 'Pending' && (canDecide ? (
         <Button size="xs" icon={ShieldCheck} disabled={busy} onClick={() => onReview(req)}>Review</Button>
       ) : (
@@ -361,17 +362,17 @@ function LeaveTable({ rows, renderPerson, actionProps }) {
   return (
     <>
       <div className="hidden md:block">
-        <Table caption="Leave requests">
+        <Table caption="Leave requests" scroll>
           <THead>
             <tr>
               <TH>Employee</TH>
               <TH>Leave type</TH>
               <TH>From</TH>
               <TH>To</TH>
-              <TH className="text-right">Days</TH>
+              <TH numeric>Days</TH>
               <TH>Reason</TH>
               <TH>Status</TH>
-              <TH className="text-right">Action</TH>
+              <TH className="text-right"><span className="sr-only">Actions</span></TH>
             </tr>
           </THead>
           <tbody>
@@ -381,12 +382,12 @@ function LeaveTable({ rows, renderPerson, actionProps }) {
                 <TR key={req.id}>
                   <TD>{renderPerson(req)}</TD>
                   <TD><LeaveTypePill type={req.leave_type} /></TD>
-                  <TD className="whitespace-nowrap">{f}</TD>
-                  <TD className="whitespace-nowrap">{t}</TD>
-                  <TD className="text-right font-semibold tabular-nums text-ink">{leaveDays(req) ?? '—'}</TD>
+                  <TD className="whitespace-nowrap tabular-nums">{f}</TD>
+                  <TD className="whitespace-nowrap tabular-nums">{t}</TD>
+                  <TD numeric className="font-semibold text-ink">{leaveDays(req) ?? '—'}</TD>
                   <TD className="max-w-[220px]"><p className="truncate text-ink-3" title={req.reason}>{req.reason}</p></TD>
                   <TD><LeaveStatusPills req={req} /></TD>
-                  <TD><LeaveRowActions req={req} {...actionProps(req)} /></TD>
+                  <TD><RowActions><LeaveRowActions req={req} {...actionProps(req)} /></RowActions></TD>
                 </TR>
               );
             })}
@@ -782,12 +783,14 @@ export default function AdminRequests() {
       });
 
       showFeedback('success', res.message || `Attendance request marked as ${status}!`);
+      notify.success(`Attendance request ${status.toLowerCase()}`, request.employee_name);
       setAttModal({ ...attModal, isOpen: false, request: null });
 
       fetchActiveAttRequests();
       fetchPastAttRequests();
     } catch (err) {
       showFeedback('error', err.message || 'Failed to update attendance request decision');
+      notify.error('Couldn’t save the decision', err.message);
     } finally {
       setActionLoadingId(null);
     }
@@ -847,6 +850,7 @@ export default function AdminRequests() {
       const res = await api.post(`/requests/leave/${req.id}/cancel`, { remark: cancelDialog.remark.trim() || undefined });
       const restored = Number(res.restored) || 0;
       showFeedback('success', `${res.message || 'Leave cancelled.'}${restored ? ` ${restored} day(s) restored to balance.` : ''}`);
+      notify.success('Leave cancelled', req.employee_name);
       setCancelDialog({ isOpen: false, request: null, remark: '', error: '' });
       fetchActiveLeaveRequests();
       fetchPastLeaveRequests();
@@ -862,8 +866,10 @@ export default function AdminRequests() {
     try {
       const res = await api.post('/requests/leave/admin/run-allocation');
       showFeedback('success', res.message || `Allocation for ${res.month}: ${res.granted ?? 0} of ${res.eligible ?? 0} employees granted.`);
+      notify.success('Monthly allocation complete');
     } catch (err) {
       showFeedback('error', err.message || 'Failed to run monthly allocation');
+      notify.error('Allocation failed', err.message);
     } finally {
       setAllocRunning(false);
     }
@@ -892,6 +898,7 @@ export default function AdminRequests() {
       });
 
       showFeedback('success', `${res.message || `Leave request ${status} successfully!`}${res.payStatus ? ` (${res.payStatus})` : ''}`);
+      notify.success(`Leave ${status.toLowerCase()}`, request.employee_name);
       setLeaveModal({ ...leaveModal, isOpen: false, request: null });
 
       fetchActiveLeaveRequests();
@@ -928,12 +935,14 @@ export default function AdminRequests() {
       });
 
       showFeedback('success', res.message || `Field Visit marked as ${status}!`);
+      notify.success(`Field visit ${status.toLowerCase()}`, request.employee_name);
       setFieldModal({ ...fieldModal, isOpen: false, request: null });
 
       fetchActiveFieldRequests();
       fetchPastFieldRequests();
     } catch (err) {
       showFeedback('error', err.message || 'Failed to update field visit decision');
+      notify.error('Couldn’t save the decision', err.message);
     } finally {
       setActionLoadingId(null);
     }
@@ -978,10 +987,10 @@ export default function AdminRequests() {
   const historyScope = dateFilter === 'date' && specificDate ? formatISTDate(specificDate) : DATE_FILTER_LABEL[dateFilter];
 
   const statCards = [
-    { label: 'Pending attendance', value: pendingCounts.attendance, note: 'Late punch-in / early check-out', icon: Clock, tone: 'warning' },
-    { label: 'Pending leave', value: pendingCounts.leave, note: 'Awaiting HR / Admin review', icon: CalendarDays, tone: 'brand' },
+    { label: 'Pending attendance', value: pendingCounts.attendance, note: 'Late punch-in / early check-out', icon: Clock, tone: 'warning', share: true },
+    { label: 'Pending leave', value: pendingCounts.leave, note: 'Awaiting HR / Admin review', icon: CalendarDays, tone: 'brand', share: true },
     isAdmin
-      ? { label: 'Pending field visits', value: pendingCounts.field, note: 'Admin-only approvals', icon: MapPin, tone: 'navy' }
+      ? { label: 'Pending field visits', value: pendingCounts.field, note: 'Admin-only approvals', icon: MapPin, tone: 'navy', share: true }
       : { label: 'Total pending', value: totalPending, note: 'Across your review queues', icon: Inbox, tone: 'neutral' },
     { label: `${meta.label} decided`, value: pastCounts[requestCategory] ?? 0, note: `History · ${historyScope}`, icon: History, tone: 'success' }
   ];
@@ -998,7 +1007,7 @@ export default function AdminRequests() {
           onChange={(e) => setSearchTerm(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && onEnter()}
           placeholder={placeholder}
-          className={cn(FIELD.input, 'pl-9')}
+          className={cn(FIELD.input, 'pl-9 max-sm:h-11')}
         />
       </div>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -1007,7 +1016,7 @@ export default function AdminRequests() {
           id="req-history-range"
           value={dateFilter}
           onChange={(e) => setDateFilter(e.target.value)}
-          className={cn(FIELD.select, 'sm:w-auto')}
+          className={cn(FIELD.select, 'max-sm:h-11 sm:w-auto')}
         >
           <option value="all">All Time</option>
           <option value="7days">Past 7 Days</option>
@@ -1022,7 +1031,7 @@ export default function AdminRequests() {
               type="date"
               value={specificDate}
               onChange={(e) => setSpecificDate(e.target.value)}
-              className={cn(FIELD.input, 'cursor-pointer sm:w-auto')}
+              className={cn(FIELD.input, 'cursor-pointer max-sm:h-11 sm:w-auto')}
             />
           </>
         )}
@@ -1052,8 +1061,8 @@ export default function AdminRequests() {
     </div>
   );
 
-  const rowClass = 'flex flex-col gap-4 px-5 py-4 transition-colors hover:bg-subtle/60 lg:flex-row lg:items-start lg:justify-between lg:gap-6';
-  const actionRow = 'flex shrink-0 flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end';
+  const rowClass = 'flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-subtle/60 lg:flex-row lg:items-center lg:justify-between lg:gap-6';
+  const actionRow = 'grid shrink-0 grid-cols-2 gap-2 pl-0 sm:flex sm:items-center sm:justify-end sm:pl-[52px] lg:pl-0 [&>.shm-full]:col-span-2';
 
   // Leave management: client-side filters over loaded rows
   const lf = leaveFilters;
@@ -1098,7 +1107,7 @@ export default function AdminRequests() {
           )
         }
         actions={
-          <Button variant="secondary" icon={RefreshCw} onClick={fetchAllData} disabled={loading} loading={loading}>
+          <Button variant="secondary" icon={RefreshCw} onClick={fetchAllData} disabled={loading} loading={loading} className="max-sm:h-11 max-sm:w-full">
             Refresh queue
           </Button>
         }
@@ -1122,7 +1131,8 @@ export default function AdminRequests() {
       {/* ================= Summary cards ================= */}
       <section className="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-label="Requests summary">
         {statCards.map((c) => (
-          <StatCard key={c.label} label={c.label} value={c.value} icon={c.icon} tone={c.tone} hint={c.note} loading={loading} />
+          <StatCard key={c.label} label={c.label} value={c.value} icon={c.icon} tone={c.tone} hint={c.note} loading={loading}
+            chart={c.share && totalPending > 0 ? <Meter value={c.value} max={totalPending} tone={c.tone === 'neutral' ? 'brand' : c.tone} label={`${c.label}: share of all pending requests`} /> : null} />
         ))}
       </section>
 
@@ -1187,7 +1197,7 @@ export default function AdminRequests() {
                         <ReqAvatar name={req.employee_name} src={req.avatar_url} />
                         <div className="min-w-0 flex-1 space-y-2">
                           {renderCardHead(req, 'attendance', req.type)}
-                          <dl className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-ink-2">
+                          <dl className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] tabular-nums text-ink-2">
                             <MetaItem icon={CalendarDays} label="Requested date">{formatISTDate(req.date)}</MetaItem>
                             <MetaItem icon={Clock} label="Requested time"><span className="font-mono">{req.requested_time}</span></MetaItem>
                             {req.created_at && (
@@ -1223,9 +1233,10 @@ export default function AdminRequests() {
                             </Button>
                           </>
                         ) : (
-                          <Badge tone="warning" icon={ShieldCheck}>
+                          <span className="shm-full inline-flex items-center gap-1.5 text-[13px] text-ink-3">
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning-600" aria-hidden="true" />
                             {isOwnerHR ? 'Admin Approval Required' : 'Self-Approval Forbidden'}
-                          </Badge>
+                          </span>
                         )}
                       </div>
                     </li>
@@ -1244,7 +1255,7 @@ export default function AdminRequests() {
                 <>
                   {/* Desktop table */}
                   <div className="hidden md:block">
-                    <Table caption="Attendance decision history">
+                    <Table caption="Attendance decision history" scroll>
                       <THead>
                         <tr>
                           <TH>Employee</TH>
@@ -1260,7 +1271,7 @@ export default function AdminRequests() {
                           <TR key={req.id}>
                             <TD>{renderPersonCell(req)}</TD>
                             <TD><TypePill category="attendance">{req.type}</TypePill></TD>
-                            <TD className="whitespace-nowrap">
+                            <TD className="whitespace-nowrap tabular-nums">
                               {formatISTDate(req.date)} <span className="font-mono text-ink-3">({req.requested_time})</span>
                             </TD>
                             <TD className="max-w-xs"><p className="truncate text-ink-3" title={req.reason}>{req.reason}</p></TD>
@@ -1301,24 +1312,24 @@ export default function AdminRequests() {
           <>
             {activeTab === 'past' && renderHistoryToolbar(fetchPastLeaveRequests, 'Search by name or ID...')}
             <div className="flex flex-col gap-2 border-b border-line bg-subtle/60 px-5 py-3 lg:flex-row lg:flex-wrap lg:items-center">
-              <span className="hidden items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3 lg:inline-flex"><Filter size={13} aria-hidden="true" />Filters</span>
+              <span className="hidden items-center gap-1.5 text-[13px] font-medium text-ink-3 lg:inline-flex"><Filter size={13} aria-hidden="true" />Filters</span>
               <div className="relative w-full lg:w-56">
                 <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
-                <input type="search" aria-label="Filter by employee" placeholder="Employee name or ID" value={lf.search} onChange={setLf('search')} className={cn(FIELD.input, 'pl-8')} />
+                <input type="search" aria-label="Filter by employee" placeholder="Employee name or ID" value={lf.search} onChange={setLf('search')} className={cn(FIELD.input, 'pl-8 max-sm:h-11')} />
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:flex">
-                <select aria-label="Department" value={lf.role} onChange={setLf('role')} className={cn(FIELD.select, 'min-w-0 lg:w-auto')}>
+                <select aria-label="Department" value={lf.role} onChange={setLf('role')} className={cn(FIELD.select, 'min-w-0 max-sm:h-11 lg:w-auto')}>
                   <option value="">All departments</option>
                   {['Staff', 'Intern', 'Accountant', 'HR'].map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
-                <input type="text" aria-label="Designation" placeholder="Designation" value={lf.designation} onChange={setLf('designation')} className={cn(FIELD.input, 'min-w-0 lg:w-36')} />
-                <select aria-label="Leave type" value={lf.type} onChange={setLf('type')} className={cn(FIELD.select, 'min-w-0 lg:w-auto')}>
+                <input type="text" aria-label="Designation" placeholder="Designation" value={lf.designation} onChange={setLf('designation')} className={cn(FIELD.input, 'min-w-0 max-sm:h-11 lg:w-36')} />
+                <select aria-label="Leave type" value={lf.type} onChange={setLf('type')} className={cn(FIELD.select, 'min-w-0 max-sm:h-11 lg:w-auto')}>
                   <option value="">All types</option>
                   <option value="Regular">Regular</option>
                   <option value="Emergency">Emergency</option>
                   <option value="Unpaid">Unpaid</option>
                 </select>
-                <select aria-label="Status" value={lf.status} onChange={setLf('status')} className={cn(FIELD.select, 'min-w-0 lg:w-auto')}>
+                <select aria-label="Status" value={lf.status} onChange={setLf('status')} className={cn(FIELD.select, 'min-w-0 max-sm:h-11 lg:w-auto')}>
                   <option value="">All statuses</option>
                   {(activeTab === 'active' ? ['Pending'] : ['Approved', 'Rejected', 'Cancelled']).map((st) => <option key={st} value={st}>{st}</option>)}
                 </select>
@@ -1448,7 +1459,7 @@ export default function AdminRequests() {
               ) : (
                 <>
                   <div className="hidden md:block">
-                    <Table caption="Field visit decision history">
+                    <Table caption="Field visit decision history" scroll>
                       <THead>
                         <tr>
                           <TH>Employee</TH>
@@ -1468,7 +1479,7 @@ export default function AdminRequests() {
                               <p className="truncate font-semibold text-ink">{req.client_name}</p>
                               {req.client_details && <p className="truncate text-xs text-ink-3" title={req.client_details}>{req.client_details}</p>}
                             </TD>
-                            <TD className="whitespace-nowrap">{formatISTDate(req.date)}</TD>
+                            <TD className="whitespace-nowrap tabular-nums">{formatISTDate(req.date)}</TD>
                             <TD className="max-w-xs"><p className="truncate text-ink-3" title={req.reason}>{req.reason}</p></TD>
                             <TD className="whitespace-nowrap">
                               <a
@@ -1632,7 +1643,7 @@ export default function AdminRequests() {
                     const on = leaveModal.status === st;
                     return (
                       <button key={st} type="button" role="radio" aria-checked={on} onClick={() => setLeaveDecisionStatus(st)}
-                        className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[6px] font-medium transition-colors ${FOCUS} ${on ? (st === 'Approved' ? 'bg-surface font-semibold text-success-700 shadow-card' : 'bg-surface font-semibold text-danger-700 shadow-card') : 'text-ink-3 hover:text-ink'}`}>
+                        className={`inline-flex h-11 cursor-pointer sm:h-9 items-center justify-center gap-1.5 rounded-[6px] font-medium transition-colors ${FOCUS} ${on ? (st === 'Approved' ? 'bg-surface font-semibold text-success-700 shadow-card' : 'bg-surface font-semibold text-danger-700 shadow-card') : 'text-ink-3 hover:text-ink'}`}>
                         {st === 'Approved' ? <CheckCircle2 size={15} aria-hidden="true" /> : <XCircle size={15} aria-hidden="true" />}
                         {st === 'Approved' ? 'Approve' : 'Reject'}
                       </button>

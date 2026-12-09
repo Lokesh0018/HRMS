@@ -29,7 +29,7 @@ const STAT_ACCENT = {
  * KPI tile: label, big value, optional icon, delta/hint line and footer.
  * `to` makes the whole card a link. `loading` / `error` render placeholders.
  */
-export function StatCard({ label, value, icon, tone = 'brand', hint, delta, footer, to, state, loading = false, error = false, featured = false, className, children }) {
+export function StatCard({ label, value, icon, tone = 'brand', hint, delta, footer, to, state, loading = false, error = false, featured = false, chart, className, children }) {
   const Icon = icon;
   const body = (
     <>
@@ -59,6 +59,7 @@ export function StatCard({ label, value, icon, tone = 'brand', hint, delta, foot
           {hint && <span className="min-w-0 truncate">{hint}</span>}
         </div>
       )}
+      {chart && !loading && !error && <div className="mt-4">{chart}</div>}
       {children}
       {footer && <div className="mt-4 border-t border-line pt-3 text-[13px] text-ink-3">{footer}</div>}
     </>
@@ -88,9 +89,9 @@ export function StatCard({ label, value, icon, tone = 'brand', hint, delta, foot
 /* ------------------------------------------------------------------ */
 
 /** Thin wrappers so tables look identical everywhere. */
-export function Table({ className, children, caption }) {
+export function Table({ className, children, caption, scroll = false }) {
   return (
-    <div className={TABLE.wrap}>
+    <div className={cn(TABLE.wrap, scroll && TABLE.scroll)}>
       <table className={cn(TABLE.table, className)}>
         {caption && <caption className="sr-only">{caption}</caption>}
         {children}
@@ -99,9 +100,11 @@ export function Table({ className, children, caption }) {
   );
 }
 export const THead = ({ children }) => <thead className={TABLE.thead}>{children}</thead>;
-export const TH = ({ className, children, ...rest }) => <th scope="col" className={cn(TABLE.th, className)} {...rest}>{children}</th>;
+export const TH = ({ className, numeric, children, ...rest }) => <th scope="col" className={cn(TABLE.th, numeric && 'text-right', className)} {...rest}>{children}</th>;
 export const TR = ({ className, children, ...rest }) => <tr className={cn(TABLE.tr, className)} {...rest}>{children}</tr>;
-export const TD = ({ className, children, ...rest }) => <td className={cn(TABLE.td, className)} {...rest}>{children}</td>;
+export const TD = ({ className, numeric, children, ...rest }) => <td className={cn(TABLE.td, numeric && TABLE.num, className)} {...rest}>{children}</td>;
+/** Row actions: revealed on row hover / focus on desktop, always visible on touch. */
+export const RowActions = ({ className, persistent = false, children }) => <div className={cn(TABLE.actions, persistent && 'shm-row-actions-on', className)}>{children}</div>;
 
 /* ------------------------------------------------------------------ */
 /* Forms                                                               */
@@ -169,10 +172,11 @@ export function Modal({ open, onClose, title, description, icon, size = 'md', fo
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
-        className={cn('shm-menu glass-strong flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card outline-none sm:rounded-card', width, className)}
+        className={cn('shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] outline-none sm:max-h-[90vh] sm:rounded-card', width, className)}
       >
+        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
         {(title || Icon) && (
-          <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
             <div className="flex min-w-0 items-start gap-3">
               {Icon && (
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><Icon size={18} /></span>
@@ -186,7 +190,7 @@ export function Modal({ open, onClose, title, description, icon, size = 'md', fo
           </div>
         )}
         <div className={cn('min-h-0 flex-1 overflow-y-auto px-5 py-4', bodyClassName)}>{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-brand-50/50 px-5 py-3">{footer}</div>}
+        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">{footer}</div>}
       </div>
     </div>,
     document.body
@@ -209,6 +213,39 @@ export function Meter({ value = 0, max = 100, tone = 'brand', label, className }
   return (
     <div className={cn('h-1.5 w-full overflow-hidden rounded-full bg-muted', className)} role="meter" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} aria-label={label}>
       <div className={cn('h-full rounded-full transition-[width] duration-500', bar)} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Form layout: titled sections + sticky action bar                    */
+/* ------------------------------------------------------------------ */
+/** A titled group of fields. Title/description on the left on wide screens, fields on the right. */
+export function FormSection({ title, description, icon, aside, children, className, columns = 2, stacked = false }) {
+  const Icon = icon;
+  const cols = { 1: 'sm:grid-cols-1', 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-2 lg:grid-cols-3' }[columns] || 'sm:grid-cols-2';
+  return (
+    <section className={cn('grid gap-5 border-b border-line py-6 first:pt-0 last:border-b-0 last:pb-0', !stacked && 'lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-10', stacked && 'gap-4', className)}>
+      <div className="min-w-0">
+        <h3 className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+          {Icon && <Icon size={16} className="text-brand-500" aria-hidden="true" />}{title}
+        </h3>
+        {description && <p className="mt-1 text-[13px] leading-5 text-ink-3">{description}</p>}
+        {aside && <div className="mt-3">{aside}</div>}
+      </div>
+      <div className={cn('grid grid-cols-1 gap-4', cols)}>{children}</div>
+    </section>
+  );
+}
+
+/** Save / Cancel bar that stays pinned to the bottom of the viewport while a long form scrolls. */
+export function StickyActions({ children, hint, className }) {
+  return (
+    <div className={cn('sticky bottom-0 z-20 -mx-4 mt-6 border-t border-line bg-surface/95 px-4 py-3 shadow-[0_-8px_24px_-16px_rgba(7,31,68,0.35)] backdrop-blur-sm sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8', 'pb-[max(0.75rem,env(safe-area-inset-bottom))]', className)}>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="hidden text-[13px] text-ink-3 sm:block">{hint}</p>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center [&>*]:w-full sm:[&>*]:w-auto">{children}</div>
+      </div>
     </div>
   );
 }

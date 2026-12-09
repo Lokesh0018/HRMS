@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { ProtectedAvatar } from '../../utils/fileClient';
 import { parsePhoneWithCountry, formatPhoneWithCountry } from '../../utils/countryCodes';
-import { Badge, Button, IconButton, cn } from '../../components/ui';
+import { Badge, Button, IconButton, DescriptionList, cn } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -58,22 +58,31 @@ const statusOf = (e) => (e.status === 'Terminated' ? 'Terminated' : e.status ===
 /* Building blocks                                                     */
 /* ------------------------------------------------------------------ */
 
-function Section({ title, icon, children, action }) {
+function Section({ title, icon, children, action, items, columns = 2 }) {
   return (
     <section className="rounded-card border border-line bg-surface shadow-card">
       <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
-          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand-50 text-brand-500" aria-hidden="true">
-            {React.createElement(icon, { size: 13 })}
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+            {React.createElement(icon, { size: 14 })}
           </span>
           {title}
         </h3>
         {action}
       </div>
-      <dl className="divide-y divide-line">{children}</dl>
+      {items ? (
+        <div className="px-4 py-4">
+          <DescriptionList items={items} columns={columns} />
+        </div>
+      ) : (
+        <dl className="divide-y divide-line">{children}</dl>
+      )}
     </section>
   );
 }
+
+// Muted placeholder for empty values inside a DescriptionList
+const none = <span className="font-normal text-ink-4">—</span>;
 
 function Row({ label, children, mono = false }) {
   return (
@@ -189,7 +198,7 @@ export default function EmployeeDetailsDrawer({
         className="shm-drawer-in absolute inset-y-0 right-0 flex w-full max-w-[520px] flex-col border-l border-line bg-canvas shadow-pop"
       >
         {/* Header — light identity card */}
-        <div className="shrink-0 border-b border-line bg-surface px-5 pb-5 pt-4">
+        <div className="sticky top-0 z-10 shrink-0 border-b border-line bg-surface px-5 pb-5 pt-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-500">Employee details</span>
             <IconButton ref={closeRef} icon={X} label="Close details" onClick={onClose} />
@@ -200,7 +209,7 @@ export default function EmployeeDetailsDrawer({
               <ProtectedAvatar src={e.avatar_url} alt={e.full_name} fallback={(e.full_name || 'E').charAt(0).toUpperCase()} className="h-full w-full rounded-full object-cover" />
             </span>
             <div className="min-w-0">
-              <h2 id="emp-drawer-title" className="truncate font-display text-xl font-bold leading-tight text-ink">{e.full_name}</h2>
+              <h2 id="emp-drawer-title" className="truncate font-serif text-[22px] font-normal leading-tight text-ink">{e.full_name}</h2>
               <p className="mt-0.5 truncate text-[13px] text-ink-3">{e.designation || 'Specialist'}</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <Badge tone={STATUS_TONE[status]} dot>{pending ? 'Pending onboarding' : status}</Badge>
@@ -243,65 +252,72 @@ export default function EmployeeDetailsDrawer({
             </section>
           )}
 
-          <Section title="Contact" icon={Mail}>
-            <Row label="Email">
-              {e.email ? <><a href={`mailto:${e.email}`} className="text-brand-600 hover:underline">{e.email}</a><CopyButton value={e.email} label="email" /></> : null}
-            </Row>
-            <Row label="Phone">
-              {phoneText ? <><a href={telHref} className="tabular-nums text-brand-600 hover:underline">{phoneText}</a><CopyButton value={phoneText} label="phone number" /></> : null}
-            </Row>
-            <Row label="Username">{e.username ? <span className="inline-flex items-center gap-1"><AtSign size={12} className="text-ink-4" aria-hidden="true" />{e.username}</span> : null}</Row>
-          </Section>
+          <Section
+            title="Contact"
+            icon={Mail}
+            columns={1}
+            items={[
+              { label: 'Email', value: e.email ? <><a href={`mailto:${e.email}`} className="text-brand-600 hover:underline">{e.email}</a><CopyButton value={e.email} label="email" /></> : none },
+              { label: 'Phone', value: phoneText ? <><a href={telHref} className="tabular-nums text-brand-600 hover:underline">{phoneText}</a><CopyButton value={phoneText} label="phone number" /></> : none },
+              { label: 'Username', value: e.username ? <span className="inline-flex items-center gap-1"><AtSign size={12} className="text-ink-4" aria-hidden="true" />{e.username}</span> : none }
+            ]}
+          />
 
-          <Section title="Employment" icon={Briefcase}>
-            <Row label="Employee ID" mono>{e.employee_id ? <>{e.employee_id}<CopyButton value={e.employee_id} label="employee ID" /></> : null}</Row>
-            <Row label="Role">{e.role}</Row>
-            <Row label="Designation">{e.designation || null}</Row>
-            <Row label="Work mode">
-              <span className="inline-flex items-center gap-1.5">{React.createElement(modeIcon, { size: 13, className: 'text-ink-4', 'aria-hidden': true })}{e.work_mode || 'Onsite'}</span>
-            </Row>
-            <Row label="Joining date">{fmtDate(e.joining_date) || null}</Row>
-            <Row label="Added to system">{fmtDate(e.created_at)}</Row>
-            <Row label="Reward points"><span className="inline-flex items-center gap-1.5 tabular-nums"><Award size={13} className="text-warning-600" aria-hidden="true" />{Number(e.reward_points || 0).toLocaleString('en-IN')}</span></Row>
-          </Section>
+          <Section
+            title="Employment"
+            icon={Briefcase}
+            items={[
+              { label: 'Employee ID', value: e.employee_id ? <span className="font-mono text-xs">{e.employee_id}<CopyButton value={e.employee_id} label="employee ID" /></span> : none },
+              { label: 'Role', value: e.role ?? none },
+              { label: 'Designation', value: e.designation || none },
+              { label: 'Work mode', value: <span className="inline-flex items-center gap-1.5">{React.createElement(modeIcon, { size: 13, className: 'text-ink-4', 'aria-hidden': true })}{e.work_mode || 'Onsite'}</span> },
+              { label: 'Joining date', value: fmtDate(e.joining_date) || none },
+              { label: 'Added to system', value: fmtDate(e.created_at) ?? none },
+              { label: 'Reward points', value: <span className="inline-flex items-center gap-1.5 tabular-nums"><Award size={13} className="text-warning-600" aria-hidden="true" />{Number(e.reward_points || 0).toLocaleString('en-IN')}</span> }
+            ]}
+          />
 
-          <Section title="Personal" icon={Cake}>
-            <Row label="Date of birth">{fmtDate(e.dob) ? <>{fmtDate(e.dob)}{years !== null && <span className="font-normal text-ink-3"> · {years} yrs</span>}</> : null}</Row>
-            <Row label="Current address">
-              {e.current_address ? <span className="inline-flex items-start gap-1.5"><MapPin size={13} className="mt-0.5 shrink-0 text-ink-4" aria-hidden="true" /><span className="whitespace-pre-line">{e.current_address}</span></span> : null}
-            </Row>
-            <Row label="Permanent address">
-              {e.permanent_address
-                ? (e.permanent_address === e.current_address
-                  ? <span className="font-normal text-ink-3">Same as current address</span>
-                  : <span className="inline-flex items-start gap-1.5"><MapPin size={13} className="mt-0.5 shrink-0 text-ink-4" aria-hidden="true" /><span className="whitespace-pre-line">{e.permanent_address}</span></span>)
-                : null}
-            </Row>
-          </Section>
+          <Section
+            title="Personal"
+            icon={Cake}
+            columns={1}
+            items={[
+              { label: 'Date of birth', value: fmtDate(e.dob) ? <>{fmtDate(e.dob)}{years !== null && <span className="font-normal text-ink-3"> · {years} yrs</span>}</> : none },
+              { label: 'Current address', value: e.current_address ? <span className="inline-flex items-start gap-1.5"><MapPin size={13} className="mt-0.5 shrink-0 text-ink-4" aria-hidden="true" /><span className="whitespace-pre-line">{e.current_address}</span></span> : none },
+              {
+                label: 'Permanent address',
+                value: e.permanent_address
+                  ? (e.permanent_address === e.current_address
+                    ? <span className="font-normal text-ink-3">Same as current address</span>
+                    : <span className="inline-flex items-start gap-1.5"><MapPin size={13} className="mt-0.5 shrink-0 text-ink-4" aria-hidden="true" /><span className="whitespace-pre-line">{e.permanent_address}</span></span>)
+                  : none
+              }
+            ]}
+          />
 
-          <Section title="Bank details" icon={Landmark}>
-            {e.bank_account_no || e.ifsc_code || e.bank_branch ? (
-              <>
-                <Row label="Account number"><BankAccount value={e.bank_account_no} /></Row>
-                <Row label="IFSC" mono>{e.ifsc_code ? <>{e.ifsc_code}<CopyButton value={e.ifsc_code} label="IFSC code" /></> : null}</Row>
-                <Row label="Branch">{e.bank_branch || null}</Row>
-              </>
-            ) : (
-              <Row label="Bank">Not added yet</Row>
-            )}
-          </Section>
+          <Section
+            title="Bank details"
+            icon={Landmark}
+            items={e.bank_account_no || e.ifsc_code || e.bank_branch ? [
+              { label: 'Account number', value: e.bank_account_no ? <BankAccount value={e.bank_account_no} /> : none },
+              { label: 'IFSC', value: e.ifsc_code ? <span className="font-mono text-xs">{e.ifsc_code}<CopyButton value={e.ifsc_code} label="IFSC code" /></span> : none },
+              { label: 'Branch', value: e.bank_branch || none }
+            ] : [
+              { label: 'Bank', value: 'Not added yet' }
+            ]}
+          />
 
           {!isIntern && (
             <Section title="Monthly compensation" icon={IndianRupee}>
               {hasPay ? (
                 <>
-                  <Row label="Basic pay"><span className="tabular-nums">{inr(e.basic_pay)}</span></Row>
-                  <Row label="HRA"><span className="tabular-nums">{inr(e.hra)}</span></Row>
-                  <Row label="Other allowances"><span className="tabular-nums">{inr(e.other_allowances)}</span></Row>
-                  <Row label="PF deduction"><span className="tabular-nums text-danger-700">− {inr(e.pf)}</span></Row>
+                  <Row label="Basic pay"><span className="block text-right tabular-nums">{inr(e.basic_pay)}</span></Row>
+                  <Row label="HRA"><span className="block text-right tabular-nums">{inr(e.hra)}</span></Row>
+                  <Row label="Other allowances"><span className="block text-right tabular-nums">{inr(e.other_allowances)}</span></Row>
+                  <Row label="PF deduction"><span className="block text-right tabular-nums text-danger-700">− {inr(e.pf)}</span></Row>
                   <div className="grid grid-cols-[120px_1fr] gap-3 rounded-b-card bg-subtle px-4 py-3 text-[13px] sm:grid-cols-[140px_1fr]">
                     <dt className="font-semibold text-ink-2">Gross salary</dt>
-                    <dd className="font-display text-[15px] font-bold tabular-nums text-ink">{inr(gross)}</dd>
+                    <dd className="text-right font-serif text-[17px] font-normal tabular-nums text-ink">{inr(gross)}</dd>
                   </div>
                 </>
               ) : (
@@ -310,22 +326,26 @@ export default function EmployeeDetailsDrawer({
             </Section>
           )}
 
-          <Section title="Device & security" icon={Cpu}>
-            <Row label="Face ID">
-              {Number(e.is_face_enrolled) === 1
-                ? <span className="inline-flex flex-wrap items-center gap-1.5"><Badge tone="success" icon={ScanFace} size="xs">Enrolled</Badge>{fmtDate(e.face_enrolled_at) ? <span className="font-normal text-ink-3">{fmtDate(e.face_enrolled_at)}</span> : null}</span>
-                : <Badge tone="warning" icon={ScanFace} size="xs">Not enrolled</Badge>}
-            </Row>
-            {e.bound_device_fingerprint ? (
-              <>
-                <Row label="Device ID" mono><span className="break-all">{e.bound_device_fingerprint}</span><CopyButton value={e.bound_device_fingerprint} label="device ID" /></Row>
-                <Row label="Bound IP" mono>{e.bound_ip || null}</Row>
-                <Row label="Bound on">{fmtDate(e.bound_at, true)}</Row>
-              </>
-            ) : (
-              <Row label="Device">Not bound yet — binds on first sign-in</Row>
-            )}
-          </Section>
+          <Section
+            title="Device & security"
+            icon={Cpu}
+            columns={1}
+            items={[
+              {
+                label: 'Face ID',
+                value: Number(e.is_face_enrolled) === 1
+                  ? <span className="inline-flex flex-wrap items-center gap-1.5"><Badge tone="success" icon={ScanFace} size="xs">Enrolled</Badge>{fmtDate(e.face_enrolled_at) ? <span className="font-normal text-ink-3">{fmtDate(e.face_enrolled_at)}</span> : null}</span>
+                  : <Badge tone="warning" icon={ScanFace} size="xs">Not enrolled</Badge>
+              },
+              ...(e.bound_device_fingerprint ? [
+                { label: 'Device ID', value: <span className="font-mono text-xs"><span className="break-all">{e.bound_device_fingerprint}</span><CopyButton value={e.bound_device_fingerprint} label="device ID" /></span> },
+                { label: 'Bound IP', value: e.bound_ip ? <span className="font-mono text-xs">{e.bound_ip}</span> : none },
+                { label: 'Bound on', value: fmtDate(e.bound_at, true) ?? none }
+              ] : [
+                { label: 'Device', value: 'Not bound yet — binds on first sign-in' }
+              ])
+            ]}
+          />
 
           <Section title="Documents" icon={Paperclip}>
             <div className="grid grid-cols-2 gap-2 p-3">
@@ -351,7 +371,7 @@ export default function EmployeeDetailsDrawer({
         </div>
 
         {/* Footer actions */}
-        <div className="shrink-0 border-t border-line bg-surface px-4 py-3 sm:px-5">
+        <div className="shrink-0 border-t border-line bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
           <div className="flex items-center gap-2">
             <Button size="lg" icon={Edit2} onClick={onEdit} className="flex-1">
               Edit profile

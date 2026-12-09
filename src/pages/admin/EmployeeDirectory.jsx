@@ -20,7 +20,7 @@ import {
 } from '../../utils/fileClient';
 import {
   PageHeader, Card, CardHeader, CardFooter, StatCard, Button, IconButton, Badge,
-  EmptyState, SkeletonRows, Toolbar, THead, TH, TR, TD, TABLE, FIELD, cn
+  EmptyState, SkeletonRows, Toolbar, THead, TH, TR, TD, RowActions, Meter, TABLE, FIELD, cn, notify
 } from '../../components/ui';
 import './employeeDirectory.css';
 
@@ -193,6 +193,7 @@ export default function EmployeeDirectory() {
       }
     } catch (err) {
       console.error('Error fetching employee directory:', err);
+      notify.error('Couldn’t load the directory', err.message);
     } finally {
       setLoading(false);
     }
@@ -304,10 +305,12 @@ export default function EmployeeDirectory() {
   const initialLoad = loading && employees.length === 0;
 
   // Shared overlay + panel look for the directory's own dialogs
-  const overlayCls = 'fixed inset-0 z-[9999] flex items-end justify-center overflow-y-auto bg-brand-950/50 sm:items-center sm:p-4';
-  const panelCls = 'shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:my-auto sm:rounded-card';
+  const overlayCls = 'fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4';
+  const panelCls = 'shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:rounded-card';
+  const sheetHandle = <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />;
+  const sheetFooterCls = 'flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto';
   const segBtn = (on) => cn(
-    'inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+    'inline-flex h-10 shrink-0 sm:h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
     on ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
   );
 
@@ -351,10 +354,10 @@ export default function EmployeeDirectory() {
 
       {/* ================= Summary cards ================= */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Directory summary">
-        <StatCard label="Active employees" value={activeCount} icon={UserCheck} tone="success" hint={pendingCount > 0 ? `${pendingCount} pending onboarding` : 'Currently on the roster'} loading={initialLoad} />
+        <StatCard label="Active employees" value={activeCount} icon={UserCheck} tone="success" hint={pendingCount > 0 ? `${pendingCount} pending onboarding` : 'Currently on the roster'} loading={initialLoad} chart={activeCount > 0 && pendingCount > 0 ? <Meter value={activeCount - pendingCount} max={activeCount} tone="success" label="Fully onboarded share of active employees" /> : null} />
         <StatCard label="Past / terminated" value={pastCount} icon={UserX} tone="danger" hint="Access revoked" loading={initialLoad} />
-        <StatCard label="Device bound" value={boundCount} icon={Cpu} tone="brand" hint={`of ${matchTotal} in this view`} loading={initialLoad} />
-        <StatCard label="Work from home" value={wfhCount} icon={Home} tone="navy" hint={`of ${matchTotal} in this view`} loading={initialLoad} />
+        <StatCard label="Device bound" value={boundCount} icon={Cpu} tone="brand" hint={`of ${matchTotal} in this view`} loading={initialLoad} chart={matchTotal > 0 ? <Meter value={boundCount} max={matchTotal} label="Device-bound share of this view" /> : null} />
+        <StatCard label="Work from home" value={wfhCount} icon={Home} tone="navy" hint={`of ${matchTotal} in this view`} loading={initialLoad} chart={matchTotal > 0 ? <Meter value={wfhCount} max={matchTotal} tone="navy" label="Work-from-home share of this view" /> : null} />
       </section>
 
       {/* ================= Feedback ================= */}
@@ -421,6 +424,7 @@ export default function EmployeeDirectory() {
               icon={Search}
               title={searchTerm ? 'No matches' : 'No employees here yet'}
               description={searchTerm ? `Nothing matches “${searchTerm}”. Try a different name, ID or email.` : activeTab === 'past' ? 'Terminated employees will appear here.' : 'Add or onboard employees to see them here.'}
+              action={!searchTerm && activeTab === 'active' ? <Button icon={UserPlus} onClick={() => setIsAddOpen(true)} aria-haspopup="dialog">Add employee</Button> : null}
             />
           ) : (
             <>
@@ -481,24 +485,24 @@ export default function EmployeeDirectory() {
                         </Link>
                       )}
                       <div className="mt-3 flex items-center gap-2">
-                        <Button variant="secondary" size="lg" icon={Paperclip} onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'hr' })} className="flex-1">
+                        <Button variant="secondary" size="lg" icon={Paperclip} onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'hr' })} className="flex-1 max-sm:h-11">
                           HR docs <span className="tabular-nums text-ink-3">{hrDocs.length}</span>
                         </Button>
-                        <Button variant="secondary" size="lg" icon={FileText} onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'employee' })} className="flex-1">
+                        <Button variant="secondary" size="lg" icon={FileText} onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'employee' })} className="flex-1 max-sm:h-11">
                           Uploads <span className="tabular-nums text-ink-3">{selfDocs.length}</span>
                         </Button>
                       </div>
                       <div className="mt-2 flex items-center gap-2">
-                        <Button size="lg" icon={Edit2} onClick={() => openEditModal(emp)} className="flex-1">
+                        <Button size="lg" icon={Edit2} onClick={() => openEditModal(emp)} className="flex-1 max-sm:h-11">
                           Edit
                         </Button>
-                        <Button variant="secondary" size="lg" icon={KeyRound} onClick={() => handleGenerateOverride(emp)} className="flex-1">
+                        <Button variant="secondary" size="lg" icon={KeyRound} onClick={() => handleGenerateOverride(emp)} className="flex-1 max-sm:h-11">
                           Unlock code
                         </Button>
                         {activeTab === 'active' && (
-                          <IconButton size="lg" variant="danger-soft" icon={UserX} onClick={() => openTerminateModal(emp)} label={`Terminate ${emp.full_name}`} title="Terminate access" />
+                          <IconButton size="lg" variant="danger-soft" icon={UserX} onClick={() => openTerminateModal(emp)} label={`Terminate ${emp.full_name}`} title="Terminate access" className="max-sm:h-11 max-sm:w-11" />
                         )}
-                        <RowIconButton size="lg" tone="danger-outline" icon={Trash2} onClick={() => openDeleteModal(emp)} label={`Delete ${emp.full_name}`} title="Delete permanently" />
+                        <RowIconButton size="lg" tone="danger-outline" icon={Trash2} onClick={() => openDeleteModal(emp)} label={`Delete ${emp.full_name}`} title="Delete permanently" className="max-sm:h-11 max-sm:w-11" />
                       </div>
                     </li>
                   );
@@ -507,13 +511,13 @@ export default function EmployeeDirectory() {
 
               {/* ---------- Desktop table (>= xl): Device joins at 2xl;
                    Actions is pinned right so it can never scroll out of reach ---------- */}
-              <div className={cn(TABLE.wrap, 'shm-dir-table hidden xl:block')} onScroll={(e) => e.currentTarget.classList.toggle('is-scrolled', e.currentTarget.scrollLeft + e.currentTarget.clientWidth < e.currentTarget.scrollWidth - 1)}>
+              <div className={cn(TABLE.wrap, TABLE.scroll, 'shm-dir-table hidden xl:block')} onScroll={(e) => e.currentTarget.classList.toggle('is-scrolled', e.currentTarget.scrollLeft + e.currentTarget.clientWidth < e.currentTarget.scrollWidth - 1)}>
                 <table className={cn(TABLE.table, 'min-w-[860px] [&>tbody>tr:last-child>td]:border-b-0')} aria-label="Employees">
                   <THead>
                     <tr>
                       <TH>Employee</TH>
                       <TH>Role &amp; work mode</TH>
-                      <TH>Documents</TH>
+                      <TH numeric>Documents</TH>
                       <TH>Status</TH>
                       <TH className="hidden 2xl:table-cell">Device</TH>
                       <TH className="shm-dir-sticky"><span className="block text-right">Actions</span></TH>
@@ -535,10 +539,10 @@ export default function EmployeeDirectory() {
                               className="-m-1 flex w-[calc(100%+8px)] min-w-0 cursor-pointer items-center gap-3 rounded-lg p-1 text-left focus-visible:outline-2 focus-visible:outline-brand-500"
                             >
                               <DirAvatar emp={emp} />
-                              <div className="min-w-0">
-                                <p className="truncate text-sm font-semibold text-ink group-hover:text-brand-600" title={emp.full_name}>{emp.full_name}</p>
+                              <div className="min-w-0 leading-5">
+                                <p className="truncate text-sm font-medium text-ink group-hover:text-brand-600" title={emp.full_name}>{emp.full_name}</p>
                                 <p className="truncate text-xs text-ink-3" title={emp.email}>{emp.email}</p>
-                                <p className="mt-0.5 font-mono text-[11px] text-ink-3">{emp.employee_id}</p>
+                                {emp.employee_id && <p className="font-mono text-[11px] leading-4 text-ink-4">{emp.employee_id}</p>}
                               </div>
                             </button>
                           </TD>
@@ -551,8 +555,8 @@ export default function EmployeeDirectory() {
                             <p className="mt-1 truncate text-[13px] text-ink-2" title={emp.designation || 'Specialist'}>{emp.designation || 'Specialist'}</p>
                           </TD>
 
-                          <TD onClick={(ev) => ev.stopPropagation()}>
-                            <div className="flex items-center gap-1.5">
+                          <TD numeric onClick={(ev) => ev.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-1.5">
                               <button type="button" onClick={() => setViewDocsData({ isOpen: true, employee: emp, type: 'hr' })} title="HR documents" aria-label={`HR documents for ${emp.full_name}: ${hrDocs.length}`} className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-line bg-surface px-2 text-xs font-medium text-ink-2 transition-colors hover:border-brand-200 hover:bg-brand-50/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
                                 <Paperclip size={12} className="text-brand-500" aria-hidden="true" /> <span className="tabular-nums">{hrDocs.length}</span>
                               </button>
@@ -590,7 +594,7 @@ export default function EmployeeDirectory() {
                                   Onboard
                                 </Button>
                               )}
-                              <div className="inline-flex items-center gap-0.5 rounded-control border border-line bg-surface p-0.5 shadow-card">
+                              <RowActions className="gap-0.5">
                                 <RowIconButton icon={Edit2} tone="brand" onClick={() => openEditModal(emp)} title="Edit profile & pay" label={`Edit ${emp.full_name}`} />
                                 <RowIconButton icon={KeyRound} onClick={() => handleGenerateOverride(emp)} title="Generate unlock code" label={`Generate unlock code for ${emp.full_name}`} />
                                 <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
@@ -602,7 +606,7 @@ export default function EmployeeDirectory() {
                                   </span>
                                 )}
                                 <RowIconButton icon={Trash2} tone="danger-strong" onClick={() => openDeleteModal(emp)} title="Delete permanently" label={`Delete ${emp.full_name}`} />
-                              </div>
+                              </RowActions>
                             </div>
                           </TD>
                         </TR>
@@ -669,8 +673,9 @@ export default function EmployeeDirectory() {
       {/* OVERRIDE MODAL */}
       {isOverrideModalOpen && createPortal(
         <div className={overlayCls}>
-          <div role="dialog" aria-modal="true" aria-labelledby="override-title" className={cn(panelCls, 'max-w-md')}>
-            <div className="flex items-start gap-3 border-b border-line px-5 py-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="override-title" className={cn(panelCls, 'sm:max-w-md')}>
+            {sheetHandle}
+            <div className="flex shrink-0 items-start gap-3 border-b border-line px-5 py-4">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
                 <KeyRound size={18} />
               </span>
@@ -682,7 +687,7 @@ export default function EmployeeDirectory() {
               </div>
             </div>
 
-            <div className="px-5 py-5">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-subtle px-4 py-3">
                 <span className="font-mono text-2xl font-bold tracking-[0.2em] text-ink tabular-nums">{generatedOverrideCode}</span>
                 <Button
@@ -696,11 +701,11 @@ export default function EmployeeDirectory() {
               </div>
             </div>
 
-            <div className="flex justify-end border-t border-line bg-subtle px-5 py-3">
+            <div className={sheetFooterCls}>
               <Button
                 variant="secondary"
                 onClick={() => setIsOverrideModalOpen(false)}
-                className="w-full sm:w-auto"
+                className="max-sm:h-11"
               >
                 Close
               </Button>
@@ -735,8 +740,9 @@ export default function EmployeeDirectory() {
       {/* DELETE MODAL — permanent removal of the employee and all their data */}
       {deleteModal.open && deleteModal.emp && createPortal(
         <div className={overlayCls}>
-          <div role="alertdialog" aria-modal="true" aria-labelledby="delete-emp-title" className={cn(panelCls, 'max-w-md')}>
-            <div className="flex items-start gap-3 border-b border-line px-5 py-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="delete-emp-title" className={cn(panelCls, 'sm:max-w-md')}>
+            {sheetHandle}
+            <div className="flex shrink-0 items-start gap-3 border-b border-line px-5 py-4">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-danger-50 text-danger-600" aria-hidden="true">
                 <Trash2 size={18} />
               </span>
@@ -745,7 +751,7 @@ export default function EmployeeDirectory() {
                 <p className="mt-0.5 text-[13px] leading-5 text-ink-3">This cannot be undone.</p>
               </div>
             </div>
-            <div className="space-y-4 px-5 py-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <p className="text-sm leading-6 text-ink-2">
                 This permanently removes <strong className="font-semibold text-ink">{deleteModal.emp.full_name}</strong> and <strong className="font-semibold text-ink">all their data</strong> — attendance, leave, payroll, tasks, documents, face enrollment and login. <strong className="font-semibold text-danger-700">This cannot be undone.</strong>
               </p>
@@ -762,8 +768,8 @@ export default function EmployeeDirectory() {
                 />
               </div>
             </div>
-            <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
-              <Button variant="secondary" onClick={closeDeleteModal} disabled={deleteModal.loading}>
+            <div className={sheetFooterCls}>
+              <Button variant="secondary" onClick={closeDeleteModal} disabled={deleteModal.loading} className="max-sm:h-11">
                 Cancel
               </Button>
               <Button
@@ -772,6 +778,7 @@ export default function EmployeeDirectory() {
                 disabled={deleteModal.loading || deleteModal.confirmText.trim().toUpperCase() !== 'DELETE'}
                 loading={deleteModal.loading}
                 icon={Trash2}
+                className="max-sm:h-11"
               >
                 Delete permanently
               </Button>
@@ -784,8 +791,9 @@ export default function EmployeeDirectory() {
       {/* VIEW DOCS MODAL */}
       {viewDocsData.isOpen && createPortal(
         <div className={overlayCls}>
-          <div role="dialog" aria-modal="true" aria-labelledby="view-docs-title" className={cn(panelCls, 'max-h-[90vh] max-w-lg')}>
-            <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="view-docs-title" className={cn(panelCls, 'sm:max-w-lg')}>
+            {sheetHandle}
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
                   {viewDocsData.type === 'hr' ? <Paperclip size={18} /> : <FileText size={18} />}
@@ -800,7 +808,7 @@ export default function EmployeeDirectory() {
               <IconButton icon={X} label="Close" size="sm" onClick={() => setViewDocsData({ isOpen: false, employee: null, type: 'hr' })} />
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               {viewDocsData.type === 'hr' ? (
                 (() => {
                   let docs = [];

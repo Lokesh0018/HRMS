@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../../api/client';
 import { Modal, AuditList, Alert, Chip, FIELD, PRIMARY_BTN, GHOST_BTN, StatusPill } from './ui';
-import { Badge, DescriptionList, cn, FIELD as UI_FIELD } from '../../../components/ui';
+import { Badge, DescriptionList, cn, FIELD as UI_FIELD, notify } from '../../../components/ui';
 import { inr, num, getPath } from './format';
 
 const EARN = [
@@ -27,7 +27,7 @@ const cleanCustom = (list) => list.map((c) => ({ label: c.label.trim(), amount: 
 function Block({ title, children, className = '' }) {
   return (
     <section className={cn('min-w-0 overflow-hidden rounded-card border border-line bg-surface', className)}>
-      <h3 className="border-b border-line bg-subtle px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.06em] text-ink-3">{title}</h3>
+      <h3 className="border-b border-line bg-subtle px-4 py-2.5 text-[13px] font-semibold text-ink tabular-nums">{title}</h3>
       <div className="p-4">{children}</div>
     </section>
   );
@@ -63,7 +63,7 @@ function EditRow({ field, label, calc, final, overridden, value, editable, onCha
       )}
       <span className="col-start-2 flex justify-end sm:col-start-auto">
         {editable && changed && (
-          <button type="button" onClick={() => onReset(field)} aria-label={`Reset ${label} to calculated`} title="Reset to calculated" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-control text-warning-700 transition-colors hover:bg-warning-200/50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
+          <button type="button" onClick={() => onReset(field)} aria-label={`Reset ${label} to calculated`} title="Reset to calculated" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-control text-warning-700 max-sm:h-10 max-sm:w-10 transition-colors hover:bg-warning-200/50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
             <RotateCcw size={14} aria-hidden="true" />
           </button>
         )}
@@ -159,8 +159,10 @@ function ItemForm({ item, month, editable, onSaved }) {
       if (remarksChanged) body.remarks = remarks;
       const res = await api.put(`/payroll/runs/${month}/items/${item.user_id}`, body);
       onSaved(res);
+      notify.success('Payroll updated', item.employee?.full_name);
     } catch (err) {
       setError(err.message || 'Failed to save payroll.');
+      notify.error('Couldn’t save payroll', err.message);
       setSaving(false);
     }
   };
@@ -266,9 +268,9 @@ export default function ItemDrawer({ item, month, runStatus, editable, startEdit
           {emp.joining_date && <span>Joined {emp.joining_date}</span>}
           {emp.exit_date && <span>· Exit {emp.exit_date}</span>}
           {(
-            <div className="ml-auto inline-flex items-center gap-0.5 rounded-control bg-muted p-0.5" role="tablist">
+            <div className="inline-flex w-full items-center gap-0.5 rounded-control bg-muted p-0.5 sm:ml-auto sm:w-auto [&>*]:flex-1 sm:[&>*]:flex-none" role="tablist" aria-label="Payroll item views">
               {[['details', 'Details'], ['audit', 'Audit']].map(([k, l]) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`h-7 cursor-pointer rounded-[6px] px-3 text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 ${tab === k ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'}`}>{l}</button>
+                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`h-9 cursor-pointer rounded-[6px] px-3 text-xs font-medium sm:h-7 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 ${tab === k ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'}`}>{l}</button>
               ))}
             </div>
           )}

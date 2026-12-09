@@ -6,12 +6,15 @@
   right: 0;
   z-index: 1;
 }
-thead .shm-dir-sticky { background: var(--color-subtle); }
+/* Sticky header (TABLE.scroll): header cells sit above the pinned body cells while rows scroll under them */
+.shm-dir-table thead th { z-index: 2; }
+.shm-dir-table thead .shm-dir-sticky { z-index: 3; background: var(--color-subtle); }
 .shm-dir-row .shm-dir-sticky {
   background: var(--color-surface);
   transition: background-color 100ms ease;
 }
 .shm-dir-row:hover .shm-dir-sticky { background: var(--color-subtle); }
+.shm-dir-row:focus-within .shm-dir-sticky { background: var(--color-subtle); }
 
 /* Soft edge shadow only while the table is actually scrolled */
 .shm-dir-table .shm-dir-sticky::before {

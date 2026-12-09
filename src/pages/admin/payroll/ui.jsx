@@ -21,7 +21,8 @@ export const SOFT_DANGER_BTN = buttonClass({ variant: 'danger-soft' });
 export const GHOST_BTN = buttonClass({ variant: 'secondary' });
 export const ICON_BTN = cn(buttonClass({ variant: 'secondary' }), 'h-9 w-9 px-0 text-ink-3 hover:text-ink');
 export const OVERLAY = 'fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4';
-export const PANEL = 'shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop outline-none sm:rounded-card';
+// Bottom sheet on phones (sticky header/footer, scrolling body), centred dialog from sm up
+export const PANEL = 'shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] outline-none sm:max-h-[90vh] sm:rounded-card';
 
 // Run status → Badge tone (Draft neutral, Generated brand, Under Review gold, Approved navy, Finalized/Paid success)
 const STATUS_TONES = {
@@ -60,6 +61,7 @@ export function Modal({ id, icon, title, subtitle, onClose, busy, width = 'max-w
   return createPortal(
     <div className={OVERLAY} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby={id} className={`${PANEL} ${width}`}>
+        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
         <div className="shrink-0 border-b border-line px-5 py-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-3">
@@ -77,7 +79,7 @@ export function Modal({ id, icon, title, subtitle, onClose, busy, width = 'max-w
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
         {footer && (
-          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">{footer}</div>
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full [&>*]:max-sm:h-11 sm:[&>*]:w-auto">{footer}</div>
         )}
       </div>
     </div>,

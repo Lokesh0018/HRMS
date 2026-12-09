@@ -352,19 +352,20 @@ export default function LockoutModal() {
     ? 'border-warning-200 bg-warning-50 text-warning-700'
     : 'border-danger-200 bg-danger-50 text-danger-700';
   return (
-    <div className="fixed inset-0 z-[99999] flex flex-col items-center justify-center overflow-y-auto bg-brand-900 p-4 text-ink select-none">
+    <div className="fixed inset-0 z-[99999] flex items-end justify-center bg-brand-900 text-ink select-none sm:items-center sm:p-4">
 
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="lockout-title"
         aria-describedby="lockout-desc"
-        className="my-auto w-full max-w-lg overflow-hidden rounded-card border border-line bg-surface shadow-pop"
+        className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-lg sm:rounded-card"
       >
+        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
 
         {/* Header */}
-        <div className="flex items-start gap-4 border-b border-line px-6 py-5">
-          <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border', challengeTone)} aria-hidden="true">
+        <div className="flex shrink-0 items-start gap-4 border-b border-line px-5 py-4 sm:px-6 sm:py-5">
+          <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border', challengeTone)} aria-hidden="true">
             {isGeoMismatch ? <MapPin size={22} /> : isDeviceMismatch ? <Laptop size={22} /> : <ShieldAlert size={22} />}
           </span>
           <div className="min-w-0">
@@ -375,7 +376,7 @@ export default function LockoutModal() {
                   ? 'Unrecognized Device Security Challenge'
                   : 'Concurrent Login Security Challenge'}
             </p>
-            <h2 id="lockout-title" className="mt-1 font-display text-xl font-bold leading-tight tracking-tight text-ink">
+            <h2 id="lockout-title" className="mt-1 font-serif text-[22px] font-normal leading-tight text-ink">
               {isGeoMismatch
                 ? 'Out-of-Office Geo-Fence Challenge'
                 : isDeviceMismatch
@@ -392,10 +393,10 @@ export default function LockoutModal() {
           </div>
         </div>
 
-        <div className="space-y-4 px-6 py-5">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
 
           {/* Reason */}
-          <div className={cn('rounded-lg border px-4 py-3 text-[13px] leading-5', challengeTone)}>
+          <div className={cn('rounded-control border px-4 py-3 text-[13px] leading-5', challengeTone)}>
             <p className="flex items-center gap-1.5 font-semibold">
               <AlertTriangle size={14} aria-hidden="true" />
               <span>
@@ -417,14 +418,14 @@ export default function LockoutModal() {
 
           {/* Error / Success Messages */}
           {error && (
-            <div role="alert" className="flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-[13px] font-medium leading-5 text-danger-700">
+            <div role="alert" className="flex items-start gap-2 rounded-control border border-danger-200 bg-danger-50 px-4 py-3 text-[13px] font-medium leading-5 text-danger-700">
               <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
 
           {success && (
-            <div role="status" className="flex items-start gap-2 rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-[13px] font-medium leading-5 text-success-700">
+            <div role="status" className="flex items-start gap-2 rounded-control border border-success-200 bg-success-50 px-4 py-3 text-[13px] font-medium leading-5 text-success-700">
               <CheckCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>{success}</span>
             </div>
@@ -435,7 +436,7 @@ export default function LockoutModal() {
           {/* ========================================================================= */}
           {viewState === 'face_scan' && (
             <div className="space-y-3">
-              <div className="relative flex aspect-4/3 items-center justify-center overflow-hidden rounded-lg border border-line bg-brand-950">
+              <div className="relative flex aspect-4/3 items-center justify-center overflow-hidden rounded-card border border-line bg-brand-950">
                 <video
                   ref={videoRef}
                   autoPlay
@@ -485,7 +486,7 @@ export default function LockoutModal() {
                   loading={faceCapturing}
                   onClick={handleVerifyFace}
                   disabled={faceCapturing || faceVerified || !faceScanning}
-                  className="flex-1"
+                  className="h-11 flex-1 sm:h-10"
                 >
                   {faceCapturing ? 'Verifying Facial Biometrics...' : 'Verify Face Biometrics'}
                 </Button>
@@ -500,7 +501,7 @@ export default function LockoutModal() {
             <div className="space-y-4">
 
               {/* Required Action Steps */}
-              <ol className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+              <ol className="divide-y divide-line overflow-hidden rounded-control border border-line">
 
                 {/* STEP 1: Pass Live Face Recognition */}
                 <li className={cn('flex items-center justify-between gap-3 px-4 py-3', faceVerified ? 'bg-success-50' : 'bg-surface')}>
@@ -654,13 +655,13 @@ export default function LockoutModal() {
                   </div>
                 )}
 
-                <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row">
+                <div className="sticky bottom-0 z-10 -mx-5 -mb-4 flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:-mb-5 sm:flex-row sm:px-6">
                   <Button
                     variant="secondary"
                     size="lg"
                     icon={LogOut}
                     onClick={logout}
-                    className="w-full sm:w-1/2"
+                    className="h-11 w-full sm:h-10 sm:w-1/2"
                   >
                     Sign Out
                   </Button>
@@ -671,7 +672,7 @@ export default function LockoutModal() {
                     icon={KeyRound}
                     loading={loading}
                     disabled={loading || !canEnterCode || code.length !== 4 || (!isDeviceMismatch && faceVerified && codeSecondsLeft === 0)}
-                    className="w-full sm:w-1/2"
+                    className="h-11 w-full sm:h-10 sm:w-1/2"
                   >
                     {isDeviceMismatch
                       ? 'Verify & Bind Device'

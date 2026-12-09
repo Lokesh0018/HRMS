@@ -12,7 +12,7 @@ import { viewProtectedFile } from '../../utils/fileClient';
 import { formatISTDate, formatISTDateTime } from '../../utils/timezone';
 import {
   PageHeader, Card, CardHeader, CardBody, CardFooter, StatCard, Button, IconButton, Badge, Callout,
-  EmptyState as UIEmptyState, Skeleton, Field, Table, THead, TH, TR, TD, FIELD, cn
+  EmptyState as UIEmptyState, Skeleton, Field, Table, THead, TH, TR, TD, FIELD, FormSection, Meter, cn
 } from '../../components/ui';
 
 // ---------- module-level helpers ----------
@@ -154,15 +154,15 @@ function RowActions({ req, expanded, onToggleHistory, onWithdraw }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       {req.document_url && (
-        <Button variant="secondary" size="xs" icon={Eye} onClick={() => viewProtectedFile(req.document_url, 'leave-document')}>
+        <Button variant="secondary" size="xs" icon={Eye} className="max-sm:h-11 max-sm:px-3" onClick={() => viewProtectedFile(req.document_url, 'leave-document')}>
           Document
         </Button>
       )}
-      <Button variant="secondary" size="xs" icon={History} iconRight={expanded ? ChevronUp : ChevronDown} aria-expanded={expanded} onClick={onToggleHistory}>
+      <Button variant="secondary" size="xs" icon={History} iconRight={expanded ? ChevronUp : ChevronDown} className="max-sm:h-11 max-sm:px-3" aria-expanded={expanded} onClick={onToggleHistory}>
         History
       </Button>
       {req.status === 'Pending' && (
-        <Button variant="danger-soft" size="xs" icon={Undo2} onClick={onWithdraw}>
+        <Button variant="danger-soft" size="xs" icon={Undo2} className="max-sm:h-11 max-sm:px-3" onClick={onWithdraw}>
           Withdraw
         </Button>
       )}
@@ -429,8 +429,6 @@ export default function LeaveRequests() {
       'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
       active ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
     );
-  // Main row cells sit above an actions row, so they carry no bottom border
-  const rowTd = 'px-4 pt-3 pb-2 align-top text-sm text-ink-2 first:pl-5 last:pr-5';
 
   return (
     <div className="flex flex-col gap-6">
@@ -465,24 +463,24 @@ export default function LeaveRequests() {
           {Array.from({ length: 6 }).map((_, i) => <StatSkeleton key={i} />)}
         </section>
       ) : summary ? (
-        <section className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6" aria-label="Leave balance">
+        <section className="shm-stagger grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6" aria-label="Leave balance">
           <StatCard label="Available paid leaves" value={summary.available ?? 0} icon={Wallet} tone="navy" className="border-brand-200 ring-1 ring-brand-100" footer={`As of ${formatMonth(summary.month)}`} />
           <StatCard label="This month" value={summary.currentMonthAllocation ?? 0} icon={CalendarPlus} tone="success" footer="Allocated this month" />
           <StatCard label="Carried forward" value={summary.carriedForward ?? 0} icon={History} tone="brand" footer="From earlier months" />
-          <StatCard label="Paid leaves used" value={summary.paidUsed ?? 0} icon={CheckCircle2} tone="neutral" footer={`Of ${summary.totalAllocated ?? 0} allocated in total`} />
+          <StatCard label="Paid leaves used" value={summary.paidUsed ?? 0} icon={CheckCircle2} tone="neutral" footer={`Of ${summary.totalAllocated ?? 0} allocated in total`}
+            chart={Number(summary.totalAllocated) > 0 ? <Meter value={Number(summary.paidUsed) || 0} max={Number(summary.totalAllocated)} label="Paid leaves used of total allocated" /> : null} />
           <StatCard label="Emergency requests" value={emergency.total ?? 0} icon={Siren} tone="danger" footer={`${emergency.pending ?? 0} pending · ${emergency.approved ?? 0} approved · ${emergency.rejected ?? 0} rejected`} />
           <StatCard label="Unpaid leaves" value={summary.unpaidDays ?? 0} icon={CircleSlash} tone="neutral" footer="Days marked unpaid" />
         </section>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      {/* Apply form */}
+      <Card as="form" onSubmit={handleSubmit} noValidate>
+        <CardHeader icon={Send} title="Apply for leave" description="Requests are reviewed by HR." />
+        <CardBody>
 
-        {/* Apply form */}
-        <Card as="form" onSubmit={handleSubmit} noValidate className="self-start lg:col-span-5">
-          <CardHeader icon={Send} title="Apply for leave" description="Requests are reviewed by HR." />
-          <CardBody className="space-y-5">
-
-            <div>
+          <FormSection title="Leave and dates" description="Choose the kind of leave and the days you need. Sundays and company holidays are excluded." icon={Calendar} columns={2}>
+            <div className="sm:col-span-2">
               <span className="mb-1.5 block text-[13px] font-medium text-ink-2">Leave type</span>
               <div role="radiogroup" aria-label="Leave type" className="grid grid-cols-3 gap-0.5 rounded-control bg-muted p-0.5">
                 {[['Regular', 'Paid leave'], ['Emergency', 'Emergency'], ['Unpaid', 'Unpaid leave']].map(([val, label]) => (
@@ -492,7 +490,7 @@ export default function LeaveRequests() {
                     role="radio"
                     aria-checked={form.leaveType === val}
                     onClick={() => setForm(f => ({ ...f, leaveType: val }))}
-                    className={cn(segBtn(form.leaveType === val), 'h-8 px-2 text-[13px]')}
+                    className={cn(segBtn(form.leaveType === val), 'h-10 px-2 text-[13px] sm:h-9')}
                   >
                     {label}
                   </button>
@@ -507,34 +505,32 @@ export default function LeaveRequests() {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="From date" htmlFor="leave-from" required>
-                <input
-                  id="leave-from"
-                  type="date"
-                  required
-                  min={today}
-                  value={form.fromDate}
-                  onChange={(e) => setForm(f => ({ ...f, fromDate: e.target.value, toDate: f.toDate && f.toDate < e.target.value ? e.target.value : f.toDate }))}
-                  className={`${INPUT_CLS} cursor-pointer`}
-                />
-              </Field>
-              <Field label="To date" htmlFor="leave-to" required>
-                <input
-                  id="leave-to"
-                  type="date"
-                  required
-                  min={form.fromDate || today}
-                  value={form.toDate}
-                  onChange={(e) => setForm(f => ({ ...f, toDate: e.target.value }))}
-                  className={`${INPUT_CLS} cursor-pointer`}
-                />
-              </Field>
-            </div>
+            <Field label="From date" htmlFor="leave-from" required>
+              <input
+                id="leave-from"
+                type="date"
+                required
+                min={today}
+                value={form.fromDate}
+                onChange={(e) => setForm(f => ({ ...f, fromDate: e.target.value, toDate: f.toDate && f.toDate < e.target.value ? e.target.value : f.toDate }))}
+                className={`${INPUT_CLS} cursor-pointer`}
+              />
+            </Field>
+            <Field label="To date" htmlFor="leave-to" required>
+              <input
+                id="leave-to"
+                type="date"
+                required
+                min={form.fromDate || today}
+                value={form.toDate}
+                onChange={(e) => setForm(f => ({ ...f, toDate: e.target.value }))}
+                className={`${INPUT_CLS} cursor-pointer`}
+              />
+            </Field>
 
-            <div>
+            <div className="sm:col-span-2">
               <label htmlFor="leave-days" className={FIELD.label}>Number of days</label>
-              <div className="relative">
+              <div className="relative sm:max-w-[200px]">
                 <input
                   id="leave-days"
                   readOnly
@@ -548,7 +544,9 @@ export default function LeaveRequests() {
               {previewReady && preview.error && <p className={FIELD.error}>{preview.error}</p>}
               {previewReady && !preview.error && days === 0 && <p className="mt-1 text-xs font-medium text-warning-700">The selected range has no working days.</p>}
             </div>
+          </FormSection>
 
+          <FormSection title="Reason" description="A short note for HR. Required." icon={FileText} columns={1}>
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label htmlFor="leave-reason" className="text-[13px] font-medium text-ink-2">Reason <span className="text-danger-600" aria-hidden="true">*</span></label>
@@ -565,7 +563,9 @@ export default function LeaveRequests() {
                 className={cn(FIELD.textarea, 'resize-none')}
               />
             </div>
+          </FormSection>
 
+          <FormSection title="Supporting document" description="Optional. PDF, JPG, PNG, DOC or DOCX, up to 5 MB." icon={Paperclip} columns={1}>
             <div>
               <span className="mb-1.5 block text-[13px] font-medium text-ink-2">Supporting document <span className="font-normal text-ink-3">(optional)</span></span>
               <input ref={fileInputRef} id="leave-doc" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" onChange={handleFile} className="sr-only" />
@@ -577,7 +577,7 @@ export default function LeaveRequests() {
                   <IconButton icon={X} label="Remove file" size="sm" onClick={() => setFile(null)} />
                 </div>
               ) : (
-                <label htmlFor="leave-doc" className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong bg-subtle px-4 py-4 text-center transition-colors duration-150 hover:border-brand-400 hover:bg-brand-50/50">
+                <label htmlFor="leave-doc" className="flex min-h-[64px] cursor-pointer flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong bg-subtle px-4 py-4 text-center transition-colors duration-150 hover:border-brand-400 hover:bg-brand-50/50">
                   <span className="inline-flex items-center gap-2 text-[13px] font-medium text-brand-600"><Upload size={14} aria-hidden="true" /> Attach file</span>
                   <span className="text-xs text-ink-3">PDF, JPG, PNG, DOC or DOCX, up to 5 MB.</span>
                 </label>
@@ -585,32 +585,40 @@ export default function LeaveRequests() {
               {file && <p className={FIELD.hint}>PDF, JPG, PNG, DOC or DOCX, up to 5 MB.</p>}
               {fileError && <p className={FIELD.error}>{fileError}</p>}
             </div>
+          </FormSection>
 
-            {blockHint && <Alert type="warning">{blockHint}</Alert>}
-            {formError && <Alert type="error">{formError}</Alert>}
-          </CardBody>
+          {(blockHint || formError) && (
+            <div className="mt-5 space-y-3">
+              {blockHint && <Alert type="warning">{blockHint}</Alert>}
+              {formError && <Alert type="error">{formError}</Alert>}
+            </div>
+          )}
+        </CardBody>
 
-          <CardFooter className="bg-subtle">
-            <span className="text-xs text-ink-3">
-              {days != null && days > 0 ? `${days} working day${days === 1 ? '' : 's'} requested` : 'Select dates to calculate days'}
-            </span>
-            <Button
-              type="submit"
-              disabled={!canSubmit}
-              loading={submitting}
-              icon={Send}
-              className="w-full sm:w-auto"
-            >
-              Submit leave request
-            </Button>
-          </CardFooter>
-        </Card>
+        <CardFooter className="bg-subtle">
+          <span className="text-[13px] text-ink-3">
+            {days != null && days > 0 ? `${days} working day${days === 1 ? '' : 's'} requested` : 'Select dates to calculate days'}
+          </span>
+          <Button
+            type="submit"
+            disabled={!canSubmit}
+            loading={submitting}
+            icon={Send}
+            size="lg"
+            className="h-11 w-full sm:w-auto"
+          >
+            Submit leave request
+          </Button>
+        </CardFooter>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
 
         {/* Right column */}
-        <div className="flex min-w-0 flex-col gap-6 lg:col-span-7">
+        <div className="contents">
 
           {/* My applications */}
-          <Card>
+          <Card className="min-w-0 lg:col-span-8">
             <CardHeader
               icon={ListChecks}
               title="My applications"
@@ -623,7 +631,7 @@ export default function LeaveRequests() {
                       type="button"
                       onClick={() => setListTab(key)}
                       aria-pressed={listTab === key}
-                      className={cn(segBtn(listTab === key), 'h-7 px-2.5 text-xs')}
+                      className={cn(segBtn(listTab === key), 'h-10 px-3 text-xs sm:h-7 sm:px-2.5')}
                     >
                       {React.createElement(tabIcon, { size: 13, 'aria-hidden': true })} {label}
                       <span className={cn('rounded-full px-1.5 text-[11px] font-semibold tabular-nums', listTab === key ? 'bg-brand-50 text-brand-600' : 'bg-surface/70 text-ink-3')}>{count}</span>
@@ -644,93 +652,45 @@ export default function LeaveRequests() {
                 ? <EmptyState icon={Calendar} title="No active leave requests" hint="Use the form to apply for leave." />
                 : <EmptyState icon={ListChecks} title="No past leave requests" hint="Decided and withdrawn requests will appear here." />
             ) : (
-              <>
-                {/* Table md+ */}
-                <div className="hidden md:block">
-                  <Table caption="My leave applications">
-                    <THead>
-                      <tr>
-                        <TH>Type</TH>
-                        <TH>Dates</TH>
-                        <TH className="text-right">Days</TH>
-                        <TH>Reason</TH>
-                        <TH>Status</TH>
-                      </tr>
-                    </THead>
-                    <tbody>
-                      {rows.map(req => (
-                        <React.Fragment key={req.id}>
-                          <tr>
-                            <td className={rowTd}><TypePill type={req.leave_type} /></td>
-                            <td className={cn(rowTd, 'whitespace-nowrap')}>
-                              <div className="font-medium text-ink">{formatISTDate(reqFrom(req))}</div>
-                              <div className="text-[13px] text-ink-3">to {formatISTDate(reqTo(req))}</div>
-                            </td>
-                            <td className={cn(rowTd, 'text-right font-semibold tabular-nums text-ink')}>{req.leave_days ?? '-'}</td>
-                            <td className={cn(rowTd, 'max-w-[260px]')}>
-                              <p className="break-words text-ink">{req.reason}</p>
-                              {req.hr_remark && (
-                                <p className="mt-1 break-words text-xs text-ink-3">
-                                  <span className="font-semibold text-ink-2">HR ({req.action_by_name || 'Management'}):</span> <span className="italic">"{req.hr_remark}"</span>
-                                </p>
-                              )}
-                              <p className="mt-1 text-xs text-ink-3">
-                                {req.status === 'Pending' ? `Applied ${formatISTDateTime(req.created_at)}` : `Decided ${formatISTDateTime(req.cancelled_at || req.decision_at || req.updated_at)}`}
-                              </p>
-                            </td>
-                            <td className={rowTd}>
-                              <div className="flex flex-col items-start gap-1.5">
-                                <Pill tone={STATUS_TONE[req.status]}>{req.status}</Pill>
-                                {req.pay_status && <Pill tone={PAY_TONE[req.pay_status]}>{req.pay_status}</Pill>}
-                              </div>
-                            </td>
-                          </tr>
-                          <tr>
-                            <td colSpan={5} className="border-b border-line px-5 pb-3 pt-1">
-                              <RowActions req={req} expanded={!!expanded[req.id]} onToggleHistory={() => toggleHistory(req.id)} onWithdraw={() => openWithdraw(req)} />
-                              {expanded[req.id] && <div className="mt-3 rounded-lg border border-line bg-subtle p-4"><HistoryPanel entry={historyMap[req.id]} /></div>}
-                            </td>
-                          </tr>
-                        </React.Fragment>
-                      ))}
-                    </tbody>
-                  </Table>
-                </div>
-
-                {/* Cards mobile */}
-                <ul className="divide-y divide-line md:hidden">
-                  {rows.map(req => (
-                    <li key={req.id} className="space-y-3 px-5 py-4">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <TypePill type={req.leave_type} />
+              <ul className="divide-y divide-line">
+                {rows.map(req => (
+                  <li key={req.id} className="px-5 py-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <TypePill type={req.leave_type} />
+                          <span className="text-sm font-medium text-ink">
+                            {formatISTDate(reqFrom(req))}<span className="font-normal text-ink-3"> to </span>{formatISTDate(reqTo(req))}
+                          </span>
+                          <span className="text-[13px] tabular-nums text-ink-3">· {req.leave_days ?? '-'} day{Number(req.leave_days) === 1 ? '' : 's'}</span>
+                        </div>
+                        <p className="mt-1.5 break-words text-sm text-ink-2">{req.reason}</p>
+                        {req.hr_remark && (
+                          <p className="mt-1 break-words text-[13px] text-ink-3">
+                            <span className="font-semibold text-ink-2">HR ({req.action_by_name || 'Management'}):</span> <span className="italic">"{req.hr_remark}"</span>
+                          </p>
+                        )}
+                        <p className="mt-1 text-xs text-ink-4">
+                          {req.status === 'Pending' ? `Applied ${formatISTDateTime(req.created_at)}` : `Decided ${formatISTDateTime(req.cancelled_at || req.decision_at || req.updated_at)}`}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:flex-col sm:items-end">
                         <Pill tone={STATUS_TONE[req.status]}>{req.status}</Pill>
                         {req.pay_status && <Pill tone={PAY_TONE[req.pay_status]}>{req.pay_status}</Pill>}
                       </div>
-                      <dl className="grid grid-cols-3 gap-2 rounded-lg border border-line bg-subtle p-3 text-[13px]">
-                        <div><dt className="text-xs font-medium text-ink-3">From</dt><dd className="font-semibold text-ink">{formatISTDate(reqFrom(req))}</dd></div>
-                        <div><dt className="text-xs font-medium text-ink-3">To</dt><dd className="font-semibold text-ink">{formatISTDate(reqTo(req))}</dd></div>
-                        <div><dt className="text-xs font-medium text-ink-3">Days</dt><dd className="font-semibold tabular-nums text-ink">{req.leave_days ?? '-'}</dd></div>
-                      </dl>
-                      <p className="break-words text-sm text-ink">{req.reason}</p>
-                      {req.hr_remark && (
-                        <p className="break-words rounded-lg border border-line bg-subtle p-2.5 text-[13px] text-ink-2">
-                          <span className="font-semibold">HR ({req.action_by_name || 'Management'}):</span> <span className="italic">"{req.hr_remark}"</span>
-                        </p>
-                      )}
-                      <p className="text-xs text-ink-3">
-                        {req.status === 'Pending' ? `Applied ${formatISTDateTime(req.created_at)}` : `Decided ${formatISTDateTime(req.cancelled_at || req.decision_at || req.updated_at)}`}
-                      </p>
+                    </div>
+                    <div className="mt-3">
                       <RowActions req={req} expanded={!!expanded[req.id]} onToggleHistory={() => toggleHistory(req.id)} onWithdraw={() => openWithdraw(req)} />
-                      {expanded[req.id] && <div className="rounded-lg border border-line bg-subtle p-3"><HistoryPanel entry={historyMap[req.id]} /></div>}
-                    </li>
-                  ))}
-                </ul>
-              </>
+                    </div>
+                    {expanded[req.id] && <div className="mt-3 rounded-lg border border-line bg-subtle p-4"><HistoryPanel entry={historyMap[req.id]} /></div>}
+                  </li>
+                ))}
+              </ul>
             )}
           </Card>
 
           {/* Allocation history */}
-          <Card>
+          <Card className="self-start lg:col-span-4">
             <button
               type="button"
               aria-expanded={allocOpen}
@@ -757,16 +717,16 @@ export default function LeaveRequests() {
                     <THead>
                       <tr>
                         <TH>Month</TH>
-                        <TH className="text-right">Granted</TH>
-                        <TH className="text-right">Carried in</TH>
+                        <TH numeric>Granted</TH>
+                        <TH numeric>Carried in</TH>
                       </tr>
                     </THead>
                     <tbody>
                       {allocations.map((a, i) => (
                         <TR key={`${a.alloc_month}-${i}`}>
                           <TD className="font-medium text-ink">{formatMonth(a.alloc_month)}</TD>
-                          <TD className="text-right tabular-nums text-ink">{a.days}</TD>
-                          <TD className="text-right tabular-nums text-ink-3">{a.carried_in ?? 0}</TD>
+                          <TD numeric className="text-ink">{a.days}</TD>
+                          <TD numeric className="text-ink-3">{a.carried_in ?? 0}</TD>
                         </TR>
                       ))}
                     </tbody>

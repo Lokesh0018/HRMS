@@ -11,7 +11,8 @@ import {
   CARD, FIELD, PRIMARY_BTN, GHOST_BTN, ICON_BTN, StatusPill, Chip, Alert, ConfirmDialog
 } from './payroll/ui';
 import {
-  CardHeader, CardBody, CardFooter, StatCard, Toolbar, EmptyState, Skeleton, IconButton, Badge, cn, FIELD as UI_FIELD
+  CardHeader, CardBody, CardFooter, StatCard, Toolbar, EmptyState, Skeleton, IconButton, Badge, cn, FIELD as UI_FIELD,
+  Meter, TickMeter, CHART, TABLE, RowActions as RowActionsCluster, notify
 } from '../../components/ui';
 import { EDITABLE, inr, num } from './payroll/format';
 import ItemDrawer from './payroll/ItemDrawer';
@@ -78,9 +79,11 @@ function PolicyCard({ policy, isAdmin, onSaved }) {
         halfDayEnabled: Boolean(draft.halfDayEnabled)
       });
       setMsg({ type: 'success', text: res.message || 'Policy saved.' });
+      notify.success('Payroll policy saved', 'Applies the next time payroll is generated.');
       onSaved(res.policy);
     } catch (err) {
       setMsg({ type: 'error', text: err.message || 'Failed to save policy.' });
+      notify.error('Couldn’t save payroll policy', err.message);
     } finally {
       setSaving(false);
     }
@@ -157,8 +160,8 @@ function PolicyCard({ policy, isAdmin, onSaved }) {
           <div className="flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-[13px] text-ink-3">Applies the next time payroll is generated.</p>
           {isAdmin && (
-            <div className="flex justify-end">
-              <button type="button" onClick={save} disabled={saving} className={PRIMARY_BTN}>
+            <div className="flex justify-end max-sm:w-full">
+              <button type="button" onClick={save} disabled={saving} className={cn(PRIMARY_BTN, 'max-sm:h-11 max-sm:w-full')}>
                 {saving && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}Save policy
               </button>
             </div>
@@ -184,15 +187,16 @@ const ICON_SM = 'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-cente
 
 function RowActions({ it, canEditRow, onView, onEdit, onAttendance, onDownload, onRegenerate, compact = false }) {
   const name = it.employee?.full_name || 'employee';
-  const btn = compact ? ICON_SM : ICON_BTN;
+  const btn = compact ? ICON_SM : cn(ICON_BTN, 'max-sm:h-11 max-sm:w-11');
+  const Wrap = compact ? RowActionsCluster : 'div';
   return (
-    <div className={`flex items-center justify-end ${compact ? 'gap-0.5' : 'flex-wrap gap-1.5'}`}>
+    <Wrap className={compact ? 'gap-0.5' : 'flex flex-wrap items-center justify-end gap-1.5'}>
       <button type="button" onClick={onView} className={btn} aria-label={`View details for ${name}`} title="View details"><Eye size={15} aria-hidden="true" /></button>
       {canEditRow && <button type="button" onClick={onEdit} className={btn} aria-label={`Edit payroll for ${name}`} title="Edit payroll"><Pencil size={15} aria-hidden="true" /></button>}
       <button type="button" onClick={onAttendance} className={btn} aria-label={`View attendance for ${name}`} title="View attendance"><CalendarDays size={15} aria-hidden="true" /></button>
       <button type="button" onClick={onDownload} className={btn} aria-label={`Download paysheet for ${name}`} title="Download paysheet"><Download size={15} aria-hidden="true" /></button>
       {canEditRow && <button type="button" onClick={onRegenerate} className={btn} aria-label={`Regenerate payroll for ${name}`} title="Regenerate this employee"><RefreshCw size={15} aria-hidden="true" /></button>}
-    </div>
+    </Wrap>
   );
 }
 
@@ -259,6 +263,7 @@ export default function PayrollRunPanel({ month }) {
     try {
       const res = await api.post(`/payroll/runs/${month}/generate`, body);
       showMsg('success', res.message || 'Payroll generated.');
+      notify.success('Payroll generated', month);
       reload();
     } catch (err) {
       if (!err.data?.partialMonth) throw err;
@@ -404,11 +409,21 @@ export default function PayrollRunPanel({ month }) {
 
       {/* Totals */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Payroll overview">
-        <StatCard loading={loading} label="Total net payroll" value={inr(totals.net)} icon={Wallet} tone="success" hint={month} />
-        <StatCard loading={loading} label="Total gross" value={inr(totals.gross)} icon={Banknote} tone="navy" />
-        <StatCard loading={loading} label="Total deductions" value={inr(totals.deds)} icon={MinusCircle} tone="danger" />
+        <StatCard loading={loading} label="Total net payroll" value={inr(totals.net)} icon={Wallet} tone="success" hint={month}
+          chart={totals.gross > 0 ? <Meter value={totals.net} max={totals.gross} tone="success" label="Net pay as a share of gross" /> : null} />
+        <StatCard loading={loading} label="Total gross" value={inr(totals.gross)} icon={Banknote} tone="navy"
+          hint={totals.gross > 0 ? `${Math.round((totals.net / totals.gross) * 100)}% paid out as net` : null} />
+        <StatCard loading={loading} label="Total deductions" value={inr(totals.deds)} icon={MinusCircle} tone="danger"
+          hint={totals.gross > 0 ? `${Math.round((totals.deds / totals.gross) * 100)}% of gross` : null}
+          chart={totals.gross > 0 ? <Meter value={totals.deds} max={totals.gross} tone="danger" label="Deductions as a share of gross" /> : null} />
         <StatCard loading={loading} label="Total employees" value={num(totals.count)} icon={Users} tone="brand" hint={month} />
-        <StatCard loading={loading} label="With unpaid leave" value={num(totals.unpaidCount)} icon={UserX} tone="warning" />
+        <StatCard loading={loading} label="With unpaid leave" value={num(totals.unpaidCount)} icon={UserX} tone="warning"
+          hint={totals.count > 0 ? `of ${num(totals.count)} employees` : null}
+          chart={totals.count > 0 ? (
+            <TickMeter ticks={28} height={22} total={totals.count} unit="employees" restLabel="Fully paid"
+              segments={[{ label: 'With unpaid leave', value: totals.unpaidCount, color: CHART.blue }]}
+              label={`${totals.unpaidCount} of ${totals.count} employees have unpaid leave`} />
+          ) : null} />
         <StatCard loading={loading} label="Payslips sent" value={run ? num(items.length) : '0'} icon={FileSpreadsheet} tone="neutral" hint={run ? 'Published to employee portal' : 'Generate to send'} />
       </section>
 
@@ -421,15 +436,15 @@ export default function PayrollRunPanel({ month }) {
           <div className="relative w-full sm:w-64">
             <label htmlFor="pr-search" className="sr-only">Search employees</label>
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
-            <input id="pr-search" type="search" placeholder="Search name or ID" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className={cn(UI_FIELD.input, 'pl-9')} />
+            <input id="pr-search" type="search" placeholder="Search name or ID" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className={cn(UI_FIELD.input, 'pl-9 max-sm:h-11')} />
           </div>
           <label htmlFor="pr-role" className="sr-only">Filter by role</label>
-          <select id="pr-role" value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }} className={cn(UI_FIELD.select, 'w-full sm:w-auto')}>
+          <select id="pr-role" value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }} className={cn(UI_FIELD.select, 'w-full max-sm:h-11 sm:w-auto')}>
             <option value="all">All roles</option>
             {roleOptions.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
           <label htmlFor="pr-flag" className="sr-only">Filter by status</label>
-          <select id="pr-flag" value={flagFilter} onChange={(e) => { setFlagFilter(e.target.value); setPage(1); }} className={cn(UI_FIELD.select, 'w-full sm:w-auto')}>
+          <select id="pr-flag" value={flagFilter} onChange={(e) => { setFlagFilter(e.target.value); setPage(1); }} className={cn(UI_FIELD.select, 'w-full max-sm:h-11 sm:w-auto')}>
             <option value="all">All statuses</option>
             <option value="adjusted">Adjusted</option>
             <option value="unpaid">Has unpaid leave</option>
@@ -438,8 +453,15 @@ export default function PayrollRunPanel({ month }) {
         </Toolbar>
 
         {loading ? (
-          <div className="space-y-2 p-5" aria-hidden="true">
-            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-12 rounded-lg" />)}
+          <div className="divide-y divide-line" aria-hidden="true">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 px-5 py-3">
+                <div className="min-w-0 flex-1 space-y-1.5"><Skeleton className="h-3.5 w-40" /><Skeleton className="h-3 w-28" /></div>
+                <Skeleton className="hidden h-3.5 w-16 md:block" />
+                <Skeleton className="hidden h-3.5 w-16 md:block" />
+                <Skeleton className="h-3.5 w-20" />
+              </div>
+            ))}
           </div>
         ) : items.length === 0 ? (
           <EmptyState icon={FileSpreadsheet} title="No payroll for this month yet" description={canOperate ? 'Generate to calculate payroll and send payslips.' : 'Payroll will appear here once HR or Admin generates it.'} />
@@ -447,20 +469,20 @@ export default function PayrollRunPanel({ month }) {
           <EmptyState icon={Search} compact title="No employees match the current filters" />
         ) : (
           <>
-            <div className="hidden xl:block">
+            <div className={cn('hidden xl:block', TABLE.scroll)}>
               <table className="w-full table-fixed border-separate border-spacing-0 text-left text-sm">
                 <caption className="sr-only">Employee payroll for {month}</caption>
                 <thead className="bg-subtle">
                   <tr className="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-3">
                     {COLUMNS.map(([k, l, w]) => (
-                      <th key={k} scope="col" aria-sort={sort.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'} className={`${w} border-b border-line px-2.5 py-2.5 ${k === 'name' ? 'pl-5' : 'text-right'}`}>
+                      <th key={k} scope="col" aria-sort={sort.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'} className={`${w} sticky top-0 z-[1] border-b border-line bg-subtle px-2.5 py-2.5 ${k === 'name' ? 'pl-5' : 'text-right'}`}>
                         <button type="button" onClick={() => toggleSort(k)} className={`inline-flex max-w-full cursor-pointer items-center gap-1 whitespace-nowrap rounded uppercase transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${k === 'name' ? '' : 'flex-row-reverse'} ${sort.key === k ? 'text-ink' : ''}`}>
                           {l}{sort.key === k ? (sort.dir === 1 ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />) : <ArrowUpDown size={11} className="opacity-40" aria-hidden="true" />}
                         </button>
                       </th>
                     ))}
-                    <th scope="col" className="w-[8.5%] border-b border-line px-2.5 py-2.5">Status</th>
-                    <th scope="col" className="w-[15%] border-b border-line py-2.5 pl-1 pr-4 text-right"><span className="sr-only">Actions</span></th>
+                    <th scope="col" className="sticky top-0 z-[1] w-[8.5%] border-b border-line bg-subtle px-2.5 py-2.5">Status</th>
+                    <th scope="col" className="sticky top-0 z-[1] w-[15%] border-b border-line bg-subtle py-2.5 pl-1 pr-4 text-right"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -468,7 +490,7 @@ export default function PayrollRunPanel({ month }) {
                     const e = it.employee || {};
                     const used = Number(it.result?.paidLeaveUsed || 0);
                     return (
-                      <tr key={it.user_id} className="transition-colors duration-100 hover:bg-subtle/70">
+                      <tr key={it.user_id} className={TABLE.tr}>
                         <td className={`${cell} pl-5`}>
                           <p className="truncate text-sm font-semibold text-ink" title={e.full_name}>{e.full_name}</p>
                           <p className="mt-0.5 truncate text-xs text-ink-3" title={[e.employee_id, e.department || e.role, e.designation].filter(Boolean).join(' · ')}>

@@ -8,7 +8,8 @@ import { api } from '../../api/client';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import {
   PageHeader, Card, CardHeader, StatCard, Button, Badge, Callout, EmptyState, Skeleton,
-  Table, THead, TH, TR, TD, Field, FIELD, cn
+  Table, THead, TH, TR, TD, Field, FIELD, cn,
+  CardBody, FormSection, Meter, TickMeter, CHART, notify
 } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
@@ -16,7 +17,7 @@ import {
 /* ------------------------------------------------------------------ */
 
 // Compact select / date control used in card-header filters and the inline status select
-const SMALL_FIELD = cn(FIELD.select, 'h-8 w-auto text-[13px]');
+const SMALL_FIELD = cn(FIELD.select, 'h-8 w-auto text-[13px] max-sm:h-11');
 
 // Keys mirror the original status switch; unknown statuses fall back to "Assigned"
 const STATUS_STYLE = {
@@ -43,7 +44,7 @@ const PRIORITY_TONE = {
 
 function PriorityPill({ priority }) {
   return (
-    <Badge tone={PRIORITY_TONE[priority] || 'brand'} size="xs" className={priority === 'Urgent' ? 'font-semibold' : undefined}>
+    <Badge tone={PRIORITY_TONE[priority] || 'brand'} dot size="xs" className={priority === 'Urgent' ? 'font-semibold' : undefined}>
       {priority}
     </Badge>
   );
@@ -80,7 +81,7 @@ function DateFilter({ idPrefix, value, onChange, specificDate, onSpecificChange 
             type="date"
             value={specificDate}
             onChange={onSpecificChange}
-            className={cn(FIELD.input, 'h-8 w-auto text-[13px]')}
+            className={cn(FIELD.input, 'h-8 w-auto text-[13px] max-sm:h-11')}
           />
         </>
       )}
@@ -177,6 +178,7 @@ export default function TaskManager() {
     try {
       await api.post('/tasks', newTaskForm);
       showFeedback('success', `Task assigned successfully! Notification dispatched to employee.`);
+      notify.success('Task assigned', 'The employee has been notified.');
       setNewTaskForm({
         userId: employees[0]?.id || '',
         title: '',
@@ -189,6 +191,7 @@ export default function TaskManager() {
       setTasks(taskRes.tasks || []);
     } catch (err) {
       showFeedback('error', err.message || 'Failed to assign task');
+      notify.error('Couldn’t assign task', err.message);
     } finally {
       setAssigning(false);
     }
@@ -200,12 +203,14 @@ export default function TaskManager() {
     try {
       await api.put(`/tasks/${taskId}/status`, { status: newStatus });
       showFeedback('success', `Task status updated to ${newStatus}`);
+      notify.success('Task status updated', newStatus);
       // Refresh tasks & reports
       const taskRes = await api.get('/tasks/all');
       setTasks(taskRes.tasks || []);
       setReports(taskRes.reports || []);
     } catch (err) {
       showFeedback('error', err.message || 'Failed to update task status');
+      notify.error('Couldn’t update task status', err.message);
     } finally {
       setActionLoadingId(null);
     }
@@ -223,12 +228,14 @@ export default function TaskManager() {
       }
 
       showFeedback('success', 'Deliverable approved! Status updated to Approved.');
+      notify.success('Deliverable approved', rep.task_title);
       // Refresh state from backend
       const taskRes = await api.get('/tasks/all');
       setTasks(taskRes.tasks || []);
       setReports(taskRes.reports || []);
     } catch (err) {
       showFeedback('error', err.message || 'Failed to approve deliverable');
+      notify.error('Couldn’t approve deliverable', err.message);
     } finally {
       setActionLoadingId(null);
     }
@@ -246,6 +253,7 @@ export default function TaskManager() {
     try {
       await api.post(`/tasks/reports/${reportId}/remark`, { remark: text });
       showFeedback('success', 'Supervisory remark saved successfully!');
+      notify.success('Remark saved');
       setEditingRemarkId(null);
       // Refresh reports
       const taskRes = await api.get('/tasks/all');
@@ -253,6 +261,7 @@ export default function TaskManager() {
       setTasks(taskRes.tasks || []);
     } catch (err) {
       showFeedback('error', err.message || 'Failed to save remark');
+      notify.error('Couldn’t save remark', err.message);
     } finally {
       setActionLoadingId(null);
     }
@@ -354,7 +363,7 @@ export default function TaskManager() {
                   aria-selected={on}
                   onClick={() => setActiveTab(t.value)}
                   className={cn(
-                    'inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:flex-none',
+                    'inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:h-8 sm:flex-none',
                     'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
                     on ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
                   )}
@@ -373,10 +382,22 @@ export default function TaskManager() {
 
       {/* ================= Summary cards ================= */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Task summary">
-        <StatCard label="Total tasks" value={tasks.length} icon={ListTodo} tone="navy" hint={`${employees.length} assignable members`} loading={loading} />
-        <StatCard label="Active" value={activeCount} icon={Clock} tone="brand" hint="Assigned or in progress" loading={loading} />
-        <StatCard label="Under review" value={reviewCount} icon={ClipboardCheck} tone="warning" hint={`${reports.length} reports submitted`} loading={loading} />
-        <StatCard label="Approved" value={approvedCount} icon={CheckCircle2} tone="success" hint="Approved or completed" loading={loading} />
+        <StatCard label="Total tasks" value={tasks.length} icon={ListTodo} tone="navy" hint={`${employees.length} assignable members`} loading={loading}
+          chart={tasks.length > 0 ? (
+            <TickMeter ticks={28} height={22} total={tasks.length} unit="tasks" restLabel="Other"
+              segments={[
+                { label: 'Active', value: activeCount, color: CHART.blue },
+                { label: 'Under review', value: reviewCount, color: CHART.cyan },
+                { label: 'Approved', value: approvedCount, color: CHART.charcoal }
+              ]}
+              label={`${activeCount} active, ${reviewCount} under review, ${approvedCount} approved of ${tasks.length} tasks`} />
+          ) : null} />
+        <StatCard label="Active" value={activeCount} icon={Clock} tone="brand" hint="Assigned or in progress" loading={loading}
+          chart={tasks.length > 0 ? <Meter value={activeCount} max={tasks.length} tone="brand" label="Active share of all tasks" /> : null} />
+        <StatCard label="Under review" value={reviewCount} icon={ClipboardCheck} tone="warning" hint={`${reports.length} reports submitted`} loading={loading}
+          chart={tasks.length > 0 ? <Meter value={reviewCount} max={tasks.length} tone="warning" label="Under review share of all tasks" /> : null} />
+        <StatCard label="Approved" value={approvedCount} icon={CheckCircle2} tone="success" hint="Approved or completed" loading={loading}
+          chart={tasks.length > 0 ? <Meter value={approvedCount} max={tasks.length} tone="success" label="Approved share of all tasks" /> : null} />
       </section>
 
       {/* ================= Feedback ================= */}
@@ -395,8 +416,8 @@ export default function TaskManager() {
             <CardHeader icon={Plus} title="Assign a task" description="The employee is notified by email when the task is assigned." />
 
             <form onSubmit={handleAssignTask}>
-              <div className="space-y-4 p-5">
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <CardBody className="p-5 sm:p-6">
+                <FormSection title="Assignment" description="Who does the work, how urgent it is and when it’s due." columns={3}>
                   <Field label="Assign to" required htmlFor="tm-user">
                     <select
                       id="tm-user"
@@ -411,19 +432,6 @@ export default function TaskManager() {
                         </option>
                       ))}
                     </select>
-                  </Field>
-
-                  <Field label="Task title" required htmlFor="tm-title">
-                    <input
-                      id="tm-title"
-                      type="text"
-                      required
-                      maxLength={150}
-                      value={newTaskForm.title}
-                      onChange={(e) => setNewTaskForm({ ...newTaskForm, title: e.target.value })}
-                      placeholder="e.g. Implement OAuth2 Refresh Token Rotation"
-                      className={FIELD.input}
-                    />
                   </Field>
 
                   <Field label="Priority" htmlFor="tm-priority">
@@ -449,7 +457,21 @@ export default function TaskManager() {
                       className={cn(FIELD.input, 'cursor-pointer')}
                     />
                   </Field>
-                </div>
+                </FormSection>
+
+                <FormSection title="Task details" description="A clear title and the acceptance criteria the employee will be reviewed against." columns={1}>
+                  <Field label="Task title" required htmlFor="tm-title">
+                    <input
+                      id="tm-title"
+                      type="text"
+                      required
+                      maxLength={150}
+                      value={newTaskForm.title}
+                      onChange={(e) => setNewTaskForm({ ...newTaskForm, title: e.target.value })}
+                      placeholder="e.g. Implement OAuth2 Refresh Token Rotation"
+                      className={FIELD.input}
+                    />
+                  </Field>
 
                 <div>
                   <div className="flex items-baseline justify-between gap-3">
@@ -466,7 +488,8 @@ export default function TaskManager() {
                     className={cn(FIELD.textarea, 'resize-none')}
                   />
                 </div>
-              </div>
+                </FormSection>
+              </CardBody>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-subtle px-5 py-3">
                 <p className="text-[13px] text-ink-3">Fields marked <span className="text-danger-600">*</span> are required.</p>
@@ -475,7 +498,7 @@ export default function TaskManager() {
                   icon={Send}
                   loading={assigning}
                   disabled={assigning}
-                  className="w-full sm:w-auto"
+                  className="w-full max-sm:h-11 sm:w-auto"
                 >
                   Assign task and notify
                 </Button>
@@ -502,9 +525,15 @@ export default function TaskManager() {
             />
 
             {loading ? (
-              <div className="space-y-2 p-5" aria-busy="true">
+              <div className="space-y-4 p-5" aria-busy="true">
                 <span className="sr-only">Loading tasks queue…</span>
-                {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12 rounded-lg" />)}
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="flex items-center gap-4" aria-hidden="true">
+                    <div className="min-w-0 flex-1 space-y-1.5"><Skeleton className="h-3.5 w-48" /><Skeleton className="h-3 w-32" /></div>
+                    <Skeleton className="hidden h-5 w-16 rounded-full sm:block" />
+                    <Skeleton className="h-5 w-20 rounded-full" />
+                  </div>
+                ))}
               </div>
             ) : filteredTasks.length === 0 ? (
               <EmptyState
@@ -516,7 +545,7 @@ export default function TaskManager() {
               <>
                 {/* Desktop table */}
                 <div className="hidden lg:block">
-                  <Table caption="Assigned tasks">
+                  <Table scroll caption="Assigned tasks">
                     <THead>
                       <tr>
                         <TH>Task</TH>
@@ -695,7 +724,7 @@ export default function TaskManager() {
                             placeholder={hasExistingRemark ? "Update supervisory feedback or appraisal remark..." : "Add formal supervisory feedback or appraisal remarks..."}
                             value={remarkDrafts[rep.id] !== undefined ? remarkDrafts[rep.id] : (rep.admin_remarks || '')}
                             onChange={(e) => setRemarkDrafts(prev => ({ ...prev, [rep.id]: e.target.value }))}
-                            className={cn(FIELD.input, 'min-w-0 flex-1')}
+                            className={cn(FIELD.input, 'min-w-0 flex-1 max-sm:h-11')}
                           />
                           <div className="flex shrink-0 items-center gap-2">
                             <Button
@@ -704,7 +733,7 @@ export default function TaskManager() {
                               loading={actionLoadingId === `remark-${rep.id}`}
                               disabled={actionLoadingId === `remark-${rep.id}` || !(remarkDrafts[rep.id] !== undefined ? remarkDrafts[rep.id].trim() : rep.admin_remarks?.trim())}
                               onClick={() => handleSaveRemark(rep.id)}
-                              className="flex-1 sm:flex-none"
+                              className="flex-1 max-sm:h-11 sm:flex-none"
                             >
                               {hasExistingRemark ? 'Save update' : 'Save remark'}
                             </Button>
@@ -738,7 +767,7 @@ export default function TaskManager() {
                             loading={actionLoadingId === `approve-${rep.id}`}
                             disabled={actionLoadingId === `approve-${rep.id}`}
                             onClick={() => handleApproveTask(rep)}
-                            className="w-full sm:w-auto"
+                            className="w-full max-sm:h-11 sm:w-auto"
                             title="Approve deliverable and change status to Approved"
                           >
                             Approve deliverable

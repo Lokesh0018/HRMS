@@ -8,24 +8,27 @@ import { api } from '../../api/client';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import {
   PageHeader, Card, CardHeader, StatCard, Button, Badge, Callout, EmptyState, Skeleton,
-  Table, THead, TH, TR, TD, Field, FIELD, Toolbar, SectionLabel, cn
+  Table, THead, TH, TR, TD, Field, FIELD, Toolbar, SectionLabel, cn,
+  Meter, TickMeter, CHART, notify
 } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
 /* Presentation helpers                                                */
 /* ------------------------------------------------------------------ */
 
-// Chart palette mirrors the design tokens (royal / navy / royal300 / greys) — no off-brand hues.
+// Chart palette = the shared CHART tokens (navy / royal / sky / light) + bright #0F77D2 (brand-400). No other hues.
+const BRIGHT = '#0F77D2';
 const C = {
-  navy: '#071F44',
-  royal: '#0C62B4',
-  royal300: '#7EAAEE',
-  royal200: '#BCD3F6',
-  grid: '#EDF1F7',
-  axis: '#E2E8F0',
-  label: '#64748B'
+  navy: CHART.charcoal,
+  royal: CHART.blue,
+  sky: CHART.cyan,
+  light: CHART.light,
+  bright: BRIGHT,
+  grid: CHART.grey,
+  axis: CHART.grey,
+  label: CHART.ink3
 };
-const SERIES_PALETTE = [C.royal, C.navy, C.royal300, '#94A3B8', '#3F7FE0', '#475569', C.royal200, '#CBD5E1'];
+const SERIES_PALETTE = [C.royal, C.navy, C.sky, C.bright, C.light];
 
 const BADGE_ICONS = {
   'Deliverable Quality & Bug-Free Execution': Star,
@@ -62,7 +65,7 @@ function RoleChip({ role }) {
   return <Badge tone={ROLE_TONE[role] || 'neutral'} size="xs">{role}</Badge>;
 }
 
-const FILTER_CONTROL = 'h-8 w-auto text-[13px]';
+const FILTER_CONTROL = 'h-8 w-auto text-[13px] max-sm:h-11';
 
 export default function PerformancePointsManager() {
 
@@ -287,6 +290,7 @@ export default function PerformancePointsManager() {
 
       const res = await api.post('/rewards/award', payload);
       showFeedback('success', res.message || 'Performance points awarded successfully!');
+      notify.success('Points awarded', `+${pts} points`);
 
       setForm(prev => ({
         ...prev,
@@ -303,6 +307,7 @@ export default function PerformancePointsManager() {
       fetchPerformanceData();
     } catch (err) {
       showFeedback('error', err.message || 'Failed to record performance points');
+      notify.error('Couldn’t award points', err.message);
     } finally {
       setSubmitting(false);
     }
@@ -383,7 +388,7 @@ export default function PerformancePointsManager() {
   (graphData.employeeSeries || []).forEach((emp, idx) => {
     seriesColor[emp.id] = SERIES_PALETTE[idx % SERIES_PALETTE.length];
   });
-  const colorFor = (id) => seriesColor[id] || '#94A3B8';
+  const colorFor = (id) => seriesColor[id] || C.light;
 
   return (
     <div className="flex flex-col gap-6">
@@ -403,14 +408,21 @@ export default function PerformancePointsManager() {
       {/* ================= Summary cards ================= */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Points summary">
         <StatCard icon={Users} tone="navy" label="Roster" value={employees.length} hint="Staff and interns eligible for points" loading={loading} />
-        <StatCard icon={Sparkles} tone="brand" label="Points awarded" value={`${graphData.totalPeriodPointsAwarded} pts`} hint={`During ${periodTitle}`} loading={loading} />
-        <StatCard icon={UserCheck} tone="success" label="Members earning" value={earnersCount} hint={`of ${graphData.ranking.length} ranked this period`} loading={loading} />
+        <StatCard icon={Sparkles} tone="brand" label="Points awarded" value={`${graphData.totalPeriodPointsAwarded} pts`} hint={`During ${periodTitle}`} loading={loading}
+          chart={hasAnyPointsInPeriod ? (
+            <TickMeter ticks={28} height={22} total={graphData.totalPeriodPointsAwarded} unit="pts" restLabel="Everyone else"
+              segments={graphData.ranking.filter((e) => e.period_points > 0).slice(0, 3).map((e, i) => ({ label: e.full_name, value: e.period_points, color: [C.navy, C.royal, C.sky][i] }))}
+              label={`Share of ${graphData.totalPeriodPointsAwarded} points earned by the top members`} />
+          ) : null} />
+        <StatCard icon={UserCheck} tone="success" label="Members earning" value={earnersCount} hint={`of ${graphData.ranking.length} ranked this period`} loading={loading}
+          chart={graphData.ranking.length > 0 ? <Meter value={earnersCount} max={graphData.ranking.length} tone="success" label="Members earning points this period" /> : null} />
         <StatCard
           icon={Crown}
           tone="warning"
           label="Top performer"
           value={topRanked && topRanked.period_points > 0 ? `${topRanked.period_points} pts` : '0 pts'}
           hint={topRanked && topRanked.period_points > 0 ? topRanked.full_name : 'No points awarded yet'}
+          chart={topRanked && topRanked.period_points > 0 && hasAnyPointsInPeriod ? <Meter value={topRanked.period_points} max={graphData.totalPeriodPointsAwarded} tone="navy" label="Top performer’s share of points this period" /> : null}
           loading={loading}
         />
       </section>
@@ -538,6 +550,7 @@ export default function PerformancePointsManager() {
                           y2={y}
                           stroke={ratio === 0 ? C.axis : C.grid}
                           strokeWidth="1"
+                          strokeDasharray={ratio === 0 ? undefined : '3 4'}
                         />
                         <text
                           x={PAD_LEFT - 8}
@@ -662,7 +675,7 @@ export default function PerformancePointsManager() {
                       onMouseLeave={() => setHoveredEmployeeId(null)}
                       onClick={() => setForm(prev => ({ ...prev, userId: emp.id }))}
                       className={cn(
-                        'inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-control border px-2.5 text-xs transition-[background-color,border-color,opacity] duration-150',
+                        'inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-control border px-2.5 text-xs max-sm:h-10 transition-[background-color,border-color,opacity] duration-150',
                         'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
                         isHovered
                           ? 'border-brand-200 bg-brand-50 text-ink'
@@ -697,15 +710,15 @@ export default function PerformancePointsManager() {
 
             {/* Desktop table */}
             <div className="hidden md:block">
-              <Table caption="Period standings">
+              <Table scroll caption="Period standings">
                 <THead>
                   <tr>
                     <TH className="w-16 text-center">Rank</TH>
                     <TH>Employee</TH>
                     <TH>Employee ID</TH>
                     <TH>Role</TH>
-                    <TH className="text-right">Period points</TH>
-                    <TH className="text-right">Lifetime points</TH>
+                    <TH numeric>Period points</TH>
+                    <TH numeric>Lifetime points</TH>
                     <TH className="text-right">Action</TH>
                   </tr>
                 </THead>
@@ -750,13 +763,13 @@ export default function PerformancePointsManager() {
                           <RoleChip role={emp.role} />
                         </TD>
 
-                        <TD className="text-right">
+                        <TD numeric>
                           <span className={cn('font-display text-sm font-semibold tabular-nums', emp.period_points > 0 ? 'text-success-700' : 'text-ink-3')}>
                             {emp.period_points > 0 ? `+${emp.period_points} pts` : '0 pts'}
                           </span>
                         </TD>
 
-                        <TD className="text-right font-medium tabular-nums text-ink">
+                        <TD numeric className="font-medium text-ink">
                           {emp.overall_points} pts
                         </TD>
 
@@ -807,6 +820,7 @@ export default function PerformancePointsManager() {
                     <Button
                       variant={isSelected ? 'primary' : 'secondary'}
                       size="sm"
+                      className="max-sm:h-11"
                       onClick={() => {
                         setForm(prev => ({ ...prev, userId: emp.id }));
                         document.getElementById('award-points-console')?.scrollIntoView({ behavior: 'smooth' });
@@ -840,7 +854,7 @@ export default function PerformancePointsManager() {
                   aria-checked={awardMethod === 'task'}
                   onClick={() => setAwardMethod('task')}
                   className={cn(
-                    'inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:flex-none',
+                    'inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:h-8 sm:flex-none',
                     'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
                     awardMethod === 'task' ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
                   )}
@@ -854,7 +868,7 @@ export default function PerformancePointsManager() {
                   aria-checked={awardMethod === 'manual'}
                   onClick={() => setAwardMethod('manual')}
                   className={cn(
-                    'inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:flex-none',
+                    'inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:h-8 sm:flex-none',
                     'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
                     awardMethod === 'manual' ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
                   )}
@@ -1012,7 +1026,7 @@ export default function PerformancePointsManager() {
                 icon={Sparkles}
                 loading={submitting}
                 disabled={submitting}
-                className="w-full sm:w-auto"
+                className="w-full max-sm:h-11 sm:w-auto"
               >
                 Award +{form.points} points
               </Button>

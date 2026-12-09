@@ -10,7 +10,7 @@ import { useRealtimeEvent } from '../../context/WebSocketContext';
 import { ProtectedAvatar } from '../../utils/fileClient';
 import {
   PageHeader, Card, StatCard, Button, IconButton, Badge, Callout, EmptyState, Skeleton,
-  Field, Input, cn
+  Field, Input, Meter, cn, notify
 } from '../../components/ui';
 
 export default function AdminShifts() {
@@ -171,9 +171,11 @@ export default function AdminShifts() {
       if (selectedShift) {
         await api.put(`/shifts/${selectedShift.id}`, shiftForm);
         showFeedback('success', `Shift "${shiftForm.name}" updated successfully!`);
+        notify.success('Shift updated', shiftForm.name);
       } else {
         await api.post('/shifts', shiftForm);
         showFeedback('success', `Shift "${shiftForm.name}" created successfully!`);
+        notify.success('Shift created', shiftForm.name);
       }
       setIsShiftModalOpen(false);
       fetchShifts();
@@ -190,9 +192,11 @@ export default function AdminShifts() {
     try {
       await api.delete(`/shifts/${shift.id}`);
       showFeedback('success', `Shift "${shift.name}" deleted successfully.`);
+      notify.success('Shift deleted', shift.name);
       fetchShifts();
     } catch (err) {
       showFeedback('error', err.message || 'Failed to delete shift.');
+      notify.error('Couldn’t delete the shift', err.message);
     } finally {
       setActionLoading(false);
     }
@@ -243,6 +247,7 @@ export default function AdminShifts() {
       }
 
       showFeedback('success', `Shift assignments updated for "${selectedShift.name}".`);
+      notify.success('Assignments saved', selectedShift.name);
       setIsAssignModalOpen(false);
       fetchShifts();
     } catch (err) {
@@ -293,15 +298,18 @@ export default function AdminShifts() {
         eyebrow="Work schedules"
         title="Shifts"
         description="Set working hours and the On time / Late windows, then assign people to each shift."
-        actions={<Button icon={Plus} onClick={openCreateModal}>Create shift</Button>}
+        actions={<Button icon={Plus} onClick={openCreateModal} className="max-sm:h-11 max-sm:w-full">Create shift</Button>}
       />
 
       {/* ================= Summary ================= */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Shift summary">
         <StatCard label="Shifts" value={shifts.length} icon={Calendar} tone="brand" hint={`${activeShifts} active · ${shifts.length - activeShifts} inactive`} loading={loading} />
-        <StatCard label="Active shifts" value={activeShifts} icon={ShieldCheck} tone="success" hint="Used for on-time / late checks" loading={loading} />
-        <StatCard label="People on a shift" value={totalAssigned} icon={UserCheck} tone="navy" hint={`of ${rosterEmployees.length} active employees`} loading={loading} />
-        <StatCard label="Not assigned" value={unassignedCount} icon={Users} tone={unassignedCount > 0 ? 'warning' : 'neutral'} hint="Use the default 09:00 – 18:00" loading={loading} />
+        <StatCard label="Active shifts" value={activeShifts} icon={ShieldCheck} tone="success" hint="Used for on-time / late checks" loading={loading}
+          chart={shifts.length > 0 ? <Meter value={activeShifts} max={shifts.length} tone="success" label="Active share of shifts" /> : null} />
+        <StatCard label="People on a shift" value={totalAssigned} icon={UserCheck} tone="navy" hint={`of ${rosterEmployees.length} active employees`} loading={loading}
+          chart={rosterEmployees.length > 0 ? <Meter value={totalAssigned} max={rosterEmployees.length} tone="navy" label="Employees on a shift" /> : null} />
+        <StatCard label="Not assigned" value={unassignedCount} icon={Users} tone={unassignedCount > 0 ? 'warning' : 'neutral'} hint="Use the default 09:00 – 18:00" loading={loading}
+          chart={rosterEmployees.length > 0 ? <Meter value={unassignedCount} max={rosterEmployees.length} tone={unassignedCount > 0 ? 'warning' : 'neutral'} label="Employees without a shift" /> : null} />
       </section>
 
       {feedback.text && (
@@ -339,7 +347,7 @@ export default function AdminShifts() {
                       {isOvernight ? <Moon size={16} /> : <Sun size={16} />}
                     </span>
                     <div className="min-w-0">
-                      <h2 className="truncate font-display text-[15px] font-semibold leading-6 text-ink">{shift.name}</h2>
+                      <h2 className="truncate text-base font-medium leading-6 tracking-[-0.01em] text-ink">{shift.name}</h2>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <Badge tone={active ? 'success' : 'neutral'} dot size="xs">{active ? 'Active' : 'Inactive'}</Badge>
                         {isOvernight && <Badge tone="navy" size="xs">Overnight</Badge>}
@@ -347,8 +355,8 @@ export default function AdminShifts() {
                     </div>
                   </div>
                   <div className="-mr-1.5 flex shrink-0 items-center gap-0.5">
-                    <IconButton icon={Edit3} label={`Edit ${shift.name}`} size="sm" onClick={() => openEditModal(shift)} />
-                    <IconButton icon={Trash2} label={`Delete ${shift.name}`} size="sm" onClick={() => setDeleteTarget(shift)} className="hover:bg-danger-50 hover:text-danger-700" />
+                    <IconButton icon={Edit3} label={`Edit ${shift.name}`} size="sm" onClick={() => openEditModal(shift)} className="max-sm:h-11 max-sm:w-11" />
+                    <IconButton icon={Trash2} label={`Delete ${shift.name}`} size="sm" onClick={() => setDeleteTarget(shift)} className="hover:bg-danger-50 hover:text-danger-700 max-sm:h-11 max-sm:w-11" />
                   </div>
                 </div>
 
@@ -357,9 +365,9 @@ export default function AdminShifts() {
                   <div className="flex items-end justify-between gap-3">
                     <div>
                       <p className="text-xs font-medium text-ink-3">Working hours</p>
-                      <p className="mt-1 font-display text-lg font-bold tabular-nums text-ink">{to12(shift.start_time)} <span className="text-ink-4">–</span> {to12(shift.end_time)}</p>
+                      <p className="mt-1 font-serif text-xl font-normal tabular-nums text-ink">{to12(shift.start_time)} <span className="text-ink-4">–</span> {to12(shift.end_time)}</p>
                     </div>
-                    <Badge tone="neutral" className="tabular-nums">{shift.duration_hours} h</Badge>
+                    <span className="text-[13px] tabular-nums text-ink-3">{shift.duration_hours} h</span>
                   </div>
 
                   {/* Punch-in windows */}
@@ -371,7 +379,7 @@ export default function AdminShifts() {
                     ].map((r) => (
                       <div key={r.k} className="flex items-center justify-between gap-3 px-3 py-2">
                         <dt><Badge tone={r.tone} dot size="xs">{r.k}</Badge></dt>
-                        <dd className="truncate text-right font-mono text-xs text-ink-2">{r.v}</dd>
+                        <dd className="min-w-0 truncate text-right font-mono text-xs tabular-nums text-ink-2" title={r.v}>{r.v}</dd>
                       </div>
                     ))}
                   </dl>
@@ -400,7 +408,7 @@ export default function AdminShifts() {
                 </div>
 
                 <div className="mt-auto border-t border-line px-5 py-3">
-                  <Button variant="secondary" icon={UserCheck} onClick={() => openAssignModal(shift)} className="w-full">
+                  <Button variant="secondary" icon={UserCheck} onClick={() => openAssignModal(shift)} className="w-full max-sm:h-11">
                     Manage people
                   </Button>
                 </div>
@@ -444,7 +452,8 @@ export default function AdminShifts() {
 
         return (
           <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !actionLoading) setIsShiftModalOpen(false); }}>
-            <div role="dialog" aria-modal="true" aria-labelledby="shift-modal-title" className="shm-menu flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
+            <div role="dialog" aria-modal="true" aria-labelledby="shift-modal-title" className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:rounded-card sm:max-w-3xl">
+              <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
 
               {/* Header */}
               <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
@@ -453,7 +462,7 @@ export default function AdminShifts() {
                     {durMin !== null && sMin !== null && sMin + durMin > 1440 ? <Moon size={18} /> : <Sun size={18} />}
                   </span>
                   <div className="min-w-0">
-                    <h2 id="shift-modal-title" className="truncate font-display text-base font-semibold leading-6 text-ink">{selectedShift ? `Edit ${selectedShift.name}` : 'Create a shift'}</h2>
+                    <h2 id="shift-modal-title" className="truncate text-base font-medium leading-6 tracking-[-0.01em] text-ink">{selectedShift ? `Edit ${selectedShift.name}` : 'Create a shift'}</h2>
                     <p className="mt-0.5 text-[13px] leading-5 text-ink-3">Working hours and when check-ins count as on time or late.</p>
                   </div>
                 </div>
@@ -478,7 +487,7 @@ export default function AdminShifts() {
                             {presets.map((p) => {
                               const on = shiftForm.startTime === p.start && shiftForm.endTime === p.end;
                               return (
-                                <button key={p.name} type="button" onClick={() => applyPreset(p)} aria-pressed={on} title={`${p.start} – ${p.end}`} className={cn('h-7 cursor-pointer rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500', on ? 'border-brand-200 bg-brand-50 text-brand-600' : 'border-line bg-surface text-ink-2 hover:bg-subtle hover:text-ink')}>
+                                <button key={p.name} type="button" onClick={() => applyPreset(p)} aria-pressed={on} title={`${p.start} – ${p.end}`} className={cn('h-9 cursor-pointer rounded-full border px-3 text-xs sm:h-7 sm:px-2.5 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500', on ? 'border-brand-200 bg-brand-50 text-brand-600' : 'border-line bg-surface text-ink-2 hover:bg-subtle hover:text-ink')}>
                                   {p.name}
                                 </button>
                               );
@@ -532,7 +541,7 @@ export default function AdminShifts() {
 
                     {/* ---------- Right: punch-in windows + timeline ---------- */}
                     <fieldset className="rounded-lg border border-line bg-subtle p-4">
-                      <legend className="px-1 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">Punch-in windows</legend>
+                      <legend className="px-1 text-[15px] font-semibold text-ink">Punch-in windows</legend>
 
                       <div className="grid grid-cols-2 gap-3">
                         <div>
@@ -573,9 +582,9 @@ export default function AdminShifts() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between">
                   <p className="hidden text-[13px] text-ink-3 sm:block">{selectedShift ? `${(selectedShift.assigned_employees || []).length} people on this shift` : 'You can assign people after creating it.'}</p>
-                  <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                  <div className="flex flex-col-reverse gap-2 sm:flex-row [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
                     <Button variant="secondary" onClick={() => setIsShiftModalOpen(false)} disabled={actionLoading}>Cancel</Button>
                     <Button type="submit" icon={Check} disabled={actionLoading || Boolean(orderError)} loading={actionLoading}>
                       {actionLoading ? 'Saving…' : selectedShift ? 'Save changes' : 'Create shift'}
@@ -608,15 +617,16 @@ export default function AdminShifts() {
 
         return (
           <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !actionLoading) setIsAssignModalOpen(false); }}>
-            <div role="dialog" aria-modal="true" aria-labelledby="assign-title" className="shm-menu flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
+            <div role="dialog" aria-modal="true" aria-labelledby="assign-title" className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:rounded-card sm:max-w-xl">
+              <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
 
               {/* Header */}
-              <div className="border-b border-line px-5 py-4">
+              <div className="shrink-0 border-b border-line px-5 py-4">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex min-w-0 items-start gap-3">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><UserCheck size={18} /></span>
                     <div className="min-w-0">
-                      <h2 id="assign-title" className="truncate font-display text-base font-semibold leading-6 text-ink">People on {selectedShift.name}</h2>
+                      <h2 id="assign-title" className="truncate text-base font-medium leading-6 tracking-[-0.01em] text-ink">People on {selectedShift.name}</h2>
                       <p className="mt-0.5 font-mono text-xs text-ink-3">{to12(selectedShift.start_time)} – {to12(selectedShift.end_time)}</p>
                     </div>
                   </div>
@@ -642,17 +652,17 @@ export default function AdminShifts() {
               </div>
 
               {/* Toolbar */}
-              <div className="space-y-2.5 border-b border-line bg-subtle px-5 py-3">
+              <div className="shrink-0 space-y-2.5 border-b border-line bg-subtle px-5 py-3">
                 {modalError && (
                   <Callout tone="danger" icon={AlertCircle}>{modalError}</Callout>
                 )}
                 <label className="relative block">
                   <span className="sr-only">Search employees</span>
                   <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
-                  <Input type="search" autoFocus value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} placeholder="Search name, ID, email or role…" className="pl-8" />
+                  <Input type="search" autoFocus value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} placeholder="Search name, ID, email or role…" className="pl-8 max-sm:h-11" />
                 </label>
-                <div className="flex items-center justify-between gap-2">
-                  <div role="radiogroup" aria-label="Show" className="inline-flex items-center gap-0.5 rounded-control bg-muted p-0.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div role="radiogroup" aria-label="Show" className="shm-no-scrollbar inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-control bg-muted p-0.5">
                     {[
                       { v: 'all', label: 'All' },
                       { v: 'selected', label: 'Selected' },
@@ -660,20 +670,20 @@ export default function AdminShifts() {
                     ].map((o) => {
                       const on = assignFilter === o.v;
                       return (
-                        <button key={o.v} type="button" role="radio" aria-checked={on} onClick={() => setAssignFilter(o.v)} className={cn('inline-flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500', on ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink')}>
+                        <button key={o.v} type="button" role="radio" aria-checked={on} onClick={() => setAssignFilter(o.v)} className={cn('inline-flex h-10 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-xs sm:h-7 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500', on ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink')}>
                           {o.label}<span className={cn('rounded-full px-1.5 text-[11px] font-semibold tabular-nums', on ? 'bg-brand-50 text-brand-600' : 'text-ink-3')}>{counts[o.v]}</span>
                         </button>
                       );
                     })}
                   </div>
-                  <Button variant="ghost" size="xs" onClick={toggleAll} disabled={baseIds.length === 0} className="text-brand-600">
+                  <Button variant="ghost" size="xs" onClick={toggleAll} disabled={baseIds.length === 0} className="text-brand-600 max-sm:h-10">
                     {allOn ? 'Clear these' : 'Select these'}
                   </Button>
                 </div>
               </div>
 
               {/* List */}
-              <ul className="min-h-[240px] flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
+              <ul className="min-h-[200px] flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
                 {base.length === 0 ? (
                   <li>
                     <EmptyState
@@ -701,11 +711,11 @@ export default function AdminShifts() {
                           <span className="block truncate text-xs text-ink-3">{[emp.employee_id, emp.role, emp.designation].filter(Boolean).join(' · ')}</span>
                         </span>
                         {on && !wasHere && other ? (
-                          <Badge tone="warning" size="xs">Moves from {other.name}</Badge>
+                          <Badge tone="warning" size="xs" dot>Moves from {other.name}</Badge>
                         ) : !on && wasHere ? (
-                          <Badge tone="danger" size="xs">Will be removed</Badge>
+                          <Badge tone="danger" size="xs" dot>Will be removed</Badge>
                         ) : on && !wasHere ? (
-                          <Badge tone="success" size="xs">New</Badge>
+                          <Badge tone="success" size="xs" dot>New</Badge>
                         ) : other ? (
                           <Badge tone="neutral" size="xs" className="hidden sm:inline-flex">On {other.name}</Badge>
                         ) : null}
@@ -716,13 +726,13 @@ export default function AdminShifts() {
               </ul>
 
               {/* Footer */}
-              <div className="flex flex-col gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex shrink-0 flex-col gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[13px] text-ink-3" aria-live="polite">
                   {addedCount === 0 && removedCount === 0
                     ? 'No changes yet'
                     : [addedCount > 0 && `+${addedCount} added`, removedCount > 0 && `${removedCount} removed`, movingCount > 0 && `${movingCount} moving from another shift`].filter(Boolean).join(' · ')}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex gap-2 [&>*]:max-sm:h-11">
                   <Button variant="secondary" onClick={() => setIsAssignModalOpen(false)} disabled={actionLoading} className="flex-1 sm:flex-none">Cancel</Button>
                   <Button icon={Check} onClick={handleAssignSubmit} disabled={actionLoading || (addedCount === 0 && removedCount === 0)} loading={actionLoading} className="flex-1 sm:flex-none">
                     {actionLoading ? 'Saving…' : 'Save changes'}
@@ -739,15 +749,16 @@ export default function AdminShifts() {
         const people = deleteTarget.assigned_employees || [];
         return (
           <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !actionLoading) setDeleteTarget(null); }}>
-            <div role="alertdialog" aria-modal="true" aria-labelledby="del-shift-title" aria-describedby="del-shift-desc" className="shm-menu w-full max-w-md overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
-              <div className="flex items-start gap-3 border-b border-line px-5 py-4">
+            <div role="alertdialog" aria-modal="true" aria-labelledby="del-shift-title" aria-describedby="del-shift-desc" className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:rounded-card sm:max-w-md">
+              <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
+              <div className="flex shrink-0 items-start gap-3 border-b border-line px-5 py-4">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-danger-50 text-danger-600" aria-hidden="true"><Trash2 size={18} /></span>
                 <div className="min-w-0">
-                  <h2 id="del-shift-title" className="font-display text-base font-semibold leading-6 text-ink">Delete “{deleteTarget.name}”?</h2>
+                  <h2 id="del-shift-title" className="text-base font-medium leading-6 tracking-[-0.01em] text-ink">Delete “{deleteTarget.name}”?</h2>
                   <p className="mt-0.5 font-mono text-xs text-ink-3">{to12(deleteTarget.start_time)} – {to12(deleteTarget.end_time)}</p>
                 </div>
               </div>
-              <div className="px-5 py-4">
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
                 <p id="del-shift-desc" className="text-sm leading-6 text-ink-2">
                   {people.length > 0
                     ? <><strong className="font-semibold text-ink">{people.length} {people.length === 1 ? 'person' : 'people'}</strong> will go back to the default 09:00 – 18:00 hours. Past attendance isn’t changed.</>
@@ -768,7 +779,7 @@ export default function AdminShifts() {
                 )}
                 <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-danger-700"><AlertCircle size={13} aria-hidden="true" /> This can’t be undone.</p>
               </div>
-              <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
                 <Button variant="secondary" autoFocus onClick={() => setDeleteTarget(null)} disabled={actionLoading}>Keep shift</Button>
                 <Button variant="danger" icon={Trash2} onClick={async () => { await handleDeleteShift(deleteTarget); setDeleteTarget(null); }} disabled={actionLoading} loading={actionLoading}>
                   Delete shift

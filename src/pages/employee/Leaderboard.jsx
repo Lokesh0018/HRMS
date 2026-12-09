@@ -67,44 +67,52 @@ function PodiumCard({ member, rank, leaderPoints, runnerUpPoints, totalPoints, i
     <article
       aria-label={`Rank ${rank}: ${member.full_name}, ${fmt(member.reward_points)} points`}
       className={cn(
-        'flex h-full flex-col rounded-lg border p-4',
-        first ? 'border-brand-200 bg-brand-50/40' : 'border-line bg-surface'
+        'relative flex h-full flex-col overflow-hidden rounded-card p-5',
+        first
+          ? 'bg-brand-900 text-white shadow-raised'
+          : 'glass'
       )}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-3">
-          <RankChip rank={rank} className="h-6 w-6 rounded-md" />
-          {createElement(t.icon, { size: 13, 'aria-hidden': true, className: first ? 'text-brand-700' : 'text-ink-4' })}
+      {first && (
+        // Logo-style swoosh, decorative only
+        <svg viewBox="0 0 200 120" className="pointer-events-none absolute -right-6 -top-4 h-32 w-56 text-cyan-500 opacity-30" aria-hidden="true">
+          <path d="M10 100 C60 30 130 10 195 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" />
+        </svg>
+      )}
+      <div className="relative flex items-center justify-between gap-2">
+        <span className={cn('inline-flex items-center gap-1.5 text-[13px] font-medium', first ? 'text-white/75' : 'text-ink-3')}>
+          <RankChip rank={rank} className={cn('h-6 w-6 rounded-md', first && 'bg-white text-brand-900')} />
+          {createElement(t.icon, { size: 13, 'aria-hidden': true, className: first ? 'text-brand-300' : 'text-ink-4' })}
           {t.label}
         </span>
         {isYou && <YouBadge />}
       </div>
 
-      <div className="mt-4 flex min-w-0 items-center gap-3">
-        <Avatar src={member.avatar_url} name={member.full_name} size={first ? 'h-12 w-12' : 'h-11 w-11'} />
+      <div className="relative mt-5 flex min-w-0 items-center gap-3">
+        <Avatar src={member.avatar_url} name={member.full_name} size={first ? 'h-12 w-12' : 'h-11 w-11'} ring={first ? 'ring-2 ring-white/30' : ''} />
         <div className="min-w-0">
-          <h3 className="truncate font-display text-[15px] font-semibold leading-6 text-ink">{member.full_name}</h3>
-          <p className="truncate text-[13px] text-ink-3">{member.designation || member.role}</p>
+          <h3 className={cn('truncate text-[15px] font-medium leading-6', first ? 'text-white' : 'text-ink')}>{member.full_name}</h3>
+          <p className={cn('truncate text-[13px]', first ? 'text-white/60' : 'text-ink-4')}>{member.designation || member.role}</p>
         </div>
       </div>
 
-      <p className="mt-4 flex items-baseline gap-1 font-display font-bold leading-none tabular-nums text-ink">
-        <span className={first ? 'text-[28px]' : 'text-2xl'}>{fmt(member.reward_points)}</span>
-        <span className="text-xs font-medium text-ink-3">pts</span>
+      <p className="relative mb-5 mt-5 flex items-baseline gap-1.5 font-serif font-normal leading-none tabular-nums">
+        <span className={first ? 'text-[40px] text-white' : 'text-[32px] text-ink'}>{fmt(member.reward_points)}</span>
+        <span className={cn('font-sans text-[13px]', first ? 'text-white/60' : 'text-ink-4')}>pts</span>
       </p>
 
-      <dl className="mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-center">
-        <div className="bg-subtle px-1 py-2">
-          <dt className="text-[11px] font-medium text-ink-3">Tasks</dt>
-          <dd className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">{fmt(member.completed_tasks)}</dd>
+      <dl className={cn('relative mt-auto grid grid-cols-3 gap-2 border-t pt-4 text-left', first ? 'border-white/15' : 'border-line')}>
+        <div>
+          <dt className={cn('text-xs', first ? 'text-white/60' : 'text-ink-4')}>Tasks</dt>
+          <dd className={cn('mt-0.5 font-serif text-lg tabular-nums', first ? 'text-white' : 'text-ink')}>{fmt(member.completed_tasks)}</dd>
         </div>
-        <div className="bg-subtle px-1 py-2">
-          <dt className="text-[11px] font-medium text-ink-3">Share</dt>
-          <dd className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">{share}%</dd>
+        <div>
+          <dt className={cn('text-xs', first ? 'text-white/60' : 'text-ink-4')}>Share</dt>
+          <dd className={cn('mt-0.5 font-serif text-lg tabular-nums', first ? 'text-white' : 'text-ink')}>{share}%</dd>
         </div>
-        <div className="bg-subtle px-1 py-2">
-          <dt className="text-[11px] font-medium text-ink-3">{first ? 'Lead' : 'Behind'}</dt>
-          <dd className={`mt-0.5 text-[13px] font-semibold tabular-nums ${first ? 'text-success-700' : diff > 0 ? 'text-danger-700' : 'text-ink-2'}`}>
+        <div>
+          <dt className={cn('text-xs', first ? 'text-white/60' : 'text-ink-4')}>{first ? 'Lead' : 'Behind'}</dt>
+          <dd className={cn('mt-0.5 font-serif text-lg tabular-nums', first ? 'text-brand-300' : diff > 0 ? 'text-danger-700' : 'text-ink-2')}>
             {first ? `+${fmt(diff)}` : diff > 0 ? `−${fmt(diff)}` : 'Tied'}
           </dd>
         </div>
@@ -143,7 +151,7 @@ function ScopeTabs({ options, value, onChange }) {
   };
 
   return (
-    <div ref={wrapRef} role="radiogroup" aria-label="Leaderboard scope" onKeyDown={onKeyDown} className="relative inline-flex items-center rounded-control bg-muted p-0.5 text-[13px]">
+    <div ref={wrapRef} role="radiogroup" aria-label="Leaderboard scope" onKeyDown={onKeyDown} className="relative inline-flex max-w-full items-center rounded-control bg-muted/80 p-0.5 text-[13px]">
       {pill && (
         <span
           aria-hidden="true"
@@ -162,7 +170,7 @@ function ScopeTabs({ options, value, onChange }) {
             aria-checked={active}
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(s)}
-            className={`relative z-10 h-8 cursor-pointer rounded-[6px] px-3 font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 ${active ? 'text-ink' : 'text-ink-3 hover:text-ink'} ${!pill && active ? 'bg-surface shadow-card' : ''}`}
+            className={`relative z-10 h-10 cursor-pointer sm:h-8 rounded-[6px] px-3 font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 ${active ? 'text-ink' : 'text-ink-3 hover:text-ink'} ${!pill && active ? 'bg-surface shadow-card' : ''}`}
           >
             {SCOPES[s].label}
           </button>
@@ -284,7 +292,7 @@ export default function Leaderboard() {
               onClick={silentRefresh}
               disabled={busy || loading}
               aria-busy={refreshing}
-              className={refreshing ? '[&>svg]:animate-spin' : ''}
+              className={cn('h-11 sm:h-9', refreshing && '[&>svg]:animate-spin')}
             >
               {refreshing ? 'Refreshing…' : 'Refresh'}
             </Button>
@@ -301,15 +309,21 @@ export default function Leaderboard() {
       {/* ================= Stat cards ================= */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Leaderboard summary">
         <StatCard icon={Users} tone="brand" label="Participants" value={fmt(stats.n)} hint={`Ranked ${cohortLabel}`} loading={loading} />
-        <StatCard icon={Crown} tone="navy" label="Top score" value={`${fmt(stats.top)} pts`} hint={rankings[0] ? `Held by ${rankings[0].full_name}` : 'No points awarded yet'} loading={loading} />
+        <StatCard
+          icon={Crown} tone="navy" label="Top score" value={`${fmt(stats.top)} pts`}
+          hint={rankings[0] ? `Held by ${rankings[0].full_name}` : 'No points awarded yet'}
+          loading={loading}
+          chart={stats.totalPoints > 0 ? <Meter tone="navy" value={stats.top} max={stats.totalPoints} label="Leader's share of all points" /> : null}
+        />
         {isAdminOrHr || !stats.me ? (
           <StatCard icon={BarChart3} tone="neutral" label="Average points" value={`${fmt(stats.avg)} pts`} hint="Per ranked member" loading={loading} />
         ) : (
           <StatCard
             icon={Target} tone="neutral" label="Your rank"
             value={`#${stats.myRank} of ${stats.n}`}
-            hint={stats.myRank === 1 ? 'You’re leading — keep it up' : `${fmt(stats.gapToNext)} pts to reach #${stats.myRank - 1}`}
+            hint={stats.myRank === 1 ? 'You’re leading, keep it up' : `${fmt(stats.gapToNext)} pts to reach #${stats.myRank - 1}`}
             loading={loading}
+            chart={<Meter value={stats.me.reward_points} max={maxPoints} label="Your points relative to the leader" />}
           />
         )}
         <StatCard icon={CheckCircle2} tone="success" label="Tasks completed" value={fmt(stats.tasks)} hint="Across everyone on this board" loading={loading} />
@@ -327,10 +341,16 @@ export default function Leaderboard() {
 
       {/* ================= Top three ================= */}
       {!loading && podium.length === 3 && (
-        <Card aria-label="Top three">
-          <CardHeader icon={Trophy} title="Top performers" description="Share = % of all points on this board" />
+        <section aria-labelledby="podium-title" className="flex flex-col gap-3">
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <h2 id="podium-title" className="text-base font-medium tracking-[-0.01em] text-ink">Top performers</h2>
+              <p className="mt-0.5 text-[13px] text-ink-4">Share = % of all points on this board</p>
+            </div>
+            <Trophy size={18} className="shrink-0 text-brand-500" aria-hidden="true" />
+          </div>
           {/* Visual order 2 · 1 · 3 on wider screens; 1 · 2 · 3 when stacked */}
-          <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-3">
             {[1, 0, 2].map((i) => {
               const m = podium[i];
               const rank = i + 1;
@@ -348,7 +368,7 @@ export default function Leaderboard() {
               );
             })}
           </div>
-        </Card>
+        </section>
       )}
 
       {/* ================= Full rankings ================= */}
@@ -358,9 +378,9 @@ export default function Leaderboard() {
         </div>
         <CardHeader
           icon={Award}
-          title="Full rankings"
-          description="Bars show points relative to the leader"
-          badge={!loading && rankings.length > 0 ? <Badge tone="neutral" className="tabular-nums">{fmt(stats.n)} ranked</Badge> : null}
+          title={podium.length === 3 ? 'Rest of the board' : 'Full rankings'}
+          description={podium.length === 3 ? 'From #4 down. Bars show points relative to the leader' : 'Bars show points relative to the leader'}
+          actions={!loading && rankings.length > 0 ? <span className="text-[13px] tabular-nums text-ink-4">{fmt(stats.n)} ranked</span> : null}
         />
 
         {isAdminOrHr && (
@@ -388,10 +408,13 @@ export default function Leaderboard() {
             title="No rankings yet"
             description={`Points appear here as soon as merit awards are given to ${cohortLabel}.`}
           />
+        ) : podium.length === 3 && rankings.length === 3 ? (
+          <p className="px-5 py-6 text-center text-[13px] text-ink-3">Everyone on this board is on the podium above.</p>
         ) : (
-          <ol className="divide-y divide-line">
+          <ol className="divide-y divide-line" start={podium.length === 3 ? 4 : 1}>
             {rankings.map((m, idx) => {
               const rank = idx + 1;
+              if (podium.length === 3 && rank <= 3) return null;
               const share = Math.round((m.reward_points / maxPoints) * 100);
               const isYou = m.id === user?.id;
               return (
@@ -400,7 +423,7 @@ export default function Leaderboard() {
                   aria-current={isYou ? 'true' : undefined}
                   className={cn(
                     'flex items-center gap-3 px-5 py-3 transition-colors duration-100 sm:gap-4',
-                    isYou ? 'bg-brand-50/60 shadow-[inset_3px_0_0_var(--color-brand-500)]' : 'hover:bg-subtle/70'
+                    isYou ? 'bg-brand-50/60 shadow-[inset_3px_0_0_var(--color-brand-500)]' : 'hover:bg-brand-50/40'
                   )}
                 >
                   <RankChip rank={rank} />
@@ -410,7 +433,7 @@ export default function Leaderboard() {
                       <span className={cn('truncate text-sm text-ink', rank <= 3 ? 'font-semibold' : 'font-medium')}>{m.full_name}</span>
                       {isYou && <YouBadge />}
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-ink-3">
+                    <p className="mt-0.5 truncate text-[13px] text-ink-4">
                       {m.designation || m.role} · {fmt(m.completed_tasks)} task{m.completed_tasks === 1 ? '' : 's'} completed
                     </p>
                     <div className="mt-1.5 flex items-center gap-2 md:hidden">
@@ -430,8 +453,8 @@ export default function Leaderboard() {
                     />
                     <span className="w-9 shrink-0 text-right text-xs tabular-nums text-ink-3">{share}%</span>
                   </div>
-                  <span className="w-20 shrink-0 text-right font-display text-sm font-semibold tabular-nums text-ink">
-                    {fmt(m.reward_points)} <span className="text-xs font-medium text-ink-3">pts</span>
+                  <span className="w-20 shrink-0 text-right font-serif text-base tabular-nums text-ink">
+                    {fmt(m.reward_points)} <span className="font-sans text-xs text-ink-4">pts</span>
                   </span>
                 </li>
               );
@@ -444,7 +467,7 @@ export default function Leaderboard() {
             <span className="inline-flex items-center gap-2">
               <ArrowUp size={14} className="shrink-0 text-success-700" aria-hidden="true" />
               <span>
-                You’re <strong className="font-semibold text-ink">#{stats.myRank}</strong> — earn <strong className="font-semibold text-ink tabular-nums">{fmt(stats.gapToNext + 1)} pts</strong> to move up a place.
+                You’re <strong className="font-semibold text-ink">#{stats.myRank}</strong>. Earn <strong className="font-semibold text-ink tabular-nums">{fmt(stats.gapToNext + 1)} pts</strong> to move up a place.
               </span>
             </span>
           </CardFooter>

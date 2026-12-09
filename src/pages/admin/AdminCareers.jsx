@@ -11,7 +11,8 @@ import { ProtectedImage, viewProtectedFile } from '../../utils/fileClient';
 import {
   PageHeader, Card, CardHeader, CardBody, CardFooter, StatCard, Button, IconButton, Badge,
   EmptyState, SkeletonRows, Callout, DescriptionList, SectionLabel, Toolbar, Field,
-  Table, THead, TH, TR, TD, FIELD, buttonClass, cn
+  Table, THead, TH, TR, TD, FIELD, buttonClass, cn,
+  RowActions, FormSection, Meter, TickMeter, CHART, notify
 } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
@@ -182,6 +183,11 @@ const TOGGLE_TONE = {
 const TOGGLE_DOT = { success: 'bg-success-600', warning: 'bg-warning-600', neutral: 'bg-ink-4' };
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500';
+// Custom dialogs: bottom sheet on phones, centred card from sm up
+const SHEET_OVERLAY = 'fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4';
+const SHEET_PANEL = 'shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:rounded-card';
+// The job dialog is too narrow for FormSection's side title column — stack title above fields
+const SHEET_SECTION = 'lg:grid-cols-1! lg:gap-4!';
 
 /** Clickable status badge that toggles a job between Active and Closed. */
 function JobStatusToggle({ job, onToggle }) {
@@ -358,15 +364,18 @@ export default function AdminCareers() {
       if (editingJobId) {
         await api.put(`/careers/${editingJobId}`, jobFormData);
         showMsg('success', 'Job posting updated successfully!');
+        notify.success('Job opening updated', jobFormData.title);
       } else {
         await api.post('/careers', jobFormData);
         showMsg('success', 'New job opening created successfully!');
+        notify.success('Job opening created', jobFormData.title);
       }
       resetJobForm();
       fetchJobs();
       fetchApplications();
     } catch (err) {
       showMsg('error', err.message || 'Failed to save job posting');
+      notify.error('Couldn’t save job opening', err.message);
     } finally {
       setActionLoading(false);
     }
@@ -380,6 +389,7 @@ export default function AdminCareers() {
       fetchJobs();
     } catch (err) {
       showMsg('error', err.message || 'Failed to update job status');
+      notify.error('Couldn’t update job status', err.message);
     }
   };
 
@@ -388,10 +398,12 @@ export default function AdminCareers() {
     try {
       await api.delete(`/careers/${id}`);
       showMsg('success', 'Job opening deleted successfully.');
+      notify.success('Job opening deleted', title);
       fetchJobs();
       fetchApplications();
     } catch (err) {
       showMsg('error', err.message || 'Failed to delete job');
+      notify.error('Couldn’t delete job opening', err.message);
     }
   };
 
@@ -503,10 +515,12 @@ export default function AdminCareers() {
         formSchema: configuredFields
       });
       showMsg('success', `Application form configuration saved for ${selectedJobForConfig.title}!`);
+      notify.success('Application form saved', selectedJobForConfig.title);
       setActiveView('postings');
       fetchJobs();
     } catch (err) {
       showMsg('error', err.message || 'Failed to save form configuration');
+      notify.error('Couldn’t save application form', err.message);
     } finally {
       setActionLoading(false);
     }
@@ -522,6 +536,7 @@ export default function AdminCareers() {
       fetchApplications();
     } catch (err) {
       showMsg('error', err.message || 'Failed to update applicant status');
+      notify.error('Couldn’t update candidate', err.message);
     }
   };
 
@@ -578,7 +593,7 @@ export default function AdminCareers() {
             aria-selected={on}
             onClick={() => setActiveView(t.key)}
             className={cn(
-              'inline-flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150',
+              'inline-flex h-11 min-w-0 cursor-pointer items-center gap-2 rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:h-8',
               'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
               on ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
             )}
@@ -614,10 +629,27 @@ export default function AdminCareers() {
 
       {/* ================= Summary ================= */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Recruitment summary">
-        <StatCard label="Job openings" value={jobs.length} icon={Briefcase} tone="brand" hint={`${activeJobs} active · ${draftJobs} draft · ${jobs.length - activeJobs - draftJobs} closed`} loading={loading} />
-        <StatCard label="Applications" value={allApplications.length} icon={Users} tone="navy" hint={`${newApps} waiting for review`} loading={loading} />
-        <StatCard label="Shortlisted" value={shortlistedApps} icon={UserCheck} tone="brand" hint={`${interviewApps} interview scheduled`} loading={loading} />
-        <StatCard label="Offered" value={offeredApps} icon={CheckCircle2} tone="success" hint="Candidates with an offer" loading={loading} />
+        <StatCard label="Job openings" value={jobs.length} icon={Briefcase} tone="brand" hint={`${activeJobs} active · ${draftJobs} draft · ${jobs.length - activeJobs - draftJobs} closed`} loading={loading}
+          chart={jobs.length > 0 ? (
+            <TickMeter ticks={28} height={22} total={jobs.length} unit="openings" restLabel="Closed"
+              segments={[{ label: 'Active', value: activeJobs, color: CHART.blue }, { label: 'Draft', value: draftJobs, color: CHART.cyan }]}
+              label={`${activeJobs} active, ${draftJobs} draft of ${jobs.length} job openings`} />
+          ) : null} />
+        <StatCard label="Applications" value={allApplications.length} icon={Users} tone="navy" hint={`${newApps} waiting for review`} loading={loading}
+          chart={allApplications.length > 0 ? (
+            <TickMeter ticks={28} height={22} total={allApplications.length} unit="candidates" restLabel="Rejected"
+              segments={[
+                { label: 'Waiting for review', value: newApps, color: CHART.light },
+                { label: 'Shortlisted', value: shortlistedApps, color: CHART.cyan },
+                { label: 'Interview', value: interviewApps, color: CHART.blue },
+                { label: 'Offered', value: offeredApps, color: CHART.charcoal }
+              ]}
+              label={`Applications by stage: ${newApps} waiting, ${shortlistedApps} shortlisted, ${interviewApps} interview, ${offeredApps} offered`} />
+          ) : null} />
+        <StatCard label="Shortlisted" value={shortlistedApps} icon={UserCheck} tone="brand" hint={`${interviewApps} interview scheduled`} loading={loading}
+          chart={allApplications.length > 0 ? <Meter value={shortlistedApps} max={allApplications.length} tone="brand" label="Shortlisted share of applications" /> : null} />
+        <StatCard label="Offered" value={offeredApps} icon={CheckCircle2} tone="success" hint="Candidates with an offer" loading={loading}
+          chart={allApplications.length > 0 ? <Meter value={offeredApps} max={allApplications.length} tone="success" label="Offered share of applications" /> : null} />
       </section>
 
       {message.text && (
@@ -646,15 +678,15 @@ export default function AdminCareers() {
             <>
               {/* Desktop table */}
               <div className="hidden lg:block">
-                <Table caption="Job openings">
+                <Table scroll caption="Job openings">
                   <THead>
                     <tr>
                       <TH>Role</TH>
                       <TH>Location</TH>
                       <TH>Experience</TH>
-                      <TH className="text-right">Applicants</TH>
+                      <TH numeric>Applicants</TH>
                       <TH>Status</TH>
-                      <TH className="text-right">Actions</TH>
+                      <TH className="text-right"><span className="sr-only">Actions</span></TH>
                     </tr>
                   </THead>
                   <tbody>
@@ -674,8 +706,8 @@ export default function AdminCareers() {
                           </span>
                         </TD>
                         <TD className="whitespace-nowrap">{job.experience}</TD>
-                        <TD className="text-right">
-                          <span className="font-medium tabular-nums text-ink">{job.applicants_count || 0}</span>
+                        <TD numeric>
+                          <span className="font-medium text-ink">{job.applicants_count || 0}</span>
                           <span className="sr-only"> {job.applicants_count === 1 ? 'Applicant' : 'Applicants'}</span>
                         </TD>
                         <TD><JobStatusToggle job={job} onToggle={() => handleToggleJobStatus(job)} /></TD>
@@ -690,8 +722,10 @@ export default function AdminCareers() {
                             >
                               Form
                             </Button>
-                            <IconButton icon={Edit2} label={`Edit ${job.title}`} size="sm" onClick={() => handleOpenEditJob(job)} title="Edit Job" />
-                            <IconButton icon={Trash2} label={`Delete ${job.title}`} size="sm" onClick={() => handleDeleteJob(job.id, job.title)} title="Delete Job" className="hover:bg-danger-50 hover:text-danger-700" />
+                            <RowActions>
+                              <IconButton icon={Edit2} label={`Edit ${job.title}`} size="sm" onClick={() => handleOpenEditJob(job)} title="Edit Job" />
+                              <IconButton icon={Trash2} label={`Delete ${job.title}`} size="sm" onClick={() => handleDeleteJob(job.id, job.title)} title="Delete Job" className="hover:bg-danger-50 hover:text-danger-700" />
+                            </RowActions>
                           </div>
                         </TD>
                       </TR>
@@ -725,7 +759,7 @@ export default function AdminCareers() {
                         <span className="tabular-nums">{job.applicants_count || 0}</span> {job.applicants_count === 1 ? 'Applicant' : 'Applicants'}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 max-sm:[&>*]:h-11 max-sm:[&>*:not(:first-child)]:w-11">
                       <Button
                         variant="secondary"
                         size="sm"
@@ -898,12 +932,12 @@ export default function AdminCareers() {
             <label className="relative block w-full sm:max-w-sm">
               <span className="sr-only">Search applications</span>
               <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
-              <input type="search" value={appSearch} onChange={(e) => setAppSearch(e.target.value)} placeholder="Search candidate, email or job…" className={cn(INPUT, 'pl-9')} />
+              <input type="search" value={appSearch} onChange={(e) => setAppSearch(e.target.value)} placeholder="Search candidate, email or job…" className={cn(INPUT, 'pl-9 max-sm:h-11')} />
             </label>
             <div className="grid grid-cols-2 gap-2 sm:flex">
               <label className="block">
                 <span className="sr-only">Filter by job</span>
-                <select value={selectedJobFilter} onChange={(e) => setSelectedJobFilter(e.target.value)} className={cn(SELECT, 'sm:w-52')}>
+                <select value={selectedJobFilter} onChange={(e) => setSelectedJobFilter(e.target.value)} className={cn(SELECT, 'max-sm:h-11 sm:w-52')}>
                   <option value="all">All job openings</option>
                   {jobs.map((j) => (
                     <option key={j.id} value={j.id}>{j.title}</option>
@@ -912,7 +946,7 @@ export default function AdminCareers() {
               </label>
               <label className="block">
                 <span className="sr-only">Filter by stage</span>
-                <select value={selectedStatusFilter} onChange={(e) => setSelectedStatusFilter(e.target.value)} className={cn(SELECT, 'sm:w-48')}>
+                <select value={selectedStatusFilter} onChange={(e) => setSelectedStatusFilter(e.target.value)} className={cn(SELECT, 'max-sm:h-11 sm:w-48')}>
                   <option value="all">All stages</option>
                   <option value="New">New</option>
                   <option value="Under Review">Under Review</option>
@@ -1084,7 +1118,7 @@ export default function AdminCareers() {
                                 variant={a.danger ? 'danger-soft' : current ? 'primary' : 'secondary'}
                                 onClick={() => handleUpdateApplicantStatus(app.id, a.status)}
                                 aria-pressed={current}
-                                className={cn(a.danger && current && 'ring-2 ring-danger-200')}
+                                className={cn('max-sm:h-11', a.danger && current && 'ring-2 ring-danger-200')}
                               >
                                 {a.label}
                               </Button>
@@ -1103,8 +1137,9 @@ export default function AdminCareers() {
 
       {/* ================= Create / edit job ================= */}
       {showJobModal && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !actionLoading) resetJobForm(); }}>
-          <div role="dialog" aria-modal="true" aria-labelledby="job-modal-title" className="shm-menu flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
+        <div className={SHEET_OVERLAY} onMouseDown={(e) => { if (e.target === e.currentTarget && !actionLoading) resetJobForm(); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="job-modal-title" className={cn(SHEET_PANEL, 'sm:max-w-3xl')}>
+            <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
             <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
@@ -1119,10 +1154,9 @@ export default function AdminCareers() {
             </div>
 
             <form onSubmit={handleSaveJob} className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
                 {/* Role */}
-                <div className="space-y-4">
-                  <SectionLabel>Role</SectionLabel>
+                <FormSection title="Role" description="Title, team and where the work happens." icon={Briefcase} columns={1} className={SHEET_SECTION}>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <Field label="Job title" required htmlFor="job-title" className="md:col-span-2">
                       <input id="job-title" type="text" required autoFocus value={jobFormData.title} onChange={(e) => setJobFormData({ ...jobFormData, title: e.target.value })} placeholder="e.g. Senior Full Stack Developer" className={INPUT} />
@@ -1159,11 +1193,10 @@ export default function AdminCareers() {
                       </select>
                     </Field>
                   </div>
-                </div>
+                </FormSection>
 
                 {/* Requirements and status */}
-                <div className="space-y-4 border-t border-line pt-5">
-                  <SectionLabel>Requirements and publishing</SectionLabel>
+                <FormSection title="Requirements and publishing" description="Experience, pay range and whether candidates can see it yet." icon={Sliders} columns={1} className={SHEET_SECTION}>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <Field label="Experience" htmlFor="job-exp">
                       <select id="job-exp" value={jobFormData.experience || 'Fresher'} onChange={(e) => setJobFormData({ ...jobFormData, experience: e.target.value })} className={SELECT}>
@@ -1184,11 +1217,10 @@ export default function AdminCareers() {
                       </select>
                     </Field>
                   </div>
-                </div>
+                </FormSection>
 
                 {/* Description */}
-                <div className="space-y-4 border-t border-line pt-5">
-                  <SectionLabel>Description</SectionLabel>
+                <FormSection title="Description" description="What candidates read on the careers page." icon={FileText} columns={1} className={SHEET_SECTION}>
                   <div>
                     <div className="flex items-baseline justify-between gap-3">
                       <label htmlFor="job-desc" className={FIELD.label}>Job description {REQ}</label>
@@ -1212,10 +1244,10 @@ export default function AdminCareers() {
                   <Field label="Eligibility and qualifications" htmlFor="job-elig">
                     <textarea id="job-elig" rows={2} value={jobFormData.eligibility} onChange={(e) => setJobFormData({ ...jobFormData, eligibility: e.target.value })} placeholder="• Bachelor's or Master's degree in Computer Science or equivalent..." className={TEXTAREA} />
                   </Field>
-                </div>
+                </FormSection>
               </div>
 
-              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11">
                 <Button variant="secondary" onClick={resetJobForm} disabled={actionLoading}>Cancel</Button>
                 <Button type="submit" disabled={actionLoading} icon={actionLoading ? Loader2 : Save} className={actionLoading ? '[&>svg]:animate-spin' : ''}>
                   {editingJobId ? 'Update job opening' : 'Publish job opening'}
@@ -1229,15 +1261,16 @@ export default function AdminCareers() {
 
       {/* ================= Photo preview ================= */}
       {previewPhotoUrl && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onClick={() => setPreviewPhotoUrl(null)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="photo-preview-title" className="shm-menu w-full max-w-md overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
+        <div className={SHEET_OVERLAY} onClick={() => setPreviewPhotoUrl(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="photo-preview-title" className={cn(SHEET_PANEL, 'sm:max-w-md')} onClick={(e) => e.stopPropagation()}>
+            <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-4">
               <h2 id="photo-preview-title" className="flex items-center gap-2 font-display text-base font-semibold text-ink">
                 <ImageIcon size={16} className="text-brand-500" aria-hidden="true" /> Candidate photo
               </h2>
               <IconButton icon={X} label="Close" size="sm" onClick={() => setPreviewPhotoUrl(null)} />
             </div>
-            <div className="bg-subtle p-5 text-center">
+            <div className="min-h-0 flex-1 overflow-y-auto bg-subtle p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center">
               <ProtectedImage
                 src={previewPhotoUrl}
                 alt="Candidate"

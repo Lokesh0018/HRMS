@@ -7,7 +7,8 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import {
-  PageHeader, Card, CardHeader, StatCard, Button, Badge, Callout, EmptyState, Skeleton, cn
+  PageHeader, Card, CardHeader, StatCard, Button, Badge, Callout, EmptyState, Skeleton, Segmented,
+  Meter, TickMeter, ColumnChart, CHART
 } from '../../components/ui';
 
 const withUnit = (value, unit) => (
@@ -137,12 +138,18 @@ export default function Rewards() {
   const maxPts = Math.max(...activeGraphData.map(d => d.pts), 30);
 
 
-  const segBtn = (active) =>
-    cn(
-      'inline-flex h-7 cursor-pointer items-center justify-center rounded-[6px] px-2.5 text-xs font-medium transition-colors duration-150',
-      'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
-      active ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
-    );
+  // Presentation only: highlight the current day / week column, and this month's running total
+  const nowForChart = new Date();
+  const currentKey = graphTimeframe === 'weekly'
+    ? weeklyData[(nowForChart.getDay() + 6) % 7]?.label
+    : monthlyData[Math.min(3, Math.floor((nowForChart.getDate() - 1) / 7))]?.label;
+  const monthTotal = monthlyData.reduce((sum, d) => sum + d.pts, 0);
+  const chartData = activeGraphData.map((d) => ({
+    key: d.label,
+    label: graphTimeframe === 'weekly' ? d.label : d.label.replace('Week ', 'Wk '),
+    value: d.pts,
+    tip: { title: d.label, lines: [{ label: 'Points', value: d.pts, color: CHART.blue }] },
+  }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -155,8 +162,8 @@ export default function Rewards() {
           : "Accumulate merit points from completed deliverables, verified attendance, and administrative evaluations."}
         actions={
           <div className="rounded-card border border-line bg-surface px-4 py-2.5 shadow-card sm:text-right">
-            <p className="text-xs font-medium text-ink-3">Official standing</p>
-            <p className="font-display text-xl font-bold tabular-nums text-ink">
+            <p className="text-[13px] text-ink-4">Official standing</p>
+            <p className="font-serif text-2xl font-normal tabular-nums text-ink">
               {summary.points} <span className="font-sans text-[13px] font-medium text-ink-3">points</span>
             </p>
           </div>
@@ -187,10 +194,55 @@ export default function Rewards() {
 
       {/* Stats */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Points summary">
-        <StatCard label="Total accumulated" value={withUnit(pointsBreakdown.total, 'pts')} icon={Award} tone="brand" hint="Active record" loading={loading} />
-        <StatCard label="Task deliverables" value={withUnit(pointsBreakdown.taskPoints, 'pts')} icon={CheckSquare} tone="brand" hint="From verified tasks" loading={loading} />
-        <StatCard label="Manual commendations" value={withUnit(pointsBreakdown.manualPoints, 'pts')} icon={Star} tone="navy" hint="Leadership recognition" loading={loading} />
-        <StatCard label="Monthly ceiling" value={withUnit(120, 'max / mo')} icon={Calendar} tone="neutral" hint="30 pts / week limit" />
+        <StatCard
+          label="Total accumulated"
+          value={withUnit(pointsBreakdown.total, 'pts')}
+          icon={Award}
+          tone="brand"
+          featured
+          hint={`${pointsBreakdown.recordsCount} records`}
+          loading={loading}
+          chart={pointsBreakdown.taskPoints + pointsBreakdown.manualPoints > 0 ? (
+            <TickMeter
+              ticks={28}
+              height={22}
+              total={pointsBreakdown.taskPoints + pointsBreakdown.manualPoints}
+              unit="pts"
+              label="Points by source"
+              segments={[
+                { label: 'Task deliverables', value: pointsBreakdown.taskPoints, color: CHART.blue },
+                { label: 'Manual commendations', value: pointsBreakdown.manualPoints, color: CHART.charcoal },
+              ]}
+            />
+          ) : null}
+        />
+        <StatCard
+          label="Task deliverables"
+          value={withUnit(pointsBreakdown.taskPoints, 'pts')}
+          icon={CheckSquare}
+          tone="brand"
+          hint="From verified tasks"
+          loading={loading}
+          chart={<Meter value={pointsBreakdown.taskPoints} max={pointsBreakdown.taskPoints + pointsBreakdown.manualPoints} label="Share of points from tasks" />}
+        />
+        <StatCard
+          label="Manual commendations"
+          value={withUnit(pointsBreakdown.manualPoints, 'pts')}
+          icon={Star}
+          tone="navy"
+          hint="Leadership recognition"
+          loading={loading}
+          chart={<Meter tone="navy" value={pointsBreakdown.manualPoints} max={pointsBreakdown.taskPoints + pointsBreakdown.manualPoints} label="Share of points from commendations" />}
+        />
+        <StatCard
+          label="Monthly ceiling"
+          value={withUnit(120, 'max / mo')}
+          icon={Calendar}
+          tone="neutral"
+          hint={`${monthTotal} pts this month · 30 pts / week limit`}
+          loading={loading}
+          chart={<Meter tone={monthTotal >= 120 ? 'warning' : 'brand'} value={monthTotal} max={120} label="Points this month against the monthly ceiling" />}
+        />
       </section>
 
       {/* Trend chart */}
@@ -200,14 +252,13 @@ export default function Rewards() {
           title="Points trend"
           description={`Points earned over the current ${graphTimeframe === 'weekly' ? 'week' : 'month'}`}
           actions={
-            <div role="group" aria-label="Trend timeframe" className="inline-flex items-center gap-0.5 rounded-control bg-muted p-0.5">
-              <button type="button" aria-pressed={graphTimeframe === 'weekly'} onClick={() => setGraphTimeframe('weekly')} className={segBtn(graphTimeframe === 'weekly')}>
-                Weekly
-              </button>
-              <button type="button" aria-pressed={graphTimeframe === 'monthly'} onClick={() => setGraphTimeframe('monthly')} className={segBtn(graphTimeframe === 'monthly')}>
-                Monthly
-              </button>
-            </div>
+            <Segmented
+              size="sm"
+              label="Trend timeframe"
+              value={graphTimeframe}
+              onChange={setGraphTimeframe}
+              options={[{ value: 'weekly', label: 'Weekly' }, { value: 'monthly', label: 'Monthly' }]}
+            />
           }
         />
 
@@ -215,29 +266,24 @@ export default function Rewards() {
           {loading ? (
             <div className="flex h-48 items-end gap-3" aria-label="Loading points trend">
               {[40, 65, 30, 80, 55, 45, 70].map((h, i) => (
-                <div key={i} className="flex-1 animate-pulse rounded-md bg-muted motion-reduce:animate-none" style={{ height: `${h}%` }} />
+                <div key={i} className="flex-1 animate-pulse rounded-[10px] bg-muted motion-reduce:animate-none" style={{ height: `${h}%` }} />
               ))}
             </div>
           ) : (
-            <div className="flex h-48 items-end justify-between gap-2 sm:gap-3">
-              {activeGraphData.map((d, i) => {
-                const hPct = Math.max(12, Math.round((d.pts / maxPts) * 100));
-                return (
-                  <div key={i} className="group flex h-full flex-1 flex-col items-center justify-end gap-2">
-                    <span className="text-[11px] font-semibold tabular-nums text-ink-3 transition-colors group-hover:text-ink">
-                      {d.pts} pts
-                    </span>
-                    <div className="flex h-full w-full max-w-[48px] items-end overflow-hidden rounded-md bg-subtle ring-1 ring-inset ring-line">
-                      <div
-                        className={cn('w-full rounded-md transition-[height] duration-500 motion-reduce:transition-none', d.pts > 0 ? 'bg-brand-500' : 'bg-brand-200')}
-                        style={{ height: `${hPct}%` }}
-                      />
-                    </div>
-                    <span className="text-xs font-medium text-ink-2">{d.label}</span>
-                  </div>
-                );
-              })}
-            </div>
+            <>
+              <ColumnChart
+                data={chartData}
+                max={maxPts}
+                highlightKey={currentKey}
+                height={192}
+                valueLabel="Points"
+                caption={`Points earned per ${graphTimeframe === 'weekly' ? 'day this week' : 'week this month'}`}
+              />
+              <ul className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-3" aria-hidden="true">
+                <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: CHART.blue }} />{graphTimeframe === 'weekly' ? 'Today' : 'This week'}</li>
+                <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: CHART.light }} />Points earned</li>
+              </ul>
+            </>
           )}
         </div>
       </Card>
@@ -248,12 +294,20 @@ export default function Rewards() {
           icon={Star}
           title="Points history"
           description="Every award and evaluation on your record"
-          actions={<Badge tone="neutral" className="tabular-nums">{summary.rewards?.length || 0} entries</Badge>}
+          actions={<span className="text-[13px] tabular-nums text-ink-4">{summary.rewards?.length || 0} entries</span>}
         />
 
         {loading ? (
-          <div className="space-y-3 p-5" aria-label="Loading points history">
-            {[0, 1, 2].map(i => <Skeleton key={i} className="h-14 rounded-lg" />)}
+          <div className="divide-y divide-line" aria-label="Loading points history">
+            {[0, 1, 2].map(i => (
+              <div key={i} className="flex items-center justify-between gap-4 px-5 py-3.5">
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-3.5 w-1/2" />
+                  <Skeleton className="h-3 w-1/3" />
+                </div>
+                <Skeleton className="h-5 w-14" />
+              </div>
+            ))}
           </div>
         ) : summary.rewards?.length === 0 ? (
           <EmptyState
@@ -266,20 +320,20 @@ export default function Rewards() {
             {summary.rewards.map((r) => (
               <li
                 key={r.id}
-                className="flex flex-col gap-2 px-5 py-3 transition-colors hover:bg-subtle/70 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                className="flex flex-col gap-2 px-5 py-3 transition-colors hover:bg-brand-50/60 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="brand" dot>{r.badge_name || 'Performance Assessment'}</Badge>
                     <span className="text-sm font-medium text-ink">{r.reason}</span>
+                    <Badge tone="brand" dot size="xs">{r.badge_name || 'Performance Assessment'}</Badge>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-3">
-                    <span>Awarded by <span className="font-medium text-ink-2">{r.awarded_by_name || 'HR / Admin'}</span></span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-ink-4">
+                    <span>Awarded by <span className="font-medium text-ink-3">{r.awarded_by_name || 'HR / Admin'}</span></span>
                     <span aria-hidden="true">·</span>
                     <span>{new Date(r.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
                 </div>
-                <span className="shrink-0 font-display text-base font-bold tabular-nums text-success-700 sm:text-right">+{r.points} pts</span>
+                <span className="shrink-0 font-serif text-lg tabular-nums text-success-700 sm:text-right">+{r.points} <span className="font-sans text-xs text-ink-4">pts</span></span>
               </li>
             ))}
           </ul>

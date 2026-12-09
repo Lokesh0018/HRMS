@@ -8,14 +8,16 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#071F44" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>Shm Technologies LLP - Employee Management Portal</title>
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-cyan-500 selection:text-black">
+  <body class="antialiased">
     <div id="root"></div>
     <!-- Branded boot loader: shown until React mounts, then removed. Keeps the
          first paint on-brand instead of a blank dark flash (notably in the app). -->
     <div id="shm-boot" role="status" aria-label="Loading SHM HRMS"
-         style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;overflow:hidden;background:radial-gradient(130% 130% at 50% 30%,#13284d 0%,#0B1B3A 46%,#060f20 100%)">
+         style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;overflow:hidden;background:radial-gradient(130% 130% at 50% 30%,#0B2C5E 0%,#071F44 46%,#04132C 100%)">
       <div class="shm-wrap">
         <div class="shm-stage">
           <div class="shm-ring shm-outer"></div>
@@ -29,11 +31,11 @@
       .shm-wrap{display:flex;flex-direction:column;align-items:center;gap:34px}
       .shm-stage{position:relative;width:132px;height:132px;display:grid;place-items:center}
       .shm-ring{position:absolute;border-radius:50%;border:3px solid transparent}
-      .shm-outer{inset:0;border-top-color:#2E7BF6;border-right-color:#2E7BF6;filter:drop-shadow(0 0 6px rgba(46,123,246,.45));animation:shm-spin 1.15s linear infinite}
-      .shm-inner{inset:16px;border-bottom-color:#22d3ee;border-left-color:#22d3ee;filter:drop-shadow(0 0 5px rgba(34,211,238,.4));animation:shm-spinr 1.5s linear infinite}
+      .shm-outer{inset:0;border-top-color:#0F77D2;border-right-color:#0F77D2;filter:drop-shadow(0 0 6px rgba(15,119,210,.5));animation:shm-spin 1.15s linear infinite}
+      .shm-inner{inset:16px;border-bottom-color:#4F9BE6;border-left-color:#4F9BE6;filter:drop-shadow(0 0 5px rgba(79,155,230,.4));animation:shm-spinr 1.5s linear infinite}
       .shm-logo{width:84px;height:84px;border-radius:50%;object-fit:contain;background:#fff;box-shadow:0 10px 26px rgba(0,0,0,.4)}
       .shm-word{font:700 12px/1 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;letter-spacing:.44em;text-transform:uppercase;
-        padding-left:.44em;background:linear-gradient(100deg,#7f97bd 30%,#eaf3ff 50%,#7f97bd 70%);background-size:220% 100%;
+        padding-left:.44em;background:linear-gradient(100deg,#7F97BD 30%,#E1ECFA 50%,#7F97BD 70%);background-size:220% 100%;
         -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:shm-shine 2.6s linear infinite}
       @keyframes shm-spin{to{transform:rotate(360deg)}}
       @keyframes shm-spinr{to{transform:rotate(-360deg)}}

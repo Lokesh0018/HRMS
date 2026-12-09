@@ -9,7 +9,8 @@ import { formatISTDateTime } from '../../utils/timezone';
 import {
   PageHeader, Card, CardHeader, CardBody, CardFooter, StatCard, Button, IconButton, Badge,
   EmptyState, SkeletonRows, Skeleton, Callout, DescriptionList, Toolbar,
-  Table, THead, TH, TR, TD, FIELD, cn
+  Table, THead, TH, TR, TD, FIELD, cn,
+  FormSection, Meter, TickMeter, CHART, notify
 } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
@@ -82,7 +83,7 @@ function SearchBox({ id, value, onChange, placeholder }) {
     <div className="relative w-full sm:max-w-xs">
       <label htmlFor={id} className="sr-only">Search</label>
       <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
-      <input id={id} type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={cn(FIELD.input, 'pl-9')} />
+      <input id={id} type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className={cn(FIELD.input, 'pl-9 max-sm:h-11')} />
     </div>
   );
 }
@@ -192,8 +193,10 @@ export default function AdminTelegram() {
     try {
       const res = await api.post('/security/telegram/test', {});
       setTestResult({ ok: true, text: res?.message || 'Test message sent.' });
+      notify.success('Test message sent', res?.message);
     } catch (err) {
       setTestResult({ ok: false, text: err?.message || 'Failed to send test message.' });
+      notify.error('Couldn’t send test message', err?.message);
     } finally {
       setTesting(false);
       setConfirmOpen(false);
@@ -245,11 +248,20 @@ export default function AdminTelegram() {
   const alertRows = filteredAlerts.slice((alertPage - 1) * PAGE_SIZE, alertPage * PAGE_SIZE);
 
 
+  // Presentation-only splits of the delivery log for the stat-card charts
+  const alertsSent = deliveries.filter((d) => !d.is_test).length;
+  const failedCount = deliveries.filter((d) => Number(d.failed) > 0).length;
   const stats = [
     { label: 'Active codes now', value: activeCodes.length, icon: KeyRound, tone: 'brand', note: 'Unexpired override codes' },
     { label: 'Codes issued', value: codeHistory.length, icon: History, tone: 'navy', note: 'From the lockout log' },
-    { label: 'Telegram alerts sent', value: deliveries.filter((d) => !d.is_test).length, icon: Send, tone: 'success', note: 'Excluding test messages' },
-    { label: 'Failed deliveries', value: deliveries.filter((d) => Number(d.failed) > 0).length, icon: XCircle, tone: 'danger', note: 'At least one chat failed' }
+    { label: 'Telegram alerts sent', value: alertsSent, icon: Send, tone: 'success', note: 'Excluding test messages',
+      chart: deliveries.length > 0 ? (
+        <TickMeter ticks={28} height={22} total={deliveries.length} unit="messages" restLabel="Test messages"
+          segments={[{ label: 'Security alerts', value: alertsSent, color: CHART.blue }]}
+          label={`${alertsSent} of ${deliveries.length} logged messages were security alerts`} />
+      ) : null },
+    { label: 'Failed deliveries', value: failedCount, icon: XCircle, tone: 'danger', note: deliveries.length > 0 ? `${failedCount} of ${deliveries.length} logged · at least one chat failed` : 'At least one chat failed',
+      chart: deliveries.length > 0 ? <Meter value={failedCount} max={deliveries.length} tone="danger" label="Failed deliveries as a share of all logged messages" /> : null }
   ];
 
   const status = !config.configured
@@ -305,35 +317,49 @@ export default function AdminTelegram() {
           {/* Bot status */}
           <Card aria-label="Bot status">
             {loading && !data ? (
-              <CardBody><Skeleton className="h-14 w-full" /></CardBody>
+              <CardBody className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-10">
+                <div className="space-y-2"><Skeleton className="h-4 w-28" /><Skeleton className="h-3 w-44" /></div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>
+              </CardBody>
             ) : (
-              <CardBody className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
-                  <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', status.tile)}><StatusIcon size={18} aria-hidden="true" /></span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-[15px] font-semibold leading-6 text-ink">Bot status</h2>
+              <CardBody className="p-5 sm:p-6">
+                <FormSection
+                  title={(
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg', status.tile)}><StatusIcon size={15} aria-hidden="true" /></span>
+                      Bot status
                       <Pill tone={status.tone}>{status.label}</Pill>
-                    </div>
-                    {!config.configured ? (
-                      <p className="mt-1 text-[13px] leading-6 text-ink-3">
-                        Telegram is not set up. Set <code className={ENV}>TELEGRAM_BOT_TOKEN</code> and <code className={ENV}>TELEGRAM_ADMIN_CHAT_IDS</code> in <code className={ENV}>server/.env</code>, then restart the server.
-                      </p>
-                    ) : config.verified ? (
-                      <p className="mt-1 text-[13px] text-ink-3">Alerts and codes are delivered to the admin chats.</p>
-                    ) : (
-                      <p className="mt-1 break-words text-[13px] text-warning-700">{config.error || 'The bot token could not be verified with Telegram.'}</p>
-                    )}
+                    </span>
+                  )}
+                  description={!config.configured ? (
+                    <>Telegram is not set up. Set <code className={ENV}>TELEGRAM_BOT_TOKEN</code> and <code className={ENV}>TELEGRAM_ADMIN_CHAT_IDS</code> in <code className={ENV}>server/.env</code>, then restart the server.</>
+                  ) : config.verified ? (
+                    'Alerts and codes are delivered to the admin chats.'
+                  ) : (
+                    <span className="break-words text-warning-700">{config.error || 'The bot token could not be verified with Telegram.'}</span>
+                  )}
+                >
+                  <div className="min-w-0 rounded-control border border-line bg-subtle px-4 py-3">
+                    <p className={FIELD.label}>Bot</p>
+                    <p className="text-sm font-medium text-ink">{config.botUsername ? <span className="font-mono text-[13px]">@{config.botUsername}</span> : '—'}</p>
+                    <p className={FIELD.hint}>The Telegram account that sends alerts and codes.</p>
                   </div>
-                </div>
-                <DescriptionList
-                  columns={2}
-                  className="shrink-0 grid-cols-2 rounded-lg border border-line bg-subtle px-4 py-3 lg:min-w-[280px]"
-                  items={[
-                    { label: 'Bot', value: config.botUsername ? <span className="font-mono text-[13px]">@{config.botUsername}</span> : '—' },
-                    { label: 'Admin chats', value: <span className="tabular-nums">{chatCount}</span> }
-                  ]}
-                />
+                  <div className="min-w-0 rounded-control border border-line bg-subtle px-4 py-3">
+                    <p className={FIELD.label}>Admin chats</p>
+                    <p className="font-serif text-xl leading-7 text-ink tabular-nums">{chatCount}</p>
+                    <p className={FIELD.hint}>Chats that receive every alert.</p>
+                  </div>
+                </FormSection>
+                <FormSection title="Delivery check" description="What the bot has delivered so far. Use “Send test message” to confirm it reaches every admin chat." columns={1}>
+                  <DescriptionList
+                    columns={2}
+                    className="grid-cols-2 rounded-control border border-line px-4 py-3"
+                    items={[
+                      { label: 'Messages logged', value: <span className="tabular-nums">{deliveries.length}</span> },
+                      { label: 'With a failed chat', value: <span className="tabular-nums">{failedCount}</span> }
+                    ]}
+                  />
+                </FormSection>
               </CardBody>
             )}
           </Card>
@@ -341,7 +367,7 @@ export default function AdminTelegram() {
           {/* Stats */}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Telegram summary">
             {stats.map((c) => (
-              <StatCard key={c.label} label={c.label} value={c.value} icon={c.icon} tone={c.tone} hint={c.note} loading={loading && !data} />
+              <StatCard key={c.label} label={c.label} value={c.value} icon={c.icon} tone={c.tone} hint={c.note} chart={c.chart} loading={loading && !data} />
             ))}
           </section>
 
@@ -353,7 +379,7 @@ export default function AdminTelegram() {
               return (
                 <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.key)}
                   className={cn(
-                    'inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:flex-none',
+                    'inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 sm:h-8 sm:flex-none',
                     'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
                     on ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
                   )}>
@@ -380,7 +406,7 @@ export default function AdminTelegram() {
                   ) : (
                     <>
                       <div className="hidden lg:block">
-                        <Table caption="Active override codes">
+                        <Table scroll caption="Active override codes">
                           <THead><tr><TH>Employee</TH><TH>Code</TH><TH>Expires</TH><TH>Status</TH></tr></THead>
                           <tbody>
                             {activeCodes.map((c) => {
@@ -423,7 +449,7 @@ export default function AdminTelegram() {
                     ) : (
                       <>
                         <div className="hidden lg:block">
-                          <Table className="table-fixed" caption="Override code history">
+                          <Table scroll className="table-fixed" caption="Override code history">
                             <THead><tr><TH className="w-48">When</TH><TH className="w-60">Employee</TH><TH className="w-44">Code</TH><TH>Reason</TH></tr></THead>
                             <tbody>
                               {histRows.map((h) => {
@@ -463,7 +489,7 @@ export default function AdminTelegram() {
                     <Toolbar className="flex-col items-stretch sm:flex-row sm:items-center">
                       <div className="w-full sm:w-56">
                         <label htmlFor="tg-event" className="sr-only">Event type</label>
-                        <select id="tg-event" value={alertEvent} onChange={(e) => { setAlertEvent(e.target.value); setAlertPage(1); }} className={FIELD.select}>
+                        <select id="tg-event" value={alertEvent} onChange={(e) => { setAlertEvent(e.target.value); setAlertPage(1); }} className={cn(FIELD.select, 'max-sm:h-11')}>
                           <option value="">All events</option>
                           {eventOptions.map((ev) => <option key={ev} value={ev}>{eventLabels[ev] || ev}</option>)}
                         </select>
@@ -475,7 +501,7 @@ export default function AdminTelegram() {
                     ) : (
                       <>
                         <div className="hidden xl:block">
-                          <Table className="table-fixed" caption="Telegram alert deliveries">
+                          <Table scroll className="table-fixed" caption="Telegram alert deliveries">
                             <THead><tr><TH className="w-40">When</TH><TH className="w-48">Event</TH><TH className="w-56">Employee</TH><TH>Reason</TH><TH className="w-40">Code</TH><TH className="w-36">Delivery</TH></tr></THead>
                             <tbody>
                               {alertRows.map((d) => {
@@ -545,8 +571,9 @@ export default function AdminTelegram() {
 
       {confirmOpen && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onClick={() => { if (!testing) setConfirmOpen(false); }}>
-          <div role="dialog" aria-modal="true" aria-labelledby="tg-test-title" onClick={(e) => e.stopPropagation()} className="shm-menu flex w-full max-w-md flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
-            <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="tg-test-title" onClick={(e) => e.stopPropagation()} className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-md sm:rounded-card">
+            <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500"><Send size={18} aria-hidden="true" /></span>
                 <div className="min-w-0">
@@ -556,7 +583,7 @@ export default function AdminTelegram() {
               </div>
               <IconButton icon={X} label="Close" size="sm" onClick={() => setConfirmOpen(false)} disabled={testing} />
             </div>
-            <div className="space-y-4 px-5 py-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <p className="text-sm text-ink-2">
                 Sends a test message to {chatCount} admin chat{chatCount === 1 ? '' : 's'}.
               </p>
@@ -569,7 +596,7 @@ export default function AdminTelegram() {
                 ]}
               />
             </div>
-            <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11">
               <Button variant="secondary" onClick={() => setConfirmOpen(false)} disabled={testing}>Cancel</Button>
               <Button onClick={sendTest} disabled={testing} icon={testing ? Loader2 : Send} className={testing ? '[&>svg]:animate-spin' : ''}>
                 Send test

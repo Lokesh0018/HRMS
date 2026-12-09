@@ -10,6 +10,7 @@ import Layout from './layouts/Layout';
 const Auth = lazy(() => import('./pages/auth/Auth'));
 const UpdatePassword = lazy(() => import('./pages/auth/UpdatePassword'));
 const Profile = lazy(() => import('./pages/employee/Profile'));
+const Home = lazy(() => import('./pages/employee/Home'));
 const Attendance = lazy(() => import('./pages/employee/Attendance'));
 const Tasks = lazy(() => import('./pages/employee/Tasks'));
 const Pay = lazy(() => import('./pages/employee/Pay'));
@@ -66,7 +67,7 @@ function App() {
 
             {/* Authenticated Workspace Shell */}
             <Route element={<Layout />}>
-              <Route path="/" element={<Profile />} />
+              <Route path="/" element={<Home />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/tasks" element={<Tasks />} />

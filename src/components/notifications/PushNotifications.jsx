@@ -86,12 +86,21 @@ export default function PushNotifications() {
     const key = msg.tag || `${msg.title}|${msg.body}`;
     const now = Date.now();
     for (const [k, at] of seen.current) if (now - at > 30000) seen.current.delete(k);
-    if (seen.current.has(key)) return;
-    seen.current.set(key, now);
+    if (!msg.local) {
+      if (seen.current.has(key)) return;
+      seen.current.set(key, now);
+    }
     const id = `${now}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((list) => [...list.slice(-3), { ...msg, id }]);
-    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), TOAST_MS);
+    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), msg.local ? 4500 : TOAST_MS);
   }, []);
+
+  // In-app toasts fired with notify() from any page
+  useEffect(() => {
+    const onLocal = (e) => pushToast(e.detail || {});
+    window.addEventListener('shm:toast', onLocal);
+    return () => window.removeEventListener('shm:toast', onLocal);
+  }, [pushToast]);
 
   // Live toast for events while the app is open
   useRealtimeEvent('notify:toast', (msg) => pushToast(msg), [pushToast]);

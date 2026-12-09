@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   KeyRound, ShieldCheck, Eye, EyeOff, Check, X, AlertCircle, CheckCircle,
-  ScanFace, Cpu, RefreshCw, Loader2, Save
+  ScanFace, Cpu, RefreshCw, Loader2, Save, UserRound
 } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -9,7 +9,7 @@ import { api } from '../../api/client';
 import FaceEnrollmentModal from '../../components/modals/FaceEnrollmentModal';
 import NotificationSettingsCard from '../../components/notifications/NotificationSettingsCard';
 import {
-  PageHeader, Card, CardHeader, CardBody, CardFooter, Button, Badge, Callout, FIELD, cn
+  PageHeader, Card, CardHeader, CardBody, Button, Badge, Callout, FormSection, DescriptionList, notify, FIELD, cn
 } from '../../components/ui';
 
 // Presentation-only helpers
@@ -146,6 +146,7 @@ export default function Settings() {
       });
 
       setPasswordFeedback({ type: 'success', text: res.message || 'Password changed successfully!' });
+      notify.success('Password updated');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -153,6 +154,7 @@ export default function Settings() {
       setCurrentFeedback('');
     } catch (err) {
       setPasswordFeedback({ type: 'error', text: err.message || 'Failed to update password.' });
+      notify.error('Couldn’t update password', err.message);
     } finally {
       setPasswordLoading(false);
     }
@@ -170,14 +172,35 @@ export default function Settings() {
         )}
       />
 
-      <div className="flex w-full max-w-4xl flex-col gap-6">
+      <div className="flex w-full max-w-5xl flex-col gap-6">
+
+        {/* ================= Account ================= */}
+        <Card>
+          <CardHeader
+            icon={UserRound}
+            title="Account"
+            description="The details you sign in with"
+          />
+          <CardBody>
+            <FormSection title="Profile" description="Managed by HR. Contact them to change these details." columns={1}>
+              <DescriptionList
+                columns={3}
+                items={[
+                  { label: 'Name', value: user?.full_name || '—' },
+                  { label: 'Email', value: user?.email || '—' },
+                  { label: 'Role', value: user?.role || '—' },
+                ]}
+              />
+            </FormSection>
+          </CardBody>
+        </Card>
 
         {/* ================= Change password ================= */}
         <div id="change-password" className="scroll-mt-24">
           <Card>
             <CardHeader
               icon={KeyRound}
-              title="Change password"
+              title="Security"
               description="Your new password will be used for all future sign-ins."
             />
 
@@ -192,149 +215,152 @@ export default function Settings() {
                   </Callout>
                 )}
 
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                  <div className="flex min-w-0 flex-col gap-4">
-                    {/* Current password */}
-                    <div className="min-w-0">
-                      <label htmlFor="settings-current-password" className={FIELD.label}>
-                        Current password<span className="ml-0.5 text-danger-600" aria-hidden="true">*</span>
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="settings-current-password"
-                          type={showCurrent ? 'text' : 'password'}
-                          required
-                          autoComplete="current-password"
-                          value={currentPassword}
-                          onChange={(e) => {
-                            setCurrentPassword(e.target.value);
-                            if (passwordFeedback.text) setPasswordFeedback({ type: '', text: '' });
-                          }}
-                          placeholder="Enter current password"
-                          className={cn(
-                            pwInputBase,
-                            currentStatus === 'valid' ? pwValid : currentStatus === 'invalid' ? pwInvalid : pwNeutral
+                <FormSection title="Change password" description="Confirm your current password, then choose a new one." columns={1}>
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <div className="flex min-w-0 flex-col gap-4">
+                      {/* Current password */}
+                      <div className="min-w-0">
+                        <label htmlFor="settings-current-password" className={FIELD.label}>
+                          Current password<span className="ml-0.5 text-danger-600" aria-hidden="true">*</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="settings-current-password"
+                            type={showCurrent ? 'text' : 'password'}
+                            required
+                            autoComplete="current-password"
+                            value={currentPassword}
+                            onChange={(e) => {
+                              setCurrentPassword(e.target.value);
+                              if (passwordFeedback.text) setPasswordFeedback({ type: '', text: '' });
+                            }}
+                            placeholder="Enter current password"
+                            className={cn(
+                              pwInputBase,
+                              currentStatus === 'valid' ? pwValid : currentStatus === 'invalid' ? pwInvalid : pwNeutral
+                            )}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowCurrent(!showCurrent)}
+                            aria-label={showCurrent ? 'Hide current password' : 'Show current password'}
+                            className={eyeBtn}
+                          >
+                            {showCurrent ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                          </button>
+                        </div>
+
+                        {/* Live current password verification feedback */}
+                        <div aria-live="polite">
+                          {currentStatus === 'checking' && (
+                            <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-3">
+                              <Loader2 size={12} className="shrink-0 animate-spin" aria-hidden="true" />
+                              <span>Checking current password...</span>
+                            </div>
                           )}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowCurrent(!showCurrent)}
-                          aria-label={showCurrent ? 'Hide current password' : 'Show current password'}
-                          className={eyeBtn}
-                        >
-                          {showCurrent ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-                        </button>
+                          {currentStatus === 'valid' && (
+                            <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-success-700">
+                              <Check size={13} className="shrink-0 stroke-[3]" aria-hidden="true" />
+                              <span>Current password is correct</span>
+                            </div>
+                          )}
+                          {currentStatus === 'invalid' && (
+                            <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-danger-700">
+                              <X size={13} className="shrink-0 stroke-[3]" aria-hidden="true" />
+                              <span>Current password is incorrect</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
 
-                      {/* Live current password verification feedback */}
-                      <div aria-live="polite">
-                        {currentStatus === 'checking' && (
-                          <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-3">
-                            <Loader2 size={12} className="shrink-0 animate-spin" aria-hidden="true" />
-                            <span>Checking current password...</span>
-                          </div>
-                        )}
-                        {currentStatus === 'valid' && (
-                          <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-success-700">
-                            <Check size={13} className="shrink-0 stroke-[3]" aria-hidden="true" />
-                            <span>Current password is correct</span>
-                          </div>
-                        )}
-                        {currentStatus === 'invalid' && (
-                          <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-danger-700">
-                            <X size={13} className="shrink-0 stroke-[3]" aria-hidden="true" />
-                            <span>Current password is incorrect</span>
-                          </div>
+                      {/* New password */}
+                      <div className="min-w-0">
+                        <label htmlFor="settings-new-password" className={FIELD.label}>
+                          New password<span className="ml-0.5 text-danger-600" aria-hidden="true">*</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="settings-new-password"
+                            type={showNew ? 'text' : 'password'}
+                            required
+                            autoComplete="new-password"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="Enter a strong new password"
+                            className={cn(pwInputBase, pwNeutral)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowNew(!showNew)}
+                            aria-label={showNew ? 'Hide new password' : 'Show new password'}
+                            className={eyeBtn}
+                          >
+                            {showNew ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Confirm password */}
+                      <div className="min-w-0">
+                        <label htmlFor="settings-confirm-password" className={FIELD.label}>
+                          Confirm new password<span className="ml-0.5 text-danger-600" aria-hidden="true">*</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="settings-confirm-password"
+                            type={showConfirm ? 'text' : 'password'}
+                            required
+                            autoComplete="new-password"
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder="Re-enter new password"
+                            className={cn(pwInputBase, confirmPassword && !isMatch ? pwInvalid : pwNeutral)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowConfirm(!showConfirm)}
+                            aria-label={showConfirm ? 'Hide password confirmation' : 'Show password confirmation'}
+                            className={eyeBtn}
+                          >
+                            {showConfirm ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                          </button>
+                        </div>
+                        {confirmPassword && !isMatch && (
+                          <span className={cn(FIELD.error, 'block')}>Passwords do not match</span>
                         )}
                       </div>
                     </div>
 
-                    {/* New password */}
-                    <div className="min-w-0">
-                      <label htmlFor="settings-new-password" className={FIELD.label}>
-                        New password<span className="ml-0.5 text-danger-600" aria-hidden="true">*</span>
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="settings-new-password"
-                          type={showNew ? 'text' : 'password'}
-                          required
-                          autoComplete="new-password"
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="Enter a strong new password"
-                          className={cn(pwInputBase, pwNeutral)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowNew(!showNew)}
-                          aria-label={showNew ? 'Hide new password' : 'Show new password'}
-                          className={eyeBtn}
-                        >
-                          {showNew ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Confirm password */}
-                    <div className="min-w-0">
-                      <label htmlFor="settings-confirm-password" className={FIELD.label}>
-                        Confirm new password<span className="ml-0.5 text-danger-600" aria-hidden="true">*</span>
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="settings-confirm-password"
-                          type={showConfirm ? 'text' : 'password'}
-                          required
-                          autoComplete="new-password"
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder="Re-enter new password"
-                          className={cn(pwInputBase, confirmPassword && !isMatch ? pwInvalid : pwNeutral)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowConfirm(!showConfirm)}
-                          aria-label={showConfirm ? 'Hide password confirmation' : 'Show password confirmation'}
-                          className={eyeBtn}
-                        >
-                          {showConfirm ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-                        </button>
-                      </div>
-                      {confirmPassword && !isMatch && (
-                        <span className={cn(FIELD.error, 'block')}>Passwords do not match</span>
-                      )}
+                    {/* Password requirements checklist */}
+                    <div className="h-fit rounded-control border border-line bg-subtle p-4">
+                      <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">
+                        <ShieldCheck size={13} className="text-brand-500" aria-hidden="true" />
+                        Password requirements
+                      </p>
+                      <ul className="flex flex-col gap-2 text-[13px]">
+                        <Requirement met={hasMinLength}>Minimum 8 characters</Requirement>
+                        <Requirement met={hasUppercase}>At least 1 uppercase letter (A-Z)</Requirement>
+                        <Requirement met={hasNumber}>At least 1 number (0-9)</Requirement>
+                        <Requirement met={hasSpecial}>At least 1 special character (!@#$%^&amp;*)</Requirement>
+                      </ul>
                     </div>
                   </div>
-
-                  {/* Password requirements checklist */}
-                  <div className="h-fit rounded-lg border border-line bg-subtle p-4">
-                    <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">
-                      <ShieldCheck size={13} className="text-brand-500" aria-hidden="true" />
-                      Password requirements
-                    </p>
-                    <ul className="flex flex-col gap-2 text-[13px]">
-                      <Requirement met={hasMinLength}>Minimum 8 characters</Requirement>
-                      <Requirement met={hasUppercase}>At least 1 uppercase letter (A-Z)</Requirement>
-                      <Requirement met={hasNumber}>At least 1 number (0-9)</Requirement>
-                      <Requirement met={hasSpecial}>At least 1 special character (!@#$%^&amp;*)</Requirement>
-                    </ul>
-                  </div>
-                </div>
+                </FormSection>
               </CardBody>
 
-              <CardFooter>
-                <span>You’ll stay signed in on this device.</span>
+              {/* Save bar: stays pinned to the bottom of the viewport while the form is on screen */}
+              <div className="sticky bottom-0 z-10 flex flex-col-reverse gap-2 rounded-b-card border-t border-line bg-surface/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[13px] text-ink-3">You’ll stay signed in on this device.</p>
                 <Button
                   type="submit"
                   icon={Save}
                   loading={passwordLoading}
                   disabled={passwordLoading || currentStatus !== 'valid' || !isPasswordValid || !isMatch}
-                  className="w-full sm:w-auto"
+                  className="h-11 w-full sm:h-9 sm:w-auto"
                 >
                   Update password
                 </Button>
-              </CardFooter>
+              </div>
             </form>
           </Card>
         </div>
@@ -352,63 +378,51 @@ export default function Settings() {
                 </Badge>
               )}
             />
-            <div className="divide-y divide-line">
-              <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
-                    <ScanFace size={18} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink">Face ID biometric profile</p>
-                    <p className="mt-0.5 text-[13px] text-ink-3">
-                      {user?.is_face_enrolled
-                        ? `Registered on ${user?.face_enrolled_at ? new Date(user.face_enrolled_at).toLocaleDateString() : 'Active'}`
-                        : 'Not yet enrolled'}
-                    </p>
-                    <p className="mt-1.5 max-w-xl text-[13px] leading-5 text-ink-3">
-                      {user?.role === 'HR'
-                        ? 'Your registered biometric facial scan is required for secure daily punch-in, punch-out, and attendance verification.'
-                        : 'Your registered biometric facial scan is required to authorize replacement hardware and unlock your account during dual-device session conflicts.'}
-                    </p>
-                  </div>
+            <CardBody>
+              <FormSection
+                title="Face ID biometric profile"
+                icon={ScanFace}
+                description={user?.is_face_enrolled
+                  ? `Registered on ${user?.face_enrolled_at ? new Date(user.face_enrolled_at).toLocaleDateString() : 'Active'}`
+                  : 'Not yet enrolled'}
+                columns={1}
+              >
+                <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="max-w-xl text-[13px] leading-5 text-ink-3">
+                    {user?.role === 'HR'
+                      ? 'Your registered biometric facial scan is required for secure daily punch-in, punch-out, and attendance verification.'
+                      : 'Your registered biometric facial scan is required to authorize replacement hardware and unlock your account during dual-device session conflicts.'}
+                  </p>
+                  <Button
+                    variant={user?.is_face_enrolled ? 'secondary' : 'primary'}
+                    icon={user?.is_face_enrolled ? RefreshCw : ScanFace}
+                    onClick={() => setShowFaceModal(true)}
+                    aria-haspopup="dialog"
+                    className="h-11 w-full sm:h-9 sm:w-auto"
+                  >
+                    {user?.is_face_enrolled ? 'Re-scan face' : 'Enroll now'}
+                  </Button>
                 </div>
-                <Button
-                  variant={user?.is_face_enrolled ? 'secondary' : 'primary'}
-                  icon={user?.is_face_enrolled ? RefreshCw : ScanFace}
-                  onClick={() => setShowFaceModal(true)}
-                  aria-haspopup="dialog"
-                  className="w-full sm:w-auto"
-                >
-                  {user?.is_face_enrolled ? 'Re-scan face' : 'Enroll now'}
-                </Button>
-              </div>
+              </FormSection>
 
-              <div className="flex min-w-0 items-start gap-3 px-5 py-4">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-ink-2" aria-hidden="true">
-                  <Cpu size={18} />
-                </span>
-                {user?.role === 'HR' ? (
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-ink">Hardware / device binding</p>
-                    <p className="mt-0.5 text-[13px] text-ink-2">Not required for HR</p>
-                    <p className="mt-1 text-[13px] leading-5 text-ink-3">
-                      HR attendance is secured via Face Recognition and Geofence validation across all authorized devices.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-ink">Bound machine fingerprint</p>
-                    <p className="mt-1.5 break-all rounded-lg border border-line bg-subtle px-3 py-2 font-mono text-xs text-ink-2">
-                      {user?.bound_device_fingerprint || 'Auto-Bound on Sign-in'}
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
+              {user?.role === 'HR' ? (
+                <FormSection title="Hardware / device binding" icon={Cpu} description="Not required for HR" columns={1}>
+                  <p className="text-[13px] leading-5 text-ink-3">
+                    HR attendance is secured via Face Recognition and Geofence validation across all authorized devices.
+                  </p>
+                </FormSection>
+              ) : (
+                <FormSection title="Bound machine fingerprint" icon={Cpu} description="The device this account is locked to." columns={1}>
+                  <p className="break-all rounded-control border border-line bg-subtle px-3 py-2 font-mono text-xs text-ink-2">
+                    {user?.bound_device_fingerprint || 'Auto-Bound on Sign-in'}
+                  </p>
+                </FormSection>
+              )}
+            </CardBody>
           </Card>
         )}
 
-        {/* ================= Push alerts for this browser (everyone, incl. Admin) ================= */}
+        {/* ================= Notifications: push alerts for this browser (everyone, incl. Admin) ================= */}
         <NotificationSettingsCard />
       </div>
 

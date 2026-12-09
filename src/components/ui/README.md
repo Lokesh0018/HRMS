@@ -1,46 +1,51 @@
-# SHM HRMS design system — Blue Glass
+# SHM HRMS design system — Logo navy
 
-Premium blue-glass enterprise look with a distinctive SHM identity: midnight-navy glass chrome
-(sidebar, command-centre hero), frosted white panels on a soft blue canvas, Primary / Electric blue accents.
+Navy-led theme taken from the SHM logo: **navy #071F44** (wordmark/ring) leads, **royal #0C62B4** (swoosh)
+is the accent, **bright #0F77D2** / **sky #4F9BE6** / **light #9CC3EC** support charts. White cards on a soft
+blue-white canvas. Status: success green, warning gold (never orange), danger red.
 **Reference implementation:** `src/pages/admin/AdminOverview.jsx` (dashboard) and `src/layouts/` (shell).
 
-Palette: Midnight Navy `#071A36` · Deep Ocean `#102E59` · Primary Blue `#2463A9` · Electric Blue `#438BFF`
-· Frosted Blue `#DCEBFA` · Background `#EAF1FA` · White. **No orange** (warning = gold).
-
 ## Principles
-1. **Hierarchy first.** One `<PageHeader>` per page (its only `<h1>`; the dashboard's hero carries it there),
-   then content in `Card`s. One primary button per area.
-2. **Glass, selectively.** `Card`/`StatCard`/header use the `glass` utility (16px blur, blue-tinted hairline,
-   soft shadow). Modals/menus use `glass-strong`. Navy chrome uses `glass-dark`. Never stack blurs:
-   glass inside glass automatically loses its blur. Text, numbers and chart labels are always opaque.
-   Solid fallbacks exist for browsers without backdrop-filter and for "reduce transparency".
-3. **Controlled gradients only:** primary buttons (Primary Blue sheen), chart strokes/fills, donut arcs,
-   icon tiles (two close tints of one hue). No neon, no glow borders, no decorative circles.
-4. **Rhythm.** 4px grid; sections `gap-6`; card padding `p-5`; list rows `px-5 py-3`; grids `gap-4`/`gap-6`.
-5. **Type.** Page title 22–24px bold; card title 15px semibold; body 14px; secondary 13px; meta 12px; never below 11px.
-   `font-display` (Plus Jakarta) for titles and big numbers, Inter for everything else.
-6. **Status always labelled** (text + colour). **Accessible:** visible focus, 4.5:1 contrast, labelled fields.
+1. **Hierarchy.** One `<PageHeader>` per page (serif `<h1>` + one-line description + main action on the right).
+   Then a stat row, then content cards. One primary button per area.
+2. **Cards** are plain white (`Card`, `CARD` = `glass`: white, hairline border, soft shadow), radius 20px, padding `p-5`/`p-6`.
+   Card title row = title (16px medium) + muted one-line caption (13px `text-ink-4`) + optional round arrow link.
+3. **Numbers** use `font-serif` (Fraunces). Text is Inter. Numbers in tables are right-aligned (`TD numeric`).
+4. **Values on hover only** in charts (no permanent value labels/pills). Legends are small swatches under charts.
+5. **No decorative pills or fake trend arrows.** Plain muted text for secondary facts ("4 of 6 in").
+6. **Rhythm.** Section gap `gap-6`; card padding `p-5`/`p-6`; list rows `px-5 py-3`.
+7. **Status always labelled** (dot + text). Visible focus rings; 4.5:1 contrast; labelled fields; 44px touch targets on phones.
+8. **Motion** ≤ 300ms for interactions, transform/opacity only, `prefers-reduced-motion` respected (already global).
 
-## Tokens (Tailwind classes, defined in `src/index.css` `@theme`)
+## Tokens (Tailwind classes from `src/index.css` `@theme`)
 | Use | Class |
 |---|---|
-| App background | `bg-canvas` (#F3F6FA) |
-| Card / header surface | `bg-surface` (white) |
-| Table head, wells, inner panels | `bg-subtle` (#F7F9FC) |
-| Hover, segmented track | `bg-muted` (#EDF1F7) |
-| Borders | `border-line` (#E2E8F0); controls `border-line-strong` |
-| Text | `text-ink` (primary), `text-ink-2` (secondary), `text-ink-3` (tertiary/meta), `text-ink-4` (placeholder/disabled only) |
-| Brand | `brand-900` #0A1B3D navy · `brand-500` #1560D0 royal (primary) · `brand-600` hover · `brand-50/100/200` tints |
-| Status | `success-*`, `warning-*` (gold, not orange), `danger-*`, `info-*` with 50/200/600/700 |
-| Radius | `rounded-card` (12px) cards/modals · `rounded-control` (8px) buttons/inputs · `rounded-lg` inner tiles |
-| Shadow | `shadow-card` default · `shadow-raised` hover · `shadow-pop` menus/modals |
+| Canvas / card / wells / hover | `bg-canvas` · `bg-surface` · `bg-subtle` · `bg-muted` |
+| Borders | `border-line`, controls `border-line-strong` |
+| Text | `text-ink` · `text-ink-2` · `text-ink-3` (secondary) · `text-ink-4` (meta only) |
+| Brand | `brand-900` navy · `brand-500` royal (primary) · `brand-400` bright · `brand-50/100/200` tints · `cyan-*` = sky blue accent |
+| Status | `success-*`, `warning-*` (gold), `danger-*`, `info-*` with 50/200/600/700 |
+| Radius / shadow | `rounded-card` (20px) · `rounded-control` (12px) · `shadow-card` / `shadow-raised` / `shadow-pop` |
+| Charts | `CHART.charcoal` (navy) · `CHART.blue` (royal) · `CHART.cyan` (sky) · `CHART.light` · `CHART.grey` |
 
-Colour mapping when restyling old classes:
-- `#246BDE`, `#1560D0`, `blue-600` → `brand-500`; `#1A56B7` → `brand-600`; `#0B1B3A`, `#07152F`, `#0F172A` text → `text-ink`
-- `slate-500/600` text → `text-ink-3`; `slate-700/800` → `text-ink-2`; `#E2E8F0`/`slate-200` borders → `border-line`
-- `bg-[#F8FAFC]`/`bg-slate-50` → `bg-subtle`; `bg-blue-50`/`#EEF4FD` → `bg-brand-50`
-- `amber-*`/`orange-*`/`yellow-*` → `warning-*`; `rose-*`/`red-*` → `danger-*`; `emerald-*`/`green-*` → `success-*`
-- `indigo/violet/purple/sky/teal` accents → `brand-*` shades (or `navy` for a third category)
+## New building blocks (use them)
+- **Tables:** `<Table scroll>` pins the header while a long list scrolls inside the card. `TH numeric` / `TD numeric`
+  right-align numbers. Wrap per-row icon buttons in **`<RowActions>`** (`persistent` keeps primary actions like Approve/Reject always visible) (revealed on row hover/focus on desktop,
+  always visible on touch). Raw-class tables: `TABLE.scroll`, `TABLE.num`, `TABLE.actions` (rows already have `group`).
+- **Forms:** group fields with **`<FormSection title description icon aside columns={1|2|3}>`** (`aside` = per-section controls under the description; `stacked` = title above fields, for narrow cards/dialogs) (title column left on wide screens).
+  Long forms end with **`<StickyActions hint="…">`**`<Button variant="secondary">Cancel</Button><Button>Save</Button></StickyActions>`
+  (pinned to the bottom while scrolling). Labels above inputs; errors inline via `Field error`.
+- **Modals:** shared `Modal` is a bottom sheet on phones (grab handle, slide-up), sticky header/footer, body scrolls.
+  Custom modals: panel `shm-sheet glass-strong flex max-h-[92dvh] flex-col overflow-hidden rounded-t-[24px] sm:rounded-card`,
+  header/footer `shrink-0`, body `min-h-0 flex-1 overflow-y-auto`, overlay `items-end sm:items-center`.
+- **Toasts:** `import { notify } from '…/components/ui'` → `notify.success(title, body?)`, `notify.error(…)`,
+  `notify.warning`, `notify.info`. Use after successful/failed actions. Replace `alert()` with `notify.error`.
+  (Keep existing inline error messages for form validation; toasts are for action results.)
+- **Empty states:** `EmptyState icon title description action` (branded ring + swoosh). Always give one clear action when one exists.
+- **Loading:** `Skeleton` / `SkeletonRows` shaped like the content; avoid bare spinners for page/section loads.
+- **StatCard `chart` prop:** a small visual under the number, e.g. `chart={<Meter value={x} max={y} />}` or
+  `chart={<TickMeter ticks={28} height={22} total={t} segments={[{label,value,color}]} unit="people" />}`.
+- **Charts:** `TickMeter`, `ColumnChart`, `RingChart`/`RingPanel`, `LineArea`, `MiniBars`, `CountUp` (see `charts.jsx`).
 
 ## Components — `import { … } from '../../components/ui'` (adjust relative path)
 - **`PageHeader`** `{ eyebrow?, title, description?, meta?, actions?, tabs? }` — replaces every navy banner.

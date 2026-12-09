@@ -927,6 +927,18 @@ export default function Attendance() {
   const geoRadius = geoConfig?.radius_meters || 500;
   const insideGeofence = distanceToOffice !== null && distanceToOffice <= geoRadius;
   const fieldVisitTone = todayFieldVisit?.status === 'Approved' ? 'success' : todayFieldVisit?.status === 'Pending' ? 'warning' : 'neutral';
+  // Exact worked time as "Xh Ym": live while checked in, fixed once checked out.
+  const workedLabel = (() => {
+    let mins = 0;
+    const inT = todayAttendance?.check_in_time ? new Date(todayAttendance.check_in_time).getTime() : NaN;
+    if (!isNaN(inT)) {
+      const endT = todayAttendance?.check_out_time ? new Date(todayAttendance.check_out_time).getTime() : currentTime.getTime();
+      mins = Math.max(0, Math.floor((endT - inT) / 60000));
+    } else if (todayAttendance?.working_hours) {
+      mins = Math.round(Number(todayAttendance.working_hours) * 60) || 0;
+    }
+    return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
+  })();
   const requestRows = [
     ...filteredActiveRequests.map((req) => ({ req, active: true })),
     ...filteredPastRequests.map((req) => ({ req, active: false }))
@@ -985,8 +997,213 @@ export default function Attendance() {
       {/* Main Punch Card */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
 
-        {/* Today's session (2 cols) */}
-        <Card className="lg:col-span-2">
+        <div className="flex min-w-0 flex-col gap-6 lg:col-span-2">
+
+          {/* One-tap punch feature card */}
+          <section className="relative overflow-hidden rounded-card bg-[linear-gradient(165deg,#0B2C5E_0%,#071F44_55%,#04132C_100%)] p-5 text-white shadow-[0_18px_36px_-18px_rgba(7,31,68,0.75)] sm:p-6" aria-labelledby="att-punch-title">
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_55%_at_100%_0%,rgba(15,119,210,0.45),rgba(15,119,210,0)_65%),radial-gradient(80%_45%_at_0%_100%,rgba(12,98,180,0.35),rgba(12,98,180,0)_70%)]" aria-hidden="true" />
+            <div className="relative flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 id="att-punch-title" className="text-base font-medium tracking-[-0.01em] text-white">
+                  {!isCheckedIn ? 'Punch in' : !isCheckedOut ? 'Punch out' : 'Day complete'}
+                </h2>
+                <p className="mt-0.5 truncate text-[13px] text-white/60">
+                  {currentTime.toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short', month: 'short', day: 'numeric' })}
+                  {' · '}
+                  <span className="tabular-nums">{currentTime.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true })}</span>
+                </p>
+              </div>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white" aria-hidden="true"><ScanFace size={18} /></span>
+            </div>
+
+            <div className="relative mt-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <div className="min-w-0">
+                <p className="font-serif text-[40px] leading-none tabular-nums sm:text-[44px]">{workedLabel}</p>
+                <p className="mt-2 text-sm text-white/70">
+                  {isCheckedOut ? 'Worked today' : isCheckedIn ? `Worked so far · in at ${formatIsoToIst12h(todayAttendance.check_in_time)}` : 'Not punched in yet'}
+                </p>
+              </div>
+              <p className="flex max-w-full items-center gap-2 text-[13px] text-white/80">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/80" aria-hidden="true" />
+                <span className="min-w-0">{isCheckedIn ? (isCheckedOut ? 'Completed' : checkoutState.text) : checkInBadgeText}</span>
+              </p>
+            </div>
+
+          {/* Action area */}
+          <div className="relative mt-6 space-y-3">
+
+            {/* Active Field Visit Status (Staff, Interns, Accountant & HR) */}
+            {isFieldVisitRole && todayFieldVisit && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+                    <MapPin size={15} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="text-sm font-semibold text-ink">
+                        {todayFieldVisit.status === 'Approved'
+                          ? 'Field Visit Approved for Today'
+                          : todayFieldVisit.status === 'Pending'
+                            ? 'Field Visit Request Pending Review'
+                            : `Field Visit ${todayFieldVisit.status}`}
+                      </strong>
+                      <Badge tone={fieldVisitTone} dot size="xs">{todayFieldVisit.status}</Badge>
+                    </div>
+                    <p className="mt-0.5 text-[13px] text-ink-3">
+                      Client: <strong className="font-medium text-ink-2">{todayFieldVisit.client_name}</strong> {todayFieldVisit.status === 'Approved' ? '• Geofence exception active for approved destination' : '• Awaiting Admin authorization'}
+                    </p>
+                  </div>
+                </div>
+
+                {todayFieldVisit.status === 'Approved' && (
+                  <Badge tone="success" icon={ShieldCheck} className="hidden sm:inline-flex">
+                    Location Authorized
+                  </Badge>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-3 sm:flex-row">
+              {!isCheckedIn && todayHoliday ? (
+                <div role="status" className="flex w-full items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+                    <CalendarOff size={18} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ink">Punch-in is closed today</p>
+                    <p className="text-[13px] text-ink-3">{todayHoliday.isSunday ? 'Sunday is a weekly off.' : `${todayHoliday.name} is a company holiday.`} See you on the next working day.</p>
+                  </div>
+                </div>
+              ) : !isCheckedIn ? (
+                punchInState.canPunchIn ? (
+                  <div className="flex w-full flex-col gap-3 sm:flex-row">
+                    <Button
+                      size="lg"
+                      icon={LogIn}
+                      loading={loading}
+                      onClick={promptFaceCheckIn}
+                      disabled={loading}
+                      className="h-14 w-full flex-1 text-base sm:h-12"
+                    >
+                      Punch in with face check
+                    </Button>
+
+                    {/* Field Visit Button for Staff, Interns, Accountant & HR */}
+                    {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        icon={MapPin}
+                        onClick={handleOpenFieldVisitModal}
+                        className="h-12 w-full sm:w-auto"
+                      >
+                        Field visit
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="w-full space-y-2">
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      <Button
+                        size="lg"
+                        icon={Send}
+                        loading={submittingRequest}
+                        onClick={() => openRequestModal('Late Punch-In')}
+                        disabled={submittingRequest || punchInState.pending}
+                        className="h-14 w-full flex-1 text-base sm:h-12"
+                      >
+                        {punchInState.pending ? 'Late punch-in pending review' : 'Request punch-in (admin approval)'}
+                      </Button>
+
+                      {/* Field Visit Button */}
+                      {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
+                        <Button
+                          variant="secondary"
+                          size="lg"
+                          icon={MapPin}
+                          onClick={handleOpenFieldVisitModal}
+                          className="h-12 w-full sm:w-auto"
+                        >
+                          Field visit
+                        </Button>
+                      )}
+                    </div>
+                    <p className="text-center text-[13px] text-white/70">
+                      Normal punch-in is closed after {myShift?.policy?.out_of_time_threshold ? myShift.policy.out_of_time_threshold.replace(/^After\s*/i, '') : (punchInState.cutoffTimeStr || 'shift cutoff')}. Submit a Late Punch-In request for Admin approval.
+                    </p>
+                  </div>
+                )
+              ) : !isCheckedOut ? (
+                <div className="w-full space-y-2">
+                  <div className="flex flex-col gap-3 sm:flex-row">
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      icon={LogOut}
+                      loading={loading}
+                      onClick={promptFaceCheckOut}
+                      disabled={loading || !checkoutState.canCheckout}
+                      className="h-14 w-full flex-1 text-base sm:h-12"
+                    >
+                      Punch out with face check
+                    </Button>
+
+                    {/* Field Visit Punch-Out Button for Staff, Interns, Accountant & HR */}
+                    {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        icon={MapPin}
+                        onClick={handleOpenFieldVisitModal}
+                        title="Request Field Visit authorization for Punch-Out at your client location"
+                        className="h-12 w-full sm:w-auto"
+                      >
+                        Field visit
+                      </Button>
+                    )}
+
+                    {checkoutState.requiresEarlyRequest && (
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        icon={Send}
+                        onClick={() => openRequestModal('Early Check-Out')}
+                        disabled={checkoutState.pending}
+                        className="h-12 w-full sm:w-auto"
+                      >
+                        {checkoutState.pending ? 'Early check-out pending' : 'Request early check-out'}
+                      </Button>
+                    )}
+                  </div>
+
+                  {checkoutState.requiresEarlyRequest && (
+                    <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-white/70">
+                      <Clock size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Normal checkout available after 8 hours ({checkoutState.eligibleTime?.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true })}). Remaining: <strong className="font-semibold tabular-nums text-white">{checkoutState.remainingStr}</strong>.</span>
+                    </p>
+                  )}
+
+                  {/* Offsite guidance hint when outside office and no approved field visit exists */}
+                  {distanceToOffice !== null && geoConfig && distanceToOffice > (geoConfig.radius_meters || 500) && (!todayFieldVisit || todayFieldVisit.status !== 'Approved') && isFieldVisitRole && (
+                    <p className="flex items-start justify-center gap-1.5 text-center text-[13px] text-white/70">
+                      <MapPin size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      <span>You are currently outside the office geofence ({distanceToOffice}m away). If you are punching out from a client location, click <strong className="font-semibold text-white">Field Visit</strong> to submit authorization for this destination.</span>
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div role="status" className="flex w-full items-center justify-center gap-2 rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm font-semibold text-success-700">
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  <span>Attendance complete for today</span>
+                </div>
+              )}
+            </div>
+          </div>
+          </section>
+
+          {/* Today's session details */}
+          <Card>
           <CardHeader
             icon={Clock}
             title="Today's session"
@@ -1032,18 +1249,7 @@ export default function Attendance() {
                   Work hours
                 </p>
                 <p className="mt-2 font-display text-[28px] font-bold leading-none tracking-tight tabular-nums text-brand-600">
-                  {(() => {
-                    // Exact worked time as "Xh Ym": live while checked in, fixed once checked out.
-                    let mins = 0;
-                    const inT = todayAttendance?.check_in_time ? new Date(todayAttendance.check_in_time).getTime() : NaN;
-                    if (!isNaN(inT)) {
-                      const endT = todayAttendance?.check_out_time ? new Date(todayAttendance.check_out_time).getTime() : currentTime.getTime();
-                      mins = Math.max(0, Math.floor((endT - inT) / 60000));
-                    } else if (todayAttendance?.working_hours) {
-                      mins = Math.round(Number(todayAttendance.working_hours) * 60) || 0;
-                    }
-                    return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
-                  })()}
+                  {workedLabel}
                 </p>
                 <p className="mt-3 text-xs font-medium leading-5 tabular-nums text-ink-3">
                   {isCheckedOut ? 'Verified Duration' : checkoutState.remainingStr ? `${myShift?.duration_hours || 8}h Remaining: ${checkoutState.remainingStr}` : 'Verified Duration'}
@@ -1108,179 +1314,8 @@ export default function Attendance() {
               </div>
             )}
           </CardBody>
-
-          {/* Action area */}
-          <div className="space-y-3 border-t border-line bg-subtle px-5 py-4">
-
-            {/* Active Field Visit Status (Staff, Interns, Accountant & HR) */}
-            {isFieldVisitRole && todayFieldVisit && (
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
-                    <MapPin size={15} />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <strong className="text-sm font-semibold text-ink">
-                        {todayFieldVisit.status === 'Approved'
-                          ? 'Field Visit Approved for Today'
-                          : todayFieldVisit.status === 'Pending'
-                            ? 'Field Visit Request Pending Review'
-                            : `Field Visit ${todayFieldVisit.status}`}
-                      </strong>
-                      <Badge tone={fieldVisitTone} dot size="xs">{todayFieldVisit.status}</Badge>
-                    </div>
-                    <p className="mt-0.5 text-[13px] text-ink-3">
-                      Client: <strong className="font-medium text-ink-2">{todayFieldVisit.client_name}</strong> {todayFieldVisit.status === 'Approved' ? '• Geofence exception active for approved destination' : '• Awaiting Admin authorization'}
-                    </p>
-                  </div>
-                </div>
-
-                {todayFieldVisit.status === 'Approved' && (
-                  <Badge tone="success" icon={ShieldCheck} className="hidden sm:inline-flex">
-                    Location Authorized
-                  </Badge>
-                )}
-              </div>
-            )}
-
-            <div className="flex flex-col gap-3 sm:flex-row">
-              {!isCheckedIn && todayHoliday ? (
-                <div role="status" className="flex w-full items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
-                    <CalendarOff size={18} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ink">Punch-in is closed today</p>
-                    <p className="text-[13px] text-ink-3">{todayHoliday.isSunday ? 'Sunday is a weekly off.' : `${todayHoliday.name} is a company holiday.`} See you on the next working day.</p>
-                  </div>
-                </div>
-              ) : !isCheckedIn ? (
-                punchInState.canPunchIn ? (
-                  <div className="flex w-full flex-col gap-3 sm:flex-row">
-                    <Button
-                      size="lg"
-                      icon={LogIn}
-                      loading={loading}
-                      onClick={promptFaceCheckIn}
-                      disabled={loading}
-                      className="h-11 flex-1"
-                    >
-                      Punch in with face check
-                    </Button>
-
-                    {/* Field Visit Button for Staff, Interns, Accountant & HR */}
-                    {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
-                      <Button
-                        variant="secondary"
-                        size="lg"
-                        icon={MapPin}
-                        onClick={handleOpenFieldVisitModal}
-                        className="h-11"
-                      >
-                        Field visit
-                      </Button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="w-full space-y-2">
-                    <div className="flex flex-col gap-3 sm:flex-row">
-                      <Button
-                        size="lg"
-                        icon={Send}
-                        loading={submittingRequest}
-                        onClick={() => openRequestModal('Late Punch-In')}
-                        disabled={submittingRequest || punchInState.pending}
-                        className="h-11 flex-1"
-                      >
-                        {punchInState.pending ? 'Late punch-in pending review' : 'Request punch-in (admin approval)'}
-                      </Button>
-
-                      {/* Field Visit Button */}
-                      {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
-                        <Button
-                          variant="secondary"
-                          size="lg"
-                          icon={MapPin}
-                          onClick={handleOpenFieldVisitModal}
-                          className="h-11"
-                        >
-                          Field visit
-                        </Button>
-                      )}
-                    </div>
-                    <p className="text-center text-[13px] text-ink-3">
-                      Normal punch-in is closed after {myShift?.policy?.out_of_time_threshold ? myShift.policy.out_of_time_threshold.replace(/^After\s*/i, '') : (punchInState.cutoffTimeStr || 'shift cutoff')}. Submit a Late Punch-In request for Admin approval.
-                    </p>
-                  </div>
-                )
-              ) : !isCheckedOut ? (
-                <div className="w-full space-y-2">
-                  <div className="flex flex-col gap-3 sm:flex-row">
-                    <Button
-                      variant="navy"
-                      size="lg"
-                      icon={LogOut}
-                      loading={loading}
-                      onClick={promptFaceCheckOut}
-                      disabled={loading || !checkoutState.canCheckout}
-                      className="h-11 flex-1"
-                    >
-                      Punch out with face check
-                    </Button>
-
-                    {/* Field Visit Punch-Out Button for Staff, Interns, Accountant & HR */}
-                    {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
-                      <Button
-                        variant="secondary"
-                        size="lg"
-                        icon={MapPin}
-                        onClick={handleOpenFieldVisitModal}
-                        title="Request Field Visit authorization for Punch-Out at your client location"
-                        className="h-11"
-                      >
-                        Field visit
-                      </Button>
-                    )}
-
-                    {checkoutState.requiresEarlyRequest && (
-                      <Button
-                        variant="secondary"
-                        size="lg"
-                        icon={Send}
-                        onClick={() => openRequestModal('Early Check-Out')}
-                        disabled={checkoutState.pending}
-                        className="h-11"
-                      >
-                        {checkoutState.pending ? 'Early check-out pending' : 'Request early check-out'}
-                      </Button>
-                    )}
-                  </div>
-
-                  {checkoutState.requiresEarlyRequest && (
-                    <p className="flex items-center justify-center gap-1.5 text-center text-[13px] text-ink-3">
-                      <Clock size={13} className="shrink-0" aria-hidden="true" />
-                      <span>Normal checkout available after 8 hours ({checkoutState.eligibleTime?.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true })}). Remaining: <strong className="font-semibold tabular-nums text-ink-2">{checkoutState.remainingStr}</strong>.</span>
-                    </p>
-                  )}
-
-                  {/* Offsite guidance hint when outside office and no approved field visit exists */}
-                  {distanceToOffice !== null && geoConfig && distanceToOffice > (geoConfig.radius_meters || 500) && (!todayFieldVisit || todayFieldVisit.status !== 'Approved') && isFieldVisitRole && (
-                    <p className="flex items-start justify-center gap-1.5 text-center text-[13px] text-ink-3">
-                      <MapPin size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-                      <span>You are currently outside the office geofence ({distanceToOffice}m away). If you are punching out from a client location, click <strong className="font-semibold text-ink-2">Field Visit</strong> to submit authorization for this destination.</span>
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div role="status" className="flex w-full items-center justify-center gap-2 rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm font-semibold text-success-700">
-                  <CheckCircle2 size={18} aria-hidden="true" />
-                  <span>Attendance complete for today</span>
-                </div>
-              )}
-            </div>
-          </div>
         </Card>
+        </div>
 
         {/* Geofence & verification (1 col) */}
         <div className="flex flex-col gap-6">

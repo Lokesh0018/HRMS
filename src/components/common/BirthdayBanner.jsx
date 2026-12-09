@@ -32,8 +32,9 @@ export function BirthdayBanner() {
 
   if (data.isMyBirthday) {
     return (
-      <div role="status" className="flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3 shadow-card">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+      <div role="status" className="relative flex items-center gap-3 overflow-hidden rounded-card border border-brand-100 bg-surface py-3 pl-5 pr-4 shadow-card">
+        <span className="absolute inset-y-0 left-0 w-1 bg-brand-500" aria-hidden="true" />
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 ring-1 ring-inset ring-brand-100" aria-hidden="true">
           <PartyPopper size={18} />
         </span>
         <div className="min-w-0">
@@ -51,12 +52,13 @@ export function BirthdayBanner() {
   const names = others.map((p) => firstName(p.full_name));
 
   return (
-    <div role="status" className="flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3 shadow-card">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+    <div role="status" className="relative flex items-center gap-3 overflow-hidden rounded-card border border-brand-100 bg-surface py-3 pl-5 pr-4 shadow-card">
+        <span className="absolute inset-y-0 left-0 w-1 bg-brand-500" aria-hidden="true" />
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 ring-1 ring-inset ring-brand-100" aria-hidden="true">
         <Cake size={18} />
       </span>
       <p className="min-w-0 text-sm leading-5 text-ink-2">
-        Today is <span className="font-semibold text-ink">{joinNames(names)}</span>’s birthday{others.length > 1 ? '' : ''} — send your wishes!
+        Today is <span className="font-semibold text-ink">{joinNames(names)}</span>’s birthday. Send your wishes!
       </p>
     </div>
   );

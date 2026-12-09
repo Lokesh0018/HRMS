@@ -10,7 +10,7 @@ import { useRealtimeEvent } from '../../context/WebSocketContext';
 import { generateOfficialPayslipPDF } from '../../utils/payslipPdf';
 import {
   PageHeader, Card, CardHeader, StatCard, Button, Badge, EmptyState, Skeleton,
-  Table, THead, TH, TR, TD, FIELD, cn
+  Table, THead, TH, TR, TD, FIELD, Meter, CountUp, cn
 } from '../../components/ui';
 
 // ---------- module-level presentation helpers ----------
@@ -54,19 +54,19 @@ function LinesTable({ caption, heading, rows, totalLabel, totalValue, negative =
       <THead>
         <tr>
           <TH>{heading}</TH>
-          <TH className="text-right">Amount</TH>
+          <TH numeric>Amount</TH>
         </tr>
       </THead>
       <tbody>
         {rows.map((r) => (
           <TR key={r.key}>
             <TD>{r.label}</TD>
-            <TD className={cn('text-right font-medium tabular-nums', negative ? 'text-danger-700' : 'text-ink')}>{r.value}</TD>
+            <TD numeric className={cn('font-medium', negative ? 'text-danger-700' : 'text-ink')}>{r.value}</TD>
           </TR>
         ))}
         <tr className="bg-subtle">
           <td className="border-b border-line px-4 py-3 pl-5 text-sm font-semibold text-ink">{totalLabel}</td>
-          <td className={cn('border-b border-line px-4 py-3 pr-5 text-right font-display text-sm font-bold tabular-nums', negative ? 'text-danger-700' : 'text-ink')}>{totalValue}</td>
+          <td className={cn('border-b border-line px-4 py-3 pr-5 text-right font-serif text-base tabular-nums', negative ? 'text-danger-700' : 'text-ink')}>{totalValue}</td>
         </tr>
       </tbody>
     </Table>
@@ -89,8 +89,10 @@ function DetailRows({ rows }) {
 function PaySkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-hidden="true">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-32 rounded-card" />)}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <Skeleton className="h-56 rounded-card lg:col-span-6" />
+        <Skeleton className="h-56 rounded-card lg:col-span-3" />
+        <Skeleton className="h-56 rounded-card lg:col-span-3" />
       </div>
       <Skeleton className="h-72 rounded-card" />
     </div>
@@ -164,10 +166,10 @@ export default function Pay() {
               type="month"
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className={cn(FIELD.input, 'w-auto cursor-pointer font-medium')}
+              className={cn(FIELD.input, 'h-11 w-full cursor-pointer font-medium sm:h-10 sm:w-auto')}
             />
             {payslip && (
-              <Button icon={Download} onClick={downloadPDF}>
+              <Button icon={Download} onClick={downloadPDF} className="h-11 w-full sm:h-10 sm:w-auto">
                 Download PDF
               </Button>
             )}
@@ -188,11 +190,34 @@ export default function Pay() {
       ) : (
         <div className="flex flex-col gap-6">
 
-          {/* Stat cards */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Pay summary">
-            <StatCard label="Gross earnings" value={inr(payslip.gross_salary)} icon={ArrowUpRight} tone="brand" hint="Basic + HRA + allowances" />
-            <StatCard label="Total deductions" value={`- ${inr(payslip.total_deductions)}`} icon={ArrowDownRight} tone="danger" hint="Provident fund & statutory" />
-            <StatCard label="Net take-home" value={inr(payslip.net_salary)} icon={Banknote} tone="success" hint="Deposited to registered bank" />
+          {/* Latest payslip feature card + stat cards */}
+          <section className="shm-stagger grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-12" aria-label="Pay summary">
+            <section className="shm-hover relative flex flex-col overflow-hidden rounded-card bg-[linear-gradient(160deg,#1A72CC_0%,#0C62B4_50%,#0A4E92_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(12,98,180,0.75)] sm:col-span-2 lg:col-span-6" aria-labelledby="pay-net">
+              <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,0.18),rgba(255,255,255,0))]" aria-hidden="true" />
+              <div className="relative flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 id="pay-net" className="text-base font-medium tracking-[-0.01em] text-white">Net take-home</h2>
+                  <p className="mt-0.5 truncate text-[13px] text-white/60">{formatMonthLabel(selectedMonth)} · deposited to registered bank</p>
+                </div>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white" aria-hidden="true"><Banknote size={17} /></span>
+              </div>
+              <p className="relative mt-6 font-serif text-[40px] leading-none tabular-nums sm:text-[44px]">
+                <CountUp value={Number(payslip.net_salary) || 0} duration={1000} format={inr} />
+              </p>
+              {payslip.status && (
+                <p className="relative mt-3 flex items-center gap-2 text-[13px] text-white/80">
+                  <span className="h-1.5 w-1.5 rounded-full bg-white/80" aria-hidden="true" />
+                  {payslip.status}
+                </p>
+              )}
+              <dl className="relative mt-auto grid grid-cols-2 gap-3 border-t border-white/15 pt-4 text-sm">
+                <div className="pt-2"><dt className="text-white/60">Gross</dt><dd className="mt-0.5 font-medium tabular-nums">{inr(payslip.gross_salary)}</dd></div>
+                <div className="pt-2"><dt className="text-white/60">Deductions</dt><dd className="mt-0.5 font-medium tabular-nums">- {inr(payslip.total_deductions)}</dd></div>
+              </dl>
+            </section>
+            <StatCard className="lg:col-span-3" label="Gross earnings" value={inr(payslip.gross_salary)} icon={ArrowUpRight} tone="brand" hint="Basic + HRA + allowances" />
+            <StatCard className="lg:col-span-3" label="Total deductions" value={`- ${inr(payslip.total_deductions)}`} icon={ArrowDownRight} tone="danger" hint="Provident fund & statutory"
+              chart={Number(payslip.gross_salary) > 0 ? <Meter value={Number(payslip.total_deductions) || 0} max={Number(payslip.gross_salary)} tone="danger" label="Deductions as a share of gross earnings" /> : null} />
           </section>
 
           {/* Breakdown */}
@@ -234,7 +259,7 @@ export default function Pay() {
 
             <div className="flex items-center justify-between gap-3 rounded-b-card bg-subtle px-5 py-4">
               <span className="text-sm font-semibold text-ink">Net take-home</span>
-              <span className="font-display text-xl font-bold tabular-nums text-success-700">{inr(payslip.net_salary)}</span>
+              <span className="font-serif text-2xl tabular-nums text-success-700">{inr(payslip.net_salary)}</span>
             </div>
           </Card>
 

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   User, Mail, Phone, ShieldCheck, MapPin, CreditCard, Award, Camera, Save,
   AlertCircle, CheckCircle2, FileText, FileImage, Upload, Trash2, Download, Paperclip,
-  ScanFace, Globe, Edit3, Briefcase, Home, Shield, X, Check, Crown, Eye, EyeOff, Lock
+  ScanFace, Globe, Edit3, Briefcase, Home, Shield, X, Crown, Eye, EyeOff, Lock
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -31,8 +31,8 @@ import {
 } from '../../utils/validation';
 import { COUNTRY_CODES, parsePhoneWithCountry } from '../../utils/countryCodes';
 import {
-  Card, CardHeader, CardBody, CardFooter, Button, IconButton, Badge, Callout,
-  DescriptionList, SectionLabel, EmptyState, Skeleton, FIELD, cn
+  Card, CardHeader, CardBody, Button, IconButton, Badge, Callout,
+  DescriptionList, EmptyState, Skeleton, RowActions, FIELD, notify, cn
 } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
@@ -49,7 +49,7 @@ const labelCls = cn(FIELD.label, 'flex items-center gap-1');
 const reqMark = <span className="text-danger-600" aria-hidden="true">*</span>;
 const revealBtn = 'inline-flex cursor-pointer items-center gap-1 rounded text-xs font-medium text-brand-500 transition-colors hover:text-brand-600 focus-visible:outline-2 focus-visible:outline-brand-500';
 const inlineEyeBtn = 'absolute right-1 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-muted hover:text-ink';
-const docActionBtn = 'inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-control text-ink-3 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500';
+const docActionBtn = 'inline-flex h-8 w-8 max-sm:h-11 max-sm:w-11 cursor-pointer items-center justify-center rounded-control text-ink-3 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500';
 
 function FeedbackAlert({ message }) {
   if (!message.text) return null;
@@ -61,16 +61,35 @@ function FeedbackAlert({ message }) {
   );
 }
 
+/** Titled group of fields (FormSection style, stacked so it fits the two-thirds column). */
+function FormGroup({ icon, title, description, action, first = false, children }) {
+  const Icon = icon;
+  return (
+    <section className={cn('flex min-w-0 flex-col gap-4', !first && 'border-t border-line pt-6')}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+            {Icon && <Icon size={16} className="text-brand-500" aria-hidden="true" />}{title}
+          </h3>
+          {description && <p className="mt-1 text-[13px] leading-5 text-ink-3">{description}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 /** Large avatar with the camera upload control. */
 function ProfileAvatar({ src, name, fallback, onChange, inputId }) {
   return (
     <div className="relative shrink-0">
-      <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-brand-50 font-display text-2xl font-bold text-brand-600 ring-1 ring-inset ring-brand-100 sm:h-24 sm:w-24">
+      <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-brand-50 font-serif text-3xl text-brand-600 ring-4 ring-brand-50 sm:h-24 sm:w-24">
         <ProtectedAvatar src={src} alt={name} fallback={fallback} className="h-full w-full object-cover" />
       </div>
       <label
         htmlFor={inputId}
-        className="absolute bottom-0 right-0 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-surface text-ink-2 shadow-raised transition-colors hover:bg-subtle hover:text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-500"
+        className="absolute bottom-0 right-0 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-surface text-ink-2 shadow-raised transition-colors hover:bg-subtle hover:text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-500"
         title="Upload Profile Photo"
       >
         <Camera size={14} aria-hidden="true" />
@@ -84,20 +103,24 @@ function ProfileAvatar({ src, name, fallback, onChange, inputId }) {
 /** Profile page header: avatar, name (the page's only <h1>), designation, badges, ID well, contact meta. */
 function ProfileHeader({ avatar, name, designation, badges, employeeId, contact, aside, actions }) {
   return (
-    <Card as="header" className="p-5 sm:p-6">
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+    <Card as="header" className="relative overflow-hidden p-5 sm:p-6">
+      {/* Decorative swoosh in the logo blue */}
+      <svg viewBox="0 0 400 120" className="pointer-events-none absolute -right-10 -top-6 hidden h-40 w-[420px] text-brand-100 sm:block" aria-hidden="true">
+        <path d="M10 110 C120 30 260 6 395 24" fill="none" stroke="currentColor" strokeWidth="10" strokeLinecap="round" />
+      </svg>
+      <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:gap-5">
           {avatar}
           <div className="min-w-0">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-[0.08em] text-brand-500">My account</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="break-words font-display text-[22px] font-bold leading-tight tracking-tight text-ink sm:text-2xl">{name}</h1>
+            <p className="mb-1.5 text-xs font-medium uppercase tracking-[0.08em] text-ink-4">My account</p>
+            <h1 className="break-words font-serif text-[28px] font-normal leading-tight text-ink sm:text-[32px]">{name}</h1>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <p className="text-sm text-ink-3">{designation}</p>
               {badges}
             </div>
-            <p className="mt-1 text-sm text-ink-3">{designation}</p>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-ink-2">
               <span className="inline-flex items-center gap-2 rounded-control border border-line bg-subtle px-2.5 py-1">
-                <span className="text-xs font-medium text-ink-3">Employee ID</span>
+                <span className="text-xs text-ink-4">Employee ID</span>
                 <span className="font-mono text-[13px] font-semibold tabular-nums text-ink">{employeeId}</span>
               </span>
               {contact}
@@ -317,6 +340,7 @@ export default function Profile() {
 
       const res = await api.put('/profile', form);
       showMsg('success', 'Profile photo updated successfully!');
+      notify.success('Profile photo updated');
       if (res.user) {
         setProfileData(res.user);
         if (updateUser) updateUser(res.user);
@@ -329,6 +353,7 @@ export default function Profile() {
       refreshUser();
     } catch (err) {
       showMsg('error', err.message || 'Failed to upload profile photo');
+      notify.error('Couldn’t update photo', err.message);
     } finally {
       setLoading(false);
     }
@@ -411,6 +436,7 @@ export default function Profile() {
 
       const res = await api.put('/profile', form);
       showMsg('success', 'Profile updated successfully!');
+      notify.success('Profile updated');
       if (res.user) {
         setProfileData(res.user);
         const savedPhone = parsePhoneWithCountry(res.user.phone);
@@ -436,6 +462,7 @@ export default function Profile() {
       return true;
     } catch (err) {
       showMsg('error', err.message || 'Failed to update profile');
+      notify.error('Couldn’t update profile', err.message);
       return false;
     } finally {
       setLoading(false);
@@ -459,10 +486,12 @@ export default function Profile() {
 
       const res = await api.post('/profile/documents', form);
       showMsg('success', res.message || 'Documents uploaded successfully!');
+      notify.success('Documents uploaded');
       setSelectedFiles([]);
       setDocuments(res.documents || []);
     } catch (err) {
       showMsg('error', err.message || 'Failed to upload documents');
+      notify.error('Upload failed', err.message);
     } finally {
       setUploadingDocs(false);
     }
@@ -473,9 +502,11 @@ export default function Profile() {
     try {
       await api.delete(`/profile/documents/${id}`);
       showMsg('success', 'Document deleted');
+      notify.success('Document deleted', name);
       fetchDocuments();
     } catch (err) {
       showMsg('error', err.message || 'Failed to delete');
+      notify.error('Couldn’t delete document', err.message);
     }
   };
 
@@ -497,10 +528,26 @@ export default function Profile() {
     return (
       <div className="flex flex-col gap-6" aria-busy="true">
         <span className="sr-only" role="status">Loading profile...</span>
-        <Skeleton className="h-36 w-full" />
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <Skeleton className="h-96 lg:col-span-2" />
-          <Skeleton className="h-96" />
+        <Card className="flex-row items-center gap-5 p-5 sm:p-6" aria-hidden="true">
+          <Skeleton className="h-20 w-20 shrink-0 rounded-full sm:h-24 sm:w-24" />
+          <div className="flex-1 space-y-2.5">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-7 w-1/2" />
+            <Skeleton className="h-3.5 w-1/3" />
+          </div>
+        </Card>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3" aria-hidden="true">
+          <Card className="gap-4 p-5 lg:col-span-2">
+            <Skeleton className="h-4 w-40" />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {[0, 1, 2, 3].map((i) => <div key={i} className="space-y-2"><Skeleton className="h-3 w-24" /><Skeleton className="h-9 w-full" /></div>)}
+            </div>
+          </Card>
+          <Card className="gap-3 p-5">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-4/5" />
+          </Card>
         </div>
       </div>
     );
@@ -565,7 +612,7 @@ export default function Profile() {
               icon={Edit3}
               onClick={() => setIsEditModalOpen(true)}
               aria-haspopup="dialog"
-              className="w-full sm:w-auto"
+              className="w-full max-sm:h-11 sm:w-auto"
             >
               Edit profile
             </Button>
@@ -585,7 +632,7 @@ export default function Profile() {
                 icon={User}
                 title="Personal information"
                 description="Your basic information and contact details"
-                badge={<Badge tone="success" icon={Check}>Verified</Badge>}
+                badge={<Badge tone="success" dot>Verified</Badge>}
               />
               <CardBody>
                 <DescriptionList
@@ -680,12 +727,13 @@ export default function Profile() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="pf-edit-title"
-              className="shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:max-w-[720px] sm:rounded-card"
+              className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-[720px] sm:rounded-card"
             >
+              <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
               {/* Header */}
               <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
                 <div className="flex min-w-0 items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500" aria-hidden="true">
                     <Edit3 size={18} />
                   </span>
                   <div className="min-w-0">
@@ -706,7 +754,7 @@ export default function Profile() {
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5">
 
                   {/* Profile photo */}
-                  <div className="flex items-center gap-4 rounded-lg border border-line bg-subtle p-3">
+                  <div className="flex items-center gap-4 rounded-control border border-line bg-subtle p-3">
                     <div className="relative shrink-0">
                       <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full bg-brand-50 text-xl font-bold text-brand-600 ring-1 ring-inset ring-brand-100">
                         <ProtectedAvatar
@@ -837,7 +885,7 @@ export default function Profile() {
                 </div>
 
                 {/* Footer */}
-                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:w-full max-sm:[&>*]:h-11 sm:[&>*]:w-auto">
                   <Button variant="secondary" onClick={() => setIsEditModalOpen(false)}>
                     Cancel
                   </Button>
@@ -892,19 +940,27 @@ export default function Profile() {
         )}
         employeeId={displayUser.employee_id || 'SHM-EMP'}
         contact={(
-          <ContactItem icon={Mail}>
-            <span className="break-all">{displayUser.email}</span>
-          </ContactItem>
+          <>
+            <ContactItem icon={Mail}>
+              <span className="break-all">{displayUser.email}</span>
+            </ContactItem>
+            {parsedPhone.phone && (
+              <ContactItem icon={Phone} label={`Phone ${displayPhoneFormatted}`}>
+                <span className="tabular-nums text-ink">{activeLocalPhone}</span>
+                <CountryChip code={activeCountryCode} name={matchedCountry.name} />
+              </ContactItem>
+            )}
+          </>
         )}
         aside={isStaffOrIntern ? (
           /* Merit points (Staff, Intern & Accountant only) */
-          <div className="flex items-center gap-3 rounded-lg border border-line bg-subtle px-4 py-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+          <div className="flex items-center gap-3 rounded-card bg-brand-900 px-4 py-3 text-white">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white" aria-hidden="true">
               <Award size={18} />
             </span>
             <div className="text-left">
-              <span className="block text-xs font-medium text-ink-3">Merit points</span>
-              <span className="font-display text-xl font-bold tabular-nums text-ink">{displayUser.reward_points || 0} Points</span>
+              <span className="block text-[13px] text-white/65">Merit points</span>
+              <span className="font-serif text-2xl leading-tight tabular-nums">{displayUser.reward_points || 0} <span className="font-sans text-[13px] text-white/65">points</span></span>
             </div>
           </div>
         ) : null}
@@ -926,8 +982,7 @@ export default function Profile() {
               <CardBody className="flex flex-col gap-6">
 
                 {/* Identity & contact */}
-                <div className="flex flex-col gap-4">
-                  <SectionLabel>Identity &amp; contact</SectionLabel>
+                <FormGroup first icon={User} title="Identity & contact" description="Your name, role and how to reach you">
 
                   {/* Full name & designation */}
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -1017,11 +1072,10 @@ export default function Profile() {
                       <span className="inline-flex items-center gap-1 text-xs text-ink-3"><Lock size={11} aria-hidden="true" />Managed by Admin/HR</span>
                     </div>
                   </div>
-                </div>
+                </FormGroup>
 
                 {/* Addresses */}
-                <div className="flex flex-col gap-4 border-t border-line pt-5">
-                  <SectionLabel>Addresses</SectionLabel>
+                <FormGroup icon={MapPin} title="Addresses" description="Where you live now and your permanent address">
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="min-w-0">
                       <label htmlFor="pf-cur-addr" className={labelCls}>Current address</label>
@@ -1048,19 +1102,21 @@ export default function Profile() {
                       />
                     </div>
                   </div>
-                </div>
+                </FormGroup>
 
                 {/* Banking information */}
-                <fieldset className="flex min-w-0 flex-col gap-4 border-t border-line pt-5">
+                <fieldset className="flex min-w-0 flex-col gap-4 border-t border-line pt-6">
                   <legend className="sr-only">Banking & direct deposit information</legend>
-                  <SectionLabel
-                    action={<Badge tone="success" size="xs" icon={Shield}>Masked for security</Badge>}
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      <CreditCard size={13} className="text-ink-3" aria-hidden="true" />
-                      Banking &amp; direct deposit
-                    </span>
-                  </SectionLabel>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+                        <CreditCard size={16} className="text-brand-500" aria-hidden="true" />
+                        Banking &amp; direct deposit
+                      </h3>
+                      <p className="mt-1 text-[13px] leading-5 text-ink-3">Used for salary payouts</p>
+                    </div>
+                    <Badge tone="success" size="xs" icon={Shield}>Masked for security</Badge>
+                  </div>
 
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     <div className="min-w-0">
@@ -1170,19 +1226,19 @@ export default function Profile() {
                 </fieldset>
               </CardBody>
 
-              {/* Submit */}
-              <CardFooter>
-                <span>Changes update your employee record.</span>
+              {/* Submit: pinned to the bottom of the viewport while the form is on screen */}
+              <div className="sticky bottom-0 z-10 flex flex-col-reverse gap-2 rounded-b-card border-t border-line bg-surface/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[13px] text-ink-3">Changes update your employee record.</p>
                 <Button
                   type="submit"
                   disabled={loading}
                   loading={loading}
                   icon={Save}
-                  className="w-full sm:w-auto"
+                  className="w-full max-sm:h-11 sm:w-auto"
                 >
                   Save changes
                 </Button>
-              </CardFooter>
+              </div>
             </form>
           </Card>
 
@@ -1194,7 +1250,7 @@ export default function Profile() {
                 title="Documents & credentials"
                 description="PAN, Aadhaar, degree certificates, offer letter"
                 actions={(
-                  <Badge tone="neutral"><span className="tabular-nums">{documents.length}</span> Files Uploaded</Badge>
+                  <span className="text-[13px] text-ink-4"><span className="tabular-nums">{documents.length}</span> files uploaded</span>
                 )}
               />
 
@@ -1220,7 +1276,7 @@ export default function Profile() {
                     disabled={uploadingDocs || selectedFiles.length === 0}
                     loading={uploadingDocs}
                     icon={Upload}
-                    className="w-full sm:w-auto"
+                    className="w-full max-sm:h-11 sm:w-auto"
                   >
                     Upload documents
                   </Button>
@@ -1241,14 +1297,14 @@ export default function Profile() {
                     const t = docType(doc.file_name);
                     const TypeIcon = t.icon;
                     return (
-                      <li key={doc.id} className="flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-subtle/70">
+                      <li key={doc.id} className="group flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-brand-50/60">
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500" aria-hidden="true">
                             <TypeIcon size={16} />
                           </span>
                           <div className="min-w-0">
                             <p className="truncate text-sm font-medium text-ink" title={doc.file_name}>{doc.file_name}</p>
-                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
+                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] text-ink-4">
                               <span className="font-semibold text-ink-2">{t.ext}</span>
                               <span aria-hidden="true">·</span>
                               <span className="tabular-nums">{doc.file_size ? `${(doc.file_size / 1024).toFixed(1)} KB` : 'Attached'}</span>
@@ -1258,7 +1314,7 @@ export default function Profile() {
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-0.5">
+                        <RowActions className="shrink-0 gap-0.5">
                           <button
                             type="button"
                             onClick={() => viewProtectedFile(doc.file_url, doc.file_name)}
@@ -1286,7 +1342,7 @@ export default function Profile() {
                           >
                             <Trash2 size={16} aria-hidden="true" />
                           </button>
-                        </div>
+                        </RowActions>
                       </li>
                     );
                   })}
@@ -1373,7 +1429,7 @@ export default function Profile() {
                   icon={Camera}
                   onClick={() => setShowFaceModal(true)}
                   aria-haspopup="dialog"
-                  className="w-full"
+                  className="w-full max-sm:h-11"
                 >
                   {displayUser.is_face_enrolled ? 'Re-scan / update Face ID' : 'Enroll Face ID'}
                 </Button>

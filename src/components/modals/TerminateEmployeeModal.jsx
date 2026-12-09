@@ -78,16 +78,17 @@ export default function TerminateEmployeeModal({ employee: e, onClose, onTermina
         aria-modal="true"
         aria-labelledby="term-title"
         aria-describedby="term-desc"
-        className="shm-menu flex max-h-[94vh] w-full max-w-lg flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card"
+        className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-lg sm:rounded-card"
       >
+        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-danger-200 bg-danger-50/60 px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-danger-50 text-danger-600" aria-hidden="true">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-danger-600 text-white" aria-hidden="true">
               <UserX size={18} />
             </span>
             <div className="min-w-0">
-              <h2 id="term-title" className="font-display text-base font-semibold leading-6 text-ink">Terminate access</h2>
+              <h2 id="term-title" className="font-display text-base font-semibold leading-6 text-danger-700">Terminate access</h2>
               <p id="term-desc" className="mt-0.5 text-[13px] leading-5 text-ink-3">
                 This removes <strong className="font-semibold text-ink-2">{e.full_name}</strong> from the active roster.
               </p>
@@ -139,7 +140,7 @@ export default function TerminateEmployeeModal({ employee: e, onClose, onTermina
                       onClick={() => applyPreset(p)}
                       aria-pressed={on}
                       className={cn(
-                        'h-7 cursor-pointer rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+                        'h-9 cursor-pointer rounded-full border px-3 sm:h-7 sm:px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
                         on ? 'border-danger-200 bg-danger-50 text-danger-700' : 'border-line bg-surface text-ink-2 hover:bg-subtle hover:text-ink'
                       )}
                     >
@@ -184,8 +185,8 @@ export default function TerminateEmployeeModal({ employee: e, onClose, onTermina
           </div>
 
           {/* Footer */}
-          <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
-            <Button variant="secondary" onClick={onClose} disabled={submitting}>
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
+            <Button variant="secondary" onClick={onClose} disabled={submitting} className="max-sm:h-11">
               Keep employee
             </Button>
             <Button
@@ -195,6 +196,7 @@ export default function TerminateEmployeeModal({ employee: e, onClose, onTermina
               aria-busy={submitting}
               loading={submitting}
               icon={UserX}
+              className="max-sm:h-11"
             >
               {submitting ? 'Terminating…' : 'Terminate access'}
             </Button>

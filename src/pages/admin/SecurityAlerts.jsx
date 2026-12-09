@@ -8,7 +8,7 @@ import { api } from '../../api/client';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import {
   PageHeader, Card, CardHeader, StatCard, Button, IconButton, Badge, EmptyState, SkeletonRows,
-  Callout, Avatar, DescriptionList, SectionLabel, Toolbar, Table, THead, TH, TR, TD, FIELD, cn
+  Callout, Avatar, DescriptionList, SectionLabel, Toolbar, Table, THead, TH, TR, TD, RowActions, Meter, FIELD, cn, notify
 } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
@@ -83,9 +83,10 @@ export default function SecurityAlerts() {
   const handleResolveAlert = async (alertId) => {
     try {
       await api.post(`/security/resolve/${alertId}`, {});
+      notify.success('Alert resolved');
       fetchData();
     } catch (err) {
-      alert('Failed to resolve alert: ' + err.message);
+      notify.error('Failed to resolve alert', err.message);
     }
   };
 
@@ -93,9 +94,10 @@ export default function SecurityAlerts() {
     try {
       const res = await api.post(`/security/rebinding/${reqId}/approve`, {});
       setActionSuccess(res.message || 'Device rebinding approved!');
+      notify.success('Device rebinding approved');
       fetchData();
     } catch (err) {
-      alert('Failed to approve rebinding: ' + err.message);
+      notify.error('Failed to approve rebinding', err.message);
     }
   };
 
@@ -104,9 +106,10 @@ export default function SecurityAlerts() {
     try {
       await api.post(`/security/rebinding/${reqId}/reject`, {});
       setActionSuccess('Rebinding request rejected.');
+      notify.success('Rebinding request rejected');
       fetchData();
     } catch (err) {
-      alert('Failed to reject rebinding: ' + err.message);
+      notify.error('Failed to reject rebinding', err.message);
     }
   };
 
@@ -119,7 +122,7 @@ export default function SecurityAlerts() {
       setCopied(false);
       fetchData();
     } catch (err) {
-      alert('Failed to generate code: ' + err.message);
+      notify.error('Failed to generate code', err.message);
     } finally {
       setOverrideLoading(false);
     }
@@ -172,32 +175,45 @@ export default function SecurityAlerts() {
 
   const renderRebindActions = (req, full) => (
     req.status === 'Pending' ? (
-      <div className={cn('flex flex-wrap items-center gap-2', full ? '' : 'justify-end')}>
-        <Button
-          variant="success"
-          size="sm"
-          icon={Check}
-          onClick={() => handleApproveRebinding(req.id)}
-          className={full ? 'flex-1' : ''}
-        >
-          Approve
-        </Button>
-        <Button
-          variant="danger-soft"
-          size="sm"
-          icon={X}
-          onClick={() => handleRejectRebinding(req.id)}
-          className={full ? 'flex-1' : ''}
-        >
-          Reject
-        </Button>
-      </div>
+      full ? (
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant="success"
+            icon={Check}
+            onClick={() => handleApproveRebinding(req.id)}
+            className="h-11 w-full"
+          >
+            Approve
+          </Button>
+          <Button
+            variant="danger-soft"
+            icon={X}
+            onClick={() => handleRejectRebinding(req.id)}
+            className="h-11 w-full"
+          >
+            Reject
+          </Button>
+        </div>
+      ) : (
+        <RowActions persistent>
+          {/* Icon-only on md–lg, icon + label on xl */}
+          <IconButton icon={Check} label="Approve" variant="success" size="sm" onClick={() => handleApproveRebinding(req.id)} className="xl:hidden" />
+          <IconButton icon={X} label="Reject" variant="danger-soft" size="sm" onClick={() => handleRejectRebinding(req.id)} className="xl:hidden" />
+          <Button variant="success" size="sm" icon={Check} onClick={() => handleApproveRebinding(req.id)} className="hidden xl:inline-flex">Approve</Button>
+          <Button variant="danger-soft" size="sm" icon={X} onClick={() => handleRejectRebinding(req.id)} className="hidden xl:inline-flex">Reject</Button>
+        </RowActions>
+      )
     ) : (
-      <span className="text-xs text-ink-3">
+      <span className="text-xs tabular-nums text-ink-3">
         {req.decision_at ? new Date(req.decision_at).toLocaleDateString() : 'Processed'}
       </span>
     )
   );
+
+  const requestedAt = (req) => {
+    const v = req.created_at || req.requested_at;
+    return v ? fmtAlertTime(v) : null;
+  };
 
   const renderOverrideStatus = (req) => (
     req.override_code ? (
@@ -235,7 +251,7 @@ export default function SecurityAlerts() {
             aria-selected={on}
             onClick={() => setActiveTab(t.key)}
             className={cn(
-              'inline-flex h-8 cursor-pointer items-center gap-2 rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150',
+              'inline-flex h-11 cursor-pointer items-center gap-2 rounded-[6px] px-3 text-[13px] sm:h-8 font-medium transition-colors duration-150',
               'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
               on ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
             )}
@@ -268,7 +284,7 @@ export default function SecurityAlerts() {
             variant="secondary"
             icon={RefreshCw}
             onClick={fetchData}
-            className={cn('w-full sm:w-auto', loading && '[&>svg]:animate-spin')}
+            className={cn('w-full max-sm:h-11 sm:w-auto', loading && '[&>svg]:animate-spin')}
           >
             Refresh
           </Button>
@@ -278,9 +294,11 @@ export default function SecurityAlerts() {
 
       {/* ================= Summary ================= */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Security summary">
-        <StatCard label="Pending device requests" value={pendingRebindCount} icon={Laptop} tone="warning" hint={`${rebindingRequests.length} requests in total`} loading={summaryLoading} />
+        <StatCard label="Pending device requests" value={pendingRebindCount} icon={Laptop} tone="warning" hint={`${rebindingRequests.length} requests in total`} loading={summaryLoading}
+          chart={rebindingRequests.length > 0 ? <Meter value={pendingRebindCount} max={rebindingRequests.length} tone="warning" label="Pending share of device requests" /> : null} />
         <StatCard label="Locked users" value={lockedUsers.length} icon={UserX} tone="danger" hint="Need an unlock code" loading={summaryLoading} />
-        <StatCard label="Open alerts" value={activeAlertsCount} icon={ShieldAlert} tone="danger" hint="Not resolved yet" loading={summaryLoading} />
+        <StatCard label="Open alerts" value={activeAlertsCount} icon={ShieldAlert} tone="danger" hint={`of ${totalAlertsCount || alerts.length} events`} loading={summaryLoading}
+          chart={(totalAlertsCount || alerts.length) > 0 ? <Meter value={activeAlertsCount} max={totalAlertsCount || alerts.length} tone="danger" label="Open share of security events" /> : null} />
         <StatCard label="All security events" value={totalAlertsCount || alerts.length} icon={ShieldCheck} tone="brand" hint="Logged across the portal" loading={summaryLoading} />
       </section>
 
@@ -304,69 +322,86 @@ export default function SecurityAlerts() {
             <EmptyState icon={Laptop} title="No device rebinding requests" description="New requests from staff and interns will appear here." />
           ) : (
             <>
-              {/* Desktop table */}
-              <div className="hidden lg:block">
-                <Table caption="Device rebinding requests">
+              {/* md+: fixed-layout table that always fits the card (no horizontal scroll) */}
+              <div className="hidden md:block">
+                <Table caption="Device rebinding requests" scroll className="table-fixed">
                   <THead>
                     <tr>
-                      <TH>Employee</TH>
-                      <TH>Role</TH>
-                      <TH>Current device</TH>
-                      <TH>Requested device</TH>
+                      <TH className="w-[32%] lg:w-[26%]">Employee</TH>
+                      <TH className="w-[24%] lg:w-[20%]">Device change</TH>
                       <TH>Reason</TH>
-                      <TH>Status</TH>
-                      <TH>Override code</TH>
-                      <TH className="text-right">Actions</TH>
+                      <TH className="hidden w-[150px] lg:table-cell">Status</TH>
+                      <TH className="w-[116px] text-right xl:w-[240px]"><span className="sr-only">Actions</span></TH>
                     </tr>
                   </THead>
                   <tbody>
                     {rebindingRequests.map((req) => (
                       <TR key={req.id}>
-                        <TD>
-                          <span className="block font-medium text-ink">{req.employee_name || 'Personnel'}</span>
-                          <span className="block text-xs text-ink-3">{req.employee_email}</span>
+                        <TD className="align-top">
+                          <span className="block break-words font-medium text-ink">{req.employee_name || 'Personnel'}</span>
+                          <span className="block truncate text-xs text-ink-3" title={req.employee_email || undefined}>{req.employee_email}</span>
+                          <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            {req.employee_role && <Chip>{req.employee_role}</Chip>}
+                            <span className="lg:hidden"><Badge tone={REBIND_TONE[req.status] || REBIND_DEFAULT} dot>{req.status}</Badge></span>
+                            {req.override_code && <span className="inline-flex items-center gap-1 text-xs text-brand-600 lg:hidden"><Send size={12} className="shrink-0" aria-hidden="true" />Telegram code sent</span>}
+                          </span>
                         </TD>
-                        <TD><Chip>{req.employee_role}</Chip></TD>
-                        <TD className="font-mono text-xs text-ink-3" title={req.current_device || undefined}>
-                          {req.current_device ? `${req.current_device.slice(0, 12)}...` : 'None'}
+                        <TD className="align-top">
+                          <span className="block truncate font-mono text-xs text-ink-3" title={req.current_device || undefined}>
+                            {req.current_device ? `${req.current_device.slice(0, 12)}...` : 'None'}
+                          </span>
+                          <span className="block text-[11px] text-ink-4" aria-hidden="true">↓</span>
+                          <span className="block truncate font-mono text-xs font-medium text-brand-600" title={req.requested_device || undefined}>
+                            {req.requested_device ? `${req.requested_device.slice(0, 12)}...` : 'Unknown'}
+                          </span>
+                          <span className="sr-only">Current device to requested device</span>
                         </TD>
-                        <TD className="font-mono text-xs font-medium text-brand-600" title={req.requested_device || undefined}>
-                          {req.requested_device ? `${req.requested_device.slice(0, 12)}...` : 'Unknown'}
+                        <TD className="align-top">
+                          <span className="block break-words text-[13px] leading-5 text-ink-2">{req.reason}</span>
+                          {requestedAt(req) && (
+                            <span className="mt-1 inline-flex items-center gap-1.5 text-xs tabular-nums text-ink-4"><Clock size={12} aria-hidden="true" />{requestedAt(req)}</span>
+                          )}
                         </TD>
-                        <TD className="max-w-xs truncate" title={req.reason}>{req.reason}</TD>
-                        <TD><Badge tone={REBIND_TONE[req.status] || REBIND_DEFAULT} dot>{req.status}</Badge></TD>
-                        <TD>{renderOverrideStatus(req)}</TD>
-                        <TD className="text-right">{renderRebindActions(req, false)}</TD>
+                        <TD className="hidden align-top lg:table-cell">
+                          <div className="flex flex-col items-start gap-1.5">
+                            <Badge tone={REBIND_TONE[req.status] || REBIND_DEFAULT} dot>{req.status}</Badge>
+                            {req.override_code && (
+                              <span className="inline-flex items-center gap-1.5 text-xs text-brand-600"><Send size={12} className="shrink-0" aria-hidden="true" />Sent to Telegram</span>
+                            )}
+                          </div>
+                        </TD>
+                        <TD className="align-top text-right">{renderRebindActions(req, false)}</TD>
                       </TR>
                     ))}
                   </tbody>
                 </Table>
               </div>
 
-              {/* Mobile / tablet rows */}
-              <ul className="divide-y divide-line lg:hidden">
+              {/* Phones: stacked rows */}
+              <ul className="divide-y divide-line md:hidden">
                 {rebindingRequests.map((req) => (
                   <li key={req.id} className="space-y-3 px-5 py-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-ink">{req.employee_name || 'Personnel'}</p>
+                        <p className="break-words text-sm font-medium text-ink">{req.employee_name || 'Personnel'}</p>
                         <p className="truncate text-xs text-ink-3">{req.employee_email}</p>
-                        <div className="mt-1.5"><Chip>{req.employee_role}</Chip></div>
+                        {req.employee_role && <div className="mt-1.5"><Chip>{req.employee_role}</Chip></div>}
                       </div>
                       <Badge tone={REBIND_TONE[req.status] || REBIND_DEFAULT} dot>{req.status}</Badge>
                     </div>
                     <dl className="grid grid-cols-2 gap-3 rounded-lg border border-line bg-subtle p-3">
                       <div className="min-w-0">
                         <dt className="text-xs font-medium text-ink-3">Current device</dt>
-                        <dd className="mt-0.5 truncate font-mono text-xs text-ink-2">{req.current_device ? `${req.current_device.slice(0, 12)}...` : 'None'}</dd>
+                        <dd className="mt-0.5 truncate font-mono text-xs text-ink-2" title={req.current_device || undefined}>{req.current_device ? `${req.current_device.slice(0, 12)}...` : 'None'}</dd>
                       </div>
                       <div className="min-w-0">
                         <dt className="text-xs font-medium text-ink-3">Requested device</dt>
-                        <dd className="mt-0.5 truncate font-mono text-xs font-medium text-brand-600">{req.requested_device ? `${req.requested_device.slice(0, 12)}...` : 'Unknown'}</dd>
+                        <dd className="mt-0.5 truncate font-mono text-xs font-medium text-brand-600" title={req.requested_device || undefined}>{req.requested_device ? `${req.requested_device.slice(0, 12)}...` : 'Unknown'}</dd>
                       </div>
                       <div className="col-span-2 min-w-0">
                         <dt className="text-xs font-medium text-ink-3">Reason</dt>
                         <dd className="mt-0.5 break-anywhere text-[13px] text-ink-2">{req.reason}</dd>
+                        {requestedAt(req) && <dd className="mt-1 inline-flex items-center gap-1.5 text-xs tabular-nums text-ink-4"><Clock size={12} aria-hidden="true" />{requestedAt(req)}</dd>}
                       </div>
                       <div className="col-span-2">
                         <dt className="text-xs font-medium text-ink-3">Override code</dt>
@@ -414,7 +449,7 @@ export default function SecurityAlerts() {
                   <Button
                     icon={KeyRound}
                     onClick={() => handleGenerateOverride(usr)}
-                    className="mt-4 w-full"
+                    className="mt-4 w-full max-sm:h-11"
                   >
                     Generate 4-digit unlock code
                   </Button>
@@ -438,7 +473,7 @@ export default function SecurityAlerts() {
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search alerts…"
-                className={cn(FIELD.input, 'pl-9')}
+                className={cn(FIELD.input, 'pl-9 max-sm:h-11')}
               />
             </label>
           </Toolbar>
@@ -449,35 +484,35 @@ export default function SecurityAlerts() {
             <>
               {/* Desktop table */}
               <div className="hidden md:block">
-                <Table caption="Security logs">
+                <Table caption="Security logs" scroll className="table-fixed">
                   <THead>
                     <tr>
-                      <TH>Time</TH>
-                      <TH>User</TH>
-                      <TH>Event</TH>
+                      <TH className="w-[28%]">User</TH>
+                      <TH className="w-[22%]">Event</TH>
                       <TH>Details</TH>
-                      <TH>Hardware ID</TH>
-                      <TH className="text-right">Status</TH>
+                      <TH className="w-[172px] text-right">Status</TH>
                     </tr>
                   </THead>
                   <tbody>
                     {filteredAlerts.map((al) => (
                       <TR key={al.id}>
-                        <TD className="whitespace-nowrap text-xs text-ink-3 tabular-nums">
-                          <span className="inline-flex items-center gap-1.5"><Clock size={12} className="text-ink-4" aria-hidden="true" />{fmtAlertTime(al.created_at)}</span>
+                        <TD className="align-top">
+                          <span className="flex min-w-0 items-center gap-2 font-medium text-ink">
+                            <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', al.is_resolved ? 'bg-success-600' : 'bg-danger-600')} aria-hidden="true" />
+                            <span className="min-w-0 break-words">{al.user_name || al.full_name || 'Unknown'}</span>
+                          </span>
+                          <span className="mt-0.5 flex items-center gap-1.5 pl-3.5 text-xs tabular-nums text-ink-3"><Clock size={12} className="shrink-0 text-ink-4" aria-hidden="true" />{fmtAlertTime(al.created_at)}</span>
                         </TD>
-                        <TD className="font-medium text-ink">
-                          <span className="inline-flex items-center gap-2">
-                            {!al.is_resolved && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger-600" title="Open" aria-hidden="true" />}
-                            {al.user_name || al.full_name || 'Unknown'}
+                        <TD className="align-top"><Chip>{al.event_type}</Chip></TD>
+                        <TD className="align-top">
+                          <span className="block break-words text-[13px] leading-5 text-ink-2">{al.reason}</span>
+                          <span className="mt-1 block truncate font-mono text-xs text-ink-4" title={al.attempted_device || undefined}>
+                            HW: {al.attempted_device ? `${al.attempted_device.slice(0, 10)}...` : '--'}
                           </span>
                         </TD>
-                        <TD><Chip>{al.event_type}</Chip></TD>
-                        <TD className="max-w-sm">{al.reason}</TD>
-                        <TD className="font-mono text-xs text-ink-3" title={al.attempted_device || undefined}>
-                          {al.attempted_device ? `${al.attempted_device.slice(0, 10)}...` : '--'}
+                        <TD className="align-top text-right">
+                          {al.is_resolved ? renderResolve(al) : <RowActions persistent>{renderResolve(al)}</RowActions>}
                         </TD>
-                        <TD className="text-right">{renderResolve(al)}</TD>
                       </TR>
                     ))}
                   </tbody>
@@ -491,7 +526,7 @@ export default function SecurityAlerts() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="flex items-center gap-2 truncate text-sm font-medium text-ink">
-                          {!al.is_resolved && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger-600" aria-hidden="true" />}
+                          <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', al.is_resolved ? 'bg-success-600' : 'bg-danger-600')} aria-hidden="true" />
                           {al.user_name || al.full_name || 'Unknown'}
                         </p>
                         <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-ink-3"><Clock size={12} aria-hidden="true" />{fmtAlertTime(al.created_at)}</p>
@@ -499,8 +534,8 @@ export default function SecurityAlerts() {
                       <Chip>{al.event_type}</Chip>
                     </div>
                     <p className="break-anywhere text-[13px] text-ink-2">{al.reason}</p>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="break-all font-mono text-xs text-ink-3">HW: {al.attempted_device ? `${al.attempted_device.slice(0, 10)}...` : '--'}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-3 [&_button]:h-11 [&_button]:w-full">
+                      <span className="min-w-0 truncate font-mono text-xs text-ink-3">HW: {al.attempted_device ? `${al.attempted_device.slice(0, 10)}...` : '--'}</span>
                       {renderResolve(al)}
                     </div>
                   </li>
@@ -514,12 +549,13 @@ export default function SecurityAlerts() {
       {/* ================= Unlock code dialog ================= */}
       {selectedUser && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) closeOverride(); }}>
-          <div role="dialog" aria-modal="true" aria-labelledby="override-title" className="shm-menu flex max-h-[94vh] w-full max-w-md flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
+          <div role="dialog" aria-modal="true" aria-labelledby="override-title" className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-md sm:rounded-card">
+            <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
             <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><KeyRound size={18} /></span>
                 <div className="min-w-0">
-                  <h2 id="override-title" className="truncate font-display text-base font-semibold leading-6 text-ink">{selectedUser.full_name}</h2>
+                  <h2 id="override-title" className="truncate text-base font-medium tracking-[-0.01em] leading-6 text-ink">{selectedUser.full_name}</h2>
                   <p className="truncate text-[13px] leading-5 text-ink-3">{selectedUser.email}</p>
                 </div>
               </div>
@@ -566,11 +602,11 @@ export default function SecurityAlerts() {
               )}
             </div>
 
-            <div className="flex shrink-0 justify-end border-t border-line bg-subtle px-5 py-3">
+            <div className="flex shrink-0 justify-end border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <Button
                 variant="secondary"
                 onClick={closeOverride}
-                className="w-full sm:w-auto"
+                className="w-full max-sm:h-11 sm:w-auto"
               >
                 Close
               </Button>

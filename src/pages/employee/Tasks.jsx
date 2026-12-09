@@ -9,12 +9,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import {
   PageHeader, Card, Button, IconButton, Badge, Callout, EmptyState as UIEmptyState, Skeleton,
-  Toolbar, FIELD, cn
+  StatCard, Meter, Toolbar, FIELD, notify, cn
 } from '../../components/ui';
 
 // ---------- module-level presentation helpers ----------
 
-const FILTER_CLS = cn(FIELD.select, 'w-full sm:w-auto');
+const FILTER_CLS = cn(FIELD.select, 'w-full max-sm:h-11 sm:w-auto');
 
 const STATUS_STYLES = {
   Approved: { label: 'Approved', tone: 'success' },
@@ -48,12 +48,33 @@ function EmptyState({ title, hint }) {
 
 function CardSkeleton() {
   return (
-    <Card className="space-y-3 p-5">
-      <Skeleton className="h-4 w-24" />
-      <Skeleton className="h-5 w-2/3" />
-      <Skeleton className="h-12 w-full" />
-      <Skeleton className="h-8 w-1/3" />
+    <Card aria-hidden="true">
+      <div className="space-y-3 p-5">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-3.5 w-24" />
+          <Skeleton className="h-5 w-20 rounded-full" />
+        </div>
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-3 w-full" />
+        <Skeleton className="h-3 w-4/5" />
+      </div>
+      <div className="flex items-center justify-between border-t border-line px-5 py-3">
+        <Skeleton className="h-3 w-28" />
+        <Skeleton className="h-8 w-28 rounded-control" />
+      </div>
     </Card>
+  );
+}
+
+// Priority as dot + label (no filled pill)
+const PRIORITY_DOT = { danger: 'bg-danger-600', warning: 'bg-warning-600', neutral: 'bg-ink-4' };
+function PriorityLabel({ priority }) {
+  const tone = PRIORITY_TONES[priority] || 'neutral';
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-3">
+      <span className={cn('h-1.5 w-1.5 rounded-full', PRIORITY_DOT[tone])} aria-hidden="true" />
+      {priority} priority
+    </span>
   );
 }
 
@@ -103,7 +124,7 @@ export default function Tasks() {
   // Real-Time WebSocket Listeners for Instant Task Sync
   useRealtimeEvent('task:assigned', () => {
     fetchTasks(true);
-    showMsg('success', '🔔 New task assigned to you!');
+    showMsg('success', 'New task assigned to you.');
   });
 
   useRealtimeEvent('task:status_updated', () => {
@@ -113,7 +134,7 @@ export default function Tasks() {
   useRealtimeEvent('task:submission_reviewed', (data) => {
     fetchTasks(true);
     if (data?.status === 'Approved') {
-      showMsg('success', '🎉 Your deliverable submission was approved!');
+      showMsg('success', 'Your deliverable submission was approved.');
     } else if (data?.remark) {
       showMsg('info', `Feedback on your submission: ${data.remark}`);
     }
@@ -244,6 +265,7 @@ export default function Tasks() {
       clearDraft(taskId);
 
       showMsg('success', res.message || 'Deliverable submitted successfully! Task is now Under Review.');
+      notify.success('Work report submitted', 'Status is now Under Review');
       setSelectedTaskForReport(null);
       setReportText('');
 
@@ -253,6 +275,7 @@ export default function Tasks() {
       console.error('Submission failed:', err);
       // Keep draft safe in localStorage
       saveDraft(taskId, reportText);
+      notify.error('Submission failed', err.message);
       setModalError(
         (err.message || 'Network submission error') +
         '. Your draft is preserved locally. You can retry safely.'
@@ -324,12 +347,21 @@ export default function Tasks() {
 
   const tabBtn = (active) =>
     cn(
-      'inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150',
+      'inline-flex h-10 cursor-pointer items-center sm:h-8 justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150',
       'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
       active ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
     );
   const tabChip = (active) =>
     cn('rounded-full px-1.5 text-[11px] font-semibold tabular-nums', active ? 'bg-brand-50 text-brand-600' : 'bg-surface/70 text-ink-3');
+
+  // Presentation-only summary of all loaded tasks (ignores the filters)
+  const taskCounts = tasks.reduce((acc, t) => {
+    const st = t.status || 'Assigned';
+    if (st === 'Approved' || st === 'Completed') acc.approved += 1;
+    else if (st === 'Under Review') acc.review += 1;
+    else acc.open += 1;
+    return acc;
+  }, { open: 0, review: 0, approved: 0 });
 
   return (
     <div className="flex flex-col gap-6">
@@ -339,7 +371,7 @@ export default function Tasks() {
         title="My tasks"
         description="Manage assigned deliverables, submit work summaries, and see Admin & HR reviews."
         actions={
-          <Button icon={Send} onClick={() => handleOpenSubmission(null)} className="w-full sm:w-auto">
+          <Button icon={Send} onClick={() => handleOpenSubmission(null)} className="w-full max-sm:h-11 sm:w-auto">
             Submit work report
           </Button>
         }
@@ -371,6 +403,17 @@ export default function Tasks() {
         </Callout>
       )}
 
+      {/* Summary */}
+      <section className="grid grid-cols-2 gap-4 xl:grid-cols-4" aria-label="Task summary">
+        <StatCard label="All tasks" value={tasks.length} icon={ListChecks} tone="brand" loading={loading} hint="Assigned to you" />
+        <StatCard label="Open" value={taskCounts.open} icon={Clock} tone="warning" loading={loading}
+          chart={<Meter tone="warning" value={taskCounts.open} max={tasks.length} label="Open tasks" />} />
+        <StatCard label="Under review" value={taskCounts.review} icon={History} tone="neutral" loading={loading}
+          chart={<Meter tone="navy" value={taskCounts.review} max={tasks.length} label="Tasks under review" />} />
+        <StatCard label="Approved" value={taskCounts.approved} icon={CheckCircle2} tone="success" loading={loading}
+          chart={<Meter tone="success" value={taskCounts.approved} max={tasks.length} label="Approved tasks" />} />
+      </section>
+
       {/* Filter toolbar */}
       <Card>
         <Toolbar className="border-b-0">
@@ -390,7 +433,7 @@ export default function Tasks() {
           {dateFilter === 'specific' && (
             <>
               <label htmlFor="tasks-specific-date" className="sr-only">Specific date</label>
-              <input id="tasks-specific-date" type="date" value={specificDate} onChange={(e) => setSpecificDate(e.target.value)} className={cn(FIELD.input, 'w-full sm:w-auto')} />
+              <input id="tasks-specific-date" type="date" value={specificDate} onChange={(e) => setSpecificDate(e.target.value)} className={cn(FIELD.input, 'w-full max-sm:h-11 sm:w-auto')} />
             </>
           )}
 
@@ -432,19 +475,17 @@ export default function Tasks() {
                 <Card as="article" key={task.id} className="justify-between">
                   <div className="p-5">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <Badge tone={PRIORITY_TONES[task.priority] || 'neutral'}>
-                        {task.priority} priority
-                      </Badge>
+                      <PriorityLabel priority={task.priority} />
                       <StatusPill status={task.status} />
                     </div>
 
-                    <h3 className="font-display text-[15px] font-semibold leading-6 text-ink">{task.title}</h3>
-                    <p className="mt-1 text-[13px] leading-5 text-ink-3">
+                    <h3 className="text-base font-medium leading-6 tracking-[-0.01em] text-ink">{task.title}</h3>
+                    <p className="mt-1 line-clamp-3 text-[13px] leading-5 text-ink-3">
                       {task.description || 'No description provided.'}
                     </p>
 
                     {draftExists && !isUnderReview && !isApproved && (
-                      <div className="mt-3 flex items-center gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-xs font-medium text-ink-2">
+                      <div className="mt-3 flex items-center gap-2 rounded-control border border-brand-100 bg-brand-50/60 px-3 py-2 text-xs font-medium text-ink-2">
                         <Save size={13} className="shrink-0 text-brand-500" aria-hidden="true" />
                         <span>Unsubmitted draft saved locally. Click Submit task to resume.</span>
                       </div>
@@ -452,30 +493,30 @@ export default function Tasks() {
                   </div>
 
                   <div className="flex flex-col gap-3 border-t border-line px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs text-ink-3">
-                      <CalendarDays size={13} aria-hidden="true" />
-                      Due: <span className="font-medium tabular-nums text-ink-2">{task.due_date ? new Date(task.due_date).toLocaleDateString() : 'Flexible'}</span>
+                    <span className="inline-flex items-center gap-1.5 text-[13px] text-ink-4">
+                      <CalendarDays size={14} aria-hidden="true" />
+                      Due <span className="font-medium tabular-nums text-ink-2">{task.due_date ? new Date(task.due_date).toLocaleDateString() : 'Flexible'}</span>
                     </span>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex w-full items-center gap-2 sm:w-auto">
                       {isAssigned && !draftExists && (
-                        <Button size="sm" icon={CheckCircle2} onClick={() => handleOpenSubmission(task)} className="w-full sm:w-auto" title="Open completion report console">
+                        <Button size="sm" icon={CheckCircle2} onClick={() => handleOpenSubmission(task)} className="w-full max-sm:h-11 sm:w-auto" title="Open completion report console">
                           Mark as completed
                         </Button>
                       )}
 
                       {(isInProgress || isPending || (isAssigned && draftExists)) && (
-                        <Button size="sm" icon={Send} onClick={() => handleOpenSubmission(task)} className="w-full sm:w-auto" title="Open submission console and submit your work">
+                        <Button size="sm" icon={Send} onClick={() => handleOpenSubmission(task)} className="w-full max-sm:h-11 sm:w-auto" title="Open submission console and submit your work">
                           Submit task
                         </Button>
                       )}
 
                       {isUnderReview && (
-                        <Badge tone="info" icon={Clock}>Under review · awaiting Admin/HR</Badge>
+                        <span className="inline-flex items-center gap-1.5 text-[13px] text-ink-3"><Clock size={14} className="text-info-600" aria-hidden="true" />Awaiting Admin/HR review</span>
                       )}
 
                       {isApproved && (
-                        <Badge tone="success" icon={CheckCircle2}>Approved &amp; verified</Badge>
+                        <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-success-700"><CheckCircle2 size={14} aria-hidden="true" />Approved &amp; verified</span>
                       )}
                     </div>
                   </div>
@@ -500,12 +541,12 @@ export default function Tasks() {
                   <div className="flex flex-col gap-2 border-b border-line px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-display text-[15px] font-semibold leading-6 text-ink">{rep.task_title || 'General Standup / Report'}</h3>
+                        <h3 className="text-base font-medium leading-6 tracking-[-0.01em] text-ink">{rep.task_title || 'General Standup / Report'}</h3>
                         <StatusPill status={displayStatus} />
                       </div>
-                      <p className="mt-0.5 text-xs text-ink-3">Submission ID: #{rep.id}</p>
+                      <p className="mt-0.5 text-[13px] text-ink-4">Submission #{rep.id}</p>
                     </div>
-                    <span className="shrink-0 text-xs tabular-nums text-ink-3">
+                    <span className="shrink-0 text-[13px] tabular-nums text-ink-4">
                       {new Date(rep.created_at).toLocaleString()}
                     </span>
                   </div>
@@ -548,10 +589,11 @@ export default function Tasks() {
           className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4"
           onMouseDown={(e) => { if (e.target === e.currentTarget && !submitting) setSelectedTaskForReport(null); }}
         >
-          <div role="dialog" aria-modal="true" aria-labelledby="task-submit-title" className="shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:max-w-[640px] sm:rounded-card">
-            <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="task-submit-title" className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-[640px] sm:rounded-card">
+            <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
               <div className="flex min-w-0 items-start gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500" aria-hidden="true">
                   <CheckSquare size={18} />
                 </span>
                 <div className="min-w-0">
@@ -602,15 +644,15 @@ export default function Tasks() {
                 </div>
               </div>
 
-              <div className="flex flex-col-reverse gap-3 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between">
                 <div className="inline-flex items-center gap-2 text-xs text-ink-3">
                   Status after submit: <Badge tone="info" size="xs">Under Review</Badge>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-col-reverse gap-2 sm:flex-row">
                   <Button
                     variant="secondary"
                     onClick={() => setSelectedTaskForReport(null)}
-                    className="flex-1 sm:flex-none"
+                    className="w-full max-sm:h-11 sm:w-auto"
                   >
                     Cancel
                   </Button>
@@ -619,7 +661,7 @@ export default function Tasks() {
                     disabled={submitting || !reportText.trim()}
                     loading={submitting}
                     icon={modalError ? RefreshCw : Send}
-                    className="flex-1 sm:flex-none"
+                    className="w-full max-sm:h-11 sm:w-auto"
                   >
                     {submitting ? 'Submitting...' : modalError ? 'Retry submission' : 'Submit task'}
                   </Button>

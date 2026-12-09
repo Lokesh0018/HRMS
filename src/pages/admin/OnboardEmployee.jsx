@@ -9,7 +9,8 @@ import { api } from '../../api/client';
 import { ProtectedAvatar } from '../../utils/fileClient';
 import { useAuth } from '../../context/AuthContext';
 import {
-  PageHeader, Card, CardHeader, CardFooter, Button, IconButton, Badge, EmptyState, Skeleton, SkeletonRows, Callout, Toolbar, FIELD, cn
+  PageHeader, Card, CardHeader, CardFooter, Button, IconButton, Badge, EmptyState, Skeleton, SkeletonRows, Callout, Toolbar, FIELD, cn,
+  StatCard, Meter, StickyActions, notify
 } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
@@ -251,12 +252,14 @@ export default function OnboardEmployee() {
 
       const res = await api.upload(`/employees/onboard/${selected.id}`, formData);
       setOnboardResult({ ...res, fullName: selected.full_name, email: selected.email });
+      notify.success(`${selected.full_name} is onboarded`, res?.message || 'Login details were emailed.');
       setFeedback({ type: '', text: '' });
       setDocSlots(DEFAULT_SLOTS);
       fetchEmployees();
       window.scrollTo?.({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setFeedback({ type: 'error', text: err.data?.error || err.message || 'Failed to complete onboarding.' });
+      notify.error('Onboarding failed', err.data?.error || err.message);
     } finally {
       setSubmitting(false);
     }
@@ -292,7 +295,7 @@ export default function OnboardEmployee() {
                   aria-selected={on}
                   onClick={() => setActiveTab(t.value)}
                   className={cn(
-                    'inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+                    'inline-flex h-10 cursor-pointer items-center gap-1.5 sm:h-8 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
                     on ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
                   )}
                 >
@@ -305,6 +308,37 @@ export default function OnboardEmployee() {
           </div>
         }
       />
+
+      {/* ================= Summary ================= */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Onboarding summary">
+        <StatCard
+          label="Pending onboarding"
+          value={pendingEmployees.length}
+          icon={Clock}
+          tone="warning"
+          hint="Waiting for document verification"
+          loading={loading && allEmployees.length === 0}
+          chart={allEmployees.length > 0 ? <Meter value={pendingEmployees.length} max={allEmployees.length} tone="warning" label="Pending share of active employees" /> : null}
+        />
+        <StatCard
+          label="Onboarded"
+          value={onboardedEmployees.length}
+          icon={CheckCircle2}
+          tone="success"
+          hint="Documents verified, login sent"
+          loading={loading && allEmployees.length === 0}
+          chart={allEmployees.length > 0 ? <Meter value={onboardedEmployees.length} max={allEmployees.length} tone="success" label="Onboarded share of active employees" /> : null}
+        />
+        <StatCard
+          label="Required documents"
+          value={`${requiredDone} / ${required.length}`}
+          icon={Paperclip}
+          tone="brand"
+          hint={selected ? `For ${selected.full_name}` : 'Pick a candidate to start'}
+          loading={loading && allEmployees.length === 0}
+          chart={<Meter value={requiredDone} max={required.length || 1} tone={progress === 100 ? 'success' : 'brand'} label="Required documents attached" />}
+        />
+      </section>
 
       {/* ================= Success: credentials ================= */}
       {onboardResult && (
@@ -366,7 +400,7 @@ export default function OnboardEmployee() {
                 title="Pending candidates"
                 description={`${pendingEmployees.length} waiting for documents`}
                 actions={
-                  <button type="button" onClick={fetchEmployees} aria-label="Refresh list" title="Refresh" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-control text-ink-3 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
+                  <button type="button" onClick={fetchEmployees} aria-label="Refresh list" title="Refresh" className="flex h-10 w-10 cursor-pointer sm:h-8 sm:w-8 items-center justify-center rounded-control text-ink-3 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
                     <RefreshCw size={14} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} aria-hidden="true" />
                   </button>
                 }
@@ -478,29 +512,34 @@ export default function OnboardEmployee() {
                 </div>
               </div>
 
-              {/* Footer */}
-              <div className="mt-auto flex flex-col gap-3 rounded-b-card border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-[13px] leading-5 text-ink-3">
-                  {ready
-                    ? attached === 0
-                      ? <><strong className="font-semibold text-success-700">Ready.</strong> Onboarding directly without documents — login details will be emailed to {selected?.email}.</>
-                      : <><strong className="font-semibold text-success-700">Ready.</strong> {attached} document{attached === 1 ? '' : 's'} will be saved and login details emailed to {selected?.email}.</>
-                    : selected
-                      ? <>{required.length - requiredDone} required document{required.length - requiredDone === 1 ? '' : 's'} still needed.</>
-                      : 'Pick a candidate first.'}
-                </p>
-                <Button
-                  type="submit"
-                  disabled={!ready || submitting}
-                  aria-busy={submitting}
-                  loading={submitting}
-                  icon={ShieldCheck}
-                  iconRight={ArrowRight}
-                >
-                  {submitting ? 'Onboarding…' : 'Complete onboarding'}
-                </Button>
-              </div>
             </Card>
+
+            {/* ---- Actions (pinned to the bottom while the package scrolls) ---- */}
+            <StickyActions
+              className="lg:col-span-12"
+              hint={
+                ready
+                  ? attached === 0
+                    ? <><strong className="font-semibold text-success-700">Ready.</strong> Onboarding directly without documents — login details will be emailed to {selected?.email}.</>
+                    : <><strong className="font-semibold text-success-700">Ready.</strong> {attached} document{attached === 1 ? '' : 's'} will be saved and login details emailed to {selected?.email}.</>
+                  : selected
+                    ? <>{required.length - requiredDone} required document{required.length - requiredDone === 1 ? '' : 's'} still needed.</>
+                    : 'Pick a candidate first.'
+              }
+            >
+              <Button variant="secondary" to="/admin/employees" className="max-sm:h-11">Cancel</Button>
+              <Button
+                type="submit"
+                disabled={!ready || submitting}
+                aria-busy={submitting}
+                loading={submitting}
+                icon={ShieldCheck}
+                iconRight={ArrowRight}
+                className="max-sm:h-11"
+              >
+                {submitting ? 'Onboarding…' : 'Complete onboarding'}
+              </Button>
+            </StickyActions>
           </form>
         )
       )}

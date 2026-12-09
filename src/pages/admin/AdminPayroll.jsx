@@ -14,7 +14,8 @@ import { ProtectedAvatar } from '../../utils/fileClient';
 import PayrollRunPanel from './PayrollRunPanel';
 import {
   PageHeader, Card, CardHeader, StatCard, Badge, Callout, EmptyState, Skeleton, IconButton,
-  Table, THead, TH, TR, TD, cn, buttonClass, FIELD as UI_FIELD
+  Table, THead, TH, TR, TD, cn, buttonClass, FIELD as UI_FIELD,
+  Meter, TickMeter, RowActions, FormSection, CHART, notify
 } from '../../components/ui';
 
 /* ---------------- Presentation helpers (no behaviour) ---------------- */
@@ -24,11 +25,14 @@ const GHOST_BTN = buttonClass({ variant: 'secondary' });
 const DISABLED_BTN = buttonClass({ variant: 'secondary' });
 const ICON_BTN = cn(buttonClass({ variant: 'secondary' }), 'h-9 w-9 px-0 text-ink-3 hover:text-ink');
 const OVERLAY = 'fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4';
-const PANEL = 'shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card';
+// Phone: bottom sheet (sticky header/footer, scrolling body); desktop: centred dialog
+const PANEL = 'shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:rounded-card';
 // Right-hand edit drawer (salary structure editor)
 const DRAWER_OVERLAY = 'fixed inset-0 z-[9999] flex justify-end bg-brand-950/50';
 const DRAWER_PANEL = 'shm-menu flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-line bg-surface shadow-pop';
-const FOOTER_BAR = 'flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end';
+const FOOTER_BAR = 'flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:max-sm:h-11';
+// Drawer-width form sections: stack the section title above its fields (the drawer is too narrow for a side column)
+const DRAWER_SECTION = 'lg:grid-cols-1! lg:gap-4!';
 const MONEY_INPUT = `${FIELD} text-right tabular-nums`;
 
 const ROLE_TONES = {
@@ -235,10 +239,12 @@ export default function AdminPayroll() {
         customComponents: structModal.customComponents.map((c) => { const rest = { ...c }; delete rest.id; return rest; })
       });
       showMsg('success', `Salary structure updated for ${structModal.employee.full_name}!`);
+      notify.success('Salary structure saved', structModal.employee.full_name);
       setStructModal({ ...structModal, isOpen: false });
       fetchPayrollData();
     } catch (err) {
       showMsg('error', err.message || 'Failed to save salary structure');
+      notify.error('Couldn’t save salary structure', err.message);
     } finally {
       setActionLoading(false);
     }
@@ -275,10 +281,12 @@ Generate anyway?`)) return;
         res = await api.post('/payroll/generate-payslip', { userId: payslipModal.employee.id, monthYear: selectedMonth, confirmPartial: true });
       }
       showMsg('success', res.message || `Payroll calculated for ${payslipModal.employee.full_name}.`);
+      notify.success('Payroll calculated', payslipModal.employee.full_name);
       setPayslipModal((m) => ({ ...m, item: res.item || m.item, run: res.run || m.run, error: '' }));
       fetchPayrollData();
     } catch (err) {
       setPayslipModal((m) => ({ ...m, error: err.message || 'Failed to calculate payroll' }));
+      notify.error('Couldn’t calculate payroll', err.message);
     } finally {
       setActionLoading(false);
     }
@@ -362,7 +370,7 @@ Generate anyway?`)) return;
         tabs={(
           <div className="flex w-full rounded-control bg-muted p-0.5 sm:inline-flex sm:w-auto sm:self-start" role="tablist" aria-label="Payroll views">
             {[['monthly', 'Monthly payroll'], ['structures', 'Salary structures']].map(([k, l]) => (
-              <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 sm:flex-none ${view === k ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'}`}>
+              <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] sm:h-8 px-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 sm:flex-none ${view === k ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'}`}>
                 {k === 'monthly' ? <Wallet size={14} aria-hidden="true" /> : <Layers size={14} aria-hidden="true" />}
                 {l}
               </button>
@@ -378,11 +386,18 @@ Generate anyway?`)) return;
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Monthly payout summary">
         {[
           { label: 'Scheduled gross pay', value: `₹${monthlyTotals.totalScheduledGross.toLocaleString()}`, note: `Full month allocation (${selectedMonth})`, icon: Banknote, tone: 'navy' },
-          { label: 'Disbursed net pay', value: `₹${monthlyTotals.totalDisbursedNet.toLocaleString()}`, note: `Total disbursed for ${selectedMonth}`, icon: CheckCircle2, tone: 'success' },
-          { label: 'Balance to disburse', value: `₹${monthlyTotals.balanceToDisburse.toLocaleString()}`, note: `Remaining balance (${selectedMonth})`, icon: Hourglass, tone: 'warning' },
-          { label: 'Disbursal progress', value: `${monthlyTotals.generatedCount} / ${monthlyTotals.totalStaff}`, note: allDisbursed ? 'All payslips disbursed' : `${monthlyTotals.totalStaff - monthlyTotals.generatedCount} pending generation`, icon: Users, tone: 'brand' }
+          { label: 'Disbursed net pay', value: `₹${monthlyTotals.totalDisbursedNet.toLocaleString()}`, note: `Total disbursed for ${selectedMonth}`, icon: CheckCircle2, tone: 'success',
+            chart: <Meter value={monthlyTotals.totalDisbursedNet} max={monthlyTotals.totalScheduledGross} tone="success" label="Disbursed net pay as a share of scheduled gross" /> },
+          { label: 'Balance to disburse', value: `₹${monthlyTotals.balanceToDisburse.toLocaleString()}`, note: `Remaining balance (${selectedMonth})`, icon: Hourglass, tone: 'warning',
+            chart: <Meter value={monthlyTotals.balanceToDisburse} max={monthlyTotals.totalScheduledGross} tone="warning" label="Balance to disburse as a share of scheduled gross" /> },
+          { label: 'Disbursal progress', value: `${monthlyTotals.generatedCount} / ${monthlyTotals.totalStaff}`, note: allDisbursed ? 'All payslips disbursed' : `${monthlyTotals.totalStaff - monthlyTotals.generatedCount} pending generation`, icon: Users, tone: 'brand',
+            chart: (
+              <TickMeter ticks={28} height={22} total={monthlyTotals.totalStaff} unit="employees" restLabel="Pending"
+                segments={[{ label: 'Generated', value: monthlyTotals.generatedCount, color: CHART.blue }]}
+                label={`${monthlyTotals.generatedCount} of ${monthlyTotals.totalStaff} payslips generated`} />
+            ) }
         ].map((c) => (
-          <StatCard key={c.label} label={c.label} value={c.value} hint={c.note} icon={c.icon} tone={c.tone} loading={loading} />
+          <StatCard key={c.label} label={c.label} value={c.value} hint={c.note} icon={c.icon} tone={c.tone} loading={loading} chart={monthlyTotals.totalStaff > 0 ? c.chart : null} />
         ))}
       </section>
 
@@ -402,9 +417,16 @@ Generate anyway?`)) return;
         />
 
         {loading ? (
-          <div className="space-y-2 p-5" aria-hidden="true">
-            {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-14 rounded-lg" />)}
+          <div className="divide-y divide-line" aria-busy="true">
             <span className="sr-only">Loading payroll registry...</span>
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 px-5 py-3" aria-hidden="true">
+                <Skeleton className="h-9 w-9 rounded-full" />
+                <div className="min-w-0 flex-1 space-y-1.5"><Skeleton className="h-3.5 w-40" /><Skeleton className="h-3 w-24" /></div>
+                <Skeleton className="hidden h-3.5 w-20 sm:block" />
+                <Skeleton className="h-3.5 w-24" />
+              </div>
+            ))}
           </div>
         ) : employees.length === 0 ? (
           <EmptyState icon={Users} title="No eligible payroll employees found." description={`Employees on payroll will appear here for ${selectedMonth}.`} />
@@ -412,22 +434,22 @@ Generate anyway?`)) return;
           <>
             {/* Desktop table */}
             <div className="hidden lg:block">
-              <Table caption={`Employee salary structures for ${selectedMonth}`}>
+              <Table scroll caption={`Employee salary structures for ${selectedMonth}`}>
                 <THead>
                   <tr>
                     <TH>Employee</TH>
                     <TH>Role & designation</TH>
                     {isAccountant ? (
-                      <TH className="text-right">Payroll structure</TH>
+                      <TH numeric>Payroll structure</TH>
                     ) : (
                       <>
-                        <TH className="text-right">Basic pay</TH>
-                        <TH className="text-right">Gross salary</TH>
+                        <TH numeric>Basic pay</TH>
+                        <TH numeric>Gross salary</TH>
                         <TH>Custom fields</TH>
                       </>
                     )}
                     <TH>Month status</TH>
-                    <TH className="text-right">Actions</TH>
+                    <TH className="text-right"><span className="sr-only">Actions</span></TH>
                   </tr>
                 </THead>
                 <tbody>
@@ -454,7 +476,7 @@ Generate anyway?`)) return;
                         </TD>
 
                         {isAccountant ? (
-                          <TD className="text-right">
+                          <TD numeric>
                             <div className="flex flex-col items-end gap-1">
                               <p className="flex items-baseline gap-1.5">
                                 <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-3">Gross</span>
@@ -480,8 +502,8 @@ Generate anyway?`)) return;
                           </TD>
                         ) : (
                           <>
-                            <TD className="whitespace-nowrap text-right tabular-nums">₹{s ? Number(s.basic_pay).toLocaleString() : '--'}</TD>
-                            <TD className="whitespace-nowrap text-right font-semibold tabular-nums text-ink">₹{s ? Number(s.gross_salary).toLocaleString() : '--'}</TD>
+                            <TD numeric className="whitespace-nowrap">₹{s ? Number(s.basic_pay).toLocaleString() : '--'}</TD>
+                            <TD numeric className="whitespace-nowrap font-semibold text-ink">₹{s ? Number(s.gross_salary).toLocaleString() : '--'}</TD>
                             <TD>
                               {custom.length > 0 ? (
                                 <Badge tone="brand" size="xs" icon={Layers}>{custom.length} Custom Fields</Badge>
@@ -513,14 +535,16 @@ Generate anyway?`)) return;
                               </>
                             ) : (
                               <>
-                                <button type="button" onClick={() => handleOpenStructure(emp)} className={ICON_BTN} aria-label={`Edit salary structure for ${emp.full_name}`} title="Edit salary structure & custom allowances">
-                                  <Edit2 size={15} aria-hidden="true" />
-                                </button>
-                                {p && (
-                                  <button type="button" onClick={() => downloadPayslipPDF(emp)} className={ICON_BTN} aria-label={`Download PDF payslip for ${emp.full_name}`} title="Download PDF">
-                                    <Download size={15} aria-hidden="true" />
+                                <RowActions>
+                                  <button type="button" onClick={() => handleOpenStructure(emp)} className={ICON_BTN} aria-label={`Edit salary structure for ${emp.full_name}`} title="Edit salary structure & custom allowances">
+                                    <Edit2 size={15} aria-hidden="true" />
                                   </button>
-                                )}
+                                  {p && (
+                                    <button type="button" onClick={() => downloadPayslipPDF(emp)} className={ICON_BTN} aria-label={`Download PDF payslip for ${emp.full_name}`} title="Download PDF">
+                                      <Download size={15} aria-hidden="true" />
+                                    </button>
+                                  )}
+                                </RowActions>
                                 <button type="button" onClick={() => handleOpenGeneratePayslip(emp)} className={cn(buttonClass({ variant: p ? 'secondary' : 'primary', size: 'sm' }), 'min-w-[6.5rem]')} title="Generate monthly statement">
                                   {p ? 'Regenerate' : 'Generate'}
                                 </button>
@@ -582,29 +606,29 @@ Generate anyway?`)) return;
                     <div className="flex flex-col gap-2 sm:flex-row">
                       {isAccountant ? (
                         <>
-                          <button type="button" onClick={() => setViewModal({ isOpen: true, employee: emp })} className={`${GHOST_BTN} w-full sm:w-auto`}>
+                          <button type="button" onClick={() => setViewModal({ isOpen: true, employee: emp })} className={`${GHOST_BTN} w-full max-sm:h-11 sm:w-auto`}>
                             <Eye size={14} aria-hidden="true" /> View structure
                           </button>
                           {p ? (
-                            <button type="button" onClick={() => downloadPayslipPDF(emp)} className={`${PRIMARY_BTN} w-full sm:w-auto`} title="Generate & download official PDF payslip">
+                            <button type="button" onClick={() => downloadPayslipPDF(emp)} className={`${PRIMARY_BTN} w-full max-sm:h-11 sm:w-auto`} title="Generate & download official PDF payslip">
                               <Download size={14} aria-hidden="true" /> Generate payslip
                             </button>
                           ) : (
-                            <button type="button" disabled className={`${DISABLED_BTN} w-full sm:w-auto`} title="Monthly payslip calculation has not been generated yet.">
+                            <button type="button" disabled className={`${DISABLED_BTN} w-full max-sm:h-11 sm:w-auto`} title="Monthly payslip calculation has not been generated yet.">
                               <Download size={14} aria-hidden="true" /> Generate payslip
                             </button>
                           )}
                         </>
                       ) : (
                         <>
-                          <button type="button" onClick={() => handleOpenStructure(emp)} className={`${GHOST_BTN} w-full sm:w-auto`}>
+                          <button type="button" onClick={() => handleOpenStructure(emp)} className={`${GHOST_BTN} w-full max-sm:h-11 sm:w-auto`}>
                             <Edit2 size={14} aria-hidden="true" /> Edit structure
                           </button>
-                          <button type="button" onClick={() => handleOpenGeneratePayslip(emp)} className={`${PRIMARY_BTN} w-full sm:w-auto`}>
+                          <button type="button" onClick={() => handleOpenGeneratePayslip(emp)} className={`${PRIMARY_BTN} w-full max-sm:h-11 sm:w-auto`}>
                             {p ? 'Regenerate' : 'Generate'}
                           </button>
                           {p && (
-                            <button type="button" onClick={() => downloadPayslipPDF(emp)} className={`${GHOST_BTN} w-full sm:w-auto`}>
+                            <button type="button" onClick={() => downloadPayslipPDF(emp)} className={`${GHOST_BTN} w-full max-sm:h-11 sm:w-auto`}>
                               <Download size={14} aria-hidden="true" /> Download PDF
                             </button>
                           )}
@@ -635,10 +659,8 @@ Generate anyway?`)) return;
             />
 
             <form onSubmit={handleSaveStructure} className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5">
-                <section className="space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-3">Standard components</p>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
+                <FormSection title="Standard components" description="Monthly amounts in INR. PF is deducted; the rest add to gross." icon={Banknote} className={DRAWER_SECTION}>
                     <div>
                       <label htmlFor="struct-basic" className={UI_FIELD.label}>Basic pay (INR) <span className="text-danger-600" aria-hidden="true">*</span></label>
                       <input id="struct-basic" type="number" required value={structModal.basicPay} onChange={(e) => setStructModal({ ...structModal, basicPay: e.target.value })} className={MONEY_INPUT} />
@@ -655,23 +677,18 @@ Generate anyway?`)) return;
                       <label htmlFor="struct-other" className={UI_FIELD.label}>Special / other allowances (INR)</label>
                       <input id="struct-other" type="number" value={structModal.otherAllowances} onChange={(e) => setStructModal({ ...structModal, otherAllowances: e.target.value })} className={MONEY_INPUT} />
                     </div>
-                  </div>
-                </section>
+                </FormSection>
 
                 {/* Custom allowances & deductions */}
-                <fieldset className="space-y-3 border-t border-line pt-5">
+                <FormSection
+                  title="Custom components"
+                  description={structModal.customComponents.length === 0 ? 'No custom components yet.' : `${structModal.customComponents.length} configured`}
+                  icon={Layers}
+                  columns={1}
+                  className={DRAWER_SECTION}
+                >
+                <fieldset className="min-w-0 space-y-3">
                   <legend className="sr-only">Custom salary components</legend>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-3" aria-hidden="true">Custom salary components</p>
-                      <p className="mt-0.5 text-[13px] text-ink-3">
-                        {structModal.customComponents.length === 0 ? 'No custom components yet.' : `${structModal.customComponents.length} configured`}
-                      </p>
-                    </div>
-                    <button type="button" onClick={handleAddCustomComponent} className={buttonClass({ variant: 'secondary', size: 'sm' })}>
-                      <Plus size={14} aria-hidden="true" /> Add custom field
-                    </button>
-                  </div>
 
                   <div className="space-y-2">
                     {structModal.customComponents.map((c) => (
@@ -717,13 +734,17 @@ Generate anyway?`)) return;
                       </div>
                     ))}
                   </div>
+                  <button type="button" onClick={handleAddCustomComponent} className={cn(buttonClass({ variant: 'secondary', size: 'sm' }), 'max-sm:h-11 max-sm:w-full')}>
+                    <Plus size={14} aria-hidden="true" /> Add custom field
+                  </button>
                 </fieldset>
+                </FormSection>
               </div>
 
               {/* Total gross preview + actions */}
-              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-line px-5 py-3">
+              <div className="flex shrink-0 items-baseline justify-between gap-3 border-t border-line bg-surface px-5 py-3">
                 <span className="text-[13px] font-medium text-ink-3">Computed gross salary</span>
-                <strong className="font-display text-xl font-bold tabular-nums text-ink">₹{computeGross().toLocaleString()}</strong>
+                <strong className="font-serif text-2xl font-normal tabular-nums text-ink">₹{computeGross().toLocaleString()}</strong>
               </div>
               <div className={FOOTER_BAR}>
                 <button type="button" onClick={() => setStructModal({ ...structModal, isOpen: false })} disabled={actionLoading} className={GHOST_BTN}>

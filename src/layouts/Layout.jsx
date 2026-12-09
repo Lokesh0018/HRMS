@@ -6,8 +6,9 @@ import {
   CheckSquare, Clock, Trophy, MapPin, ShieldAlert, Award, Send,
   Inbox, Sparkles, FolderPlus,
   Settings as SettingsIcon, Calendar,
-  CalendarClock
+  CalendarClock, Home as HomeIcon
 } from 'lucide-react';
+import BottomTabs from './BottomTabs';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useRealtimeEvent } from '../context/WebSocketContext';
@@ -148,7 +149,8 @@ export default function Layout() {
   const currentTitle = useMemo(() => {
     const p = location.pathname;
     if (p === '/admin/overview' || p === '/admin/dashboard' || p === '/overview') return 'Dashboard';
-    if (p === '/' || p === '/profile') return 'My Profile';
+    if (p === '/') return 'Home';
+    if (p === '/profile') return 'My Profile';
     if (p === '/attendance') return 'Punch In / Attendance';
     if (p === '/tasks' || p === '/my-tasks') return 'My Tasks & Reports';
     if (p === '/pay' || p === '/my-earnings' || p === '/payslips') return 'Earnings & Payslips';
@@ -228,7 +230,8 @@ export default function Layout() {
     setRailTip({ label: item.dataset.tip, top: b.top + b.height / 2, left: b.right + 14 });
   };
   const hideRailTip = () => setRailTip(null);
-  const isDashboard = location.pathname === '/admin/overview' || location.pathname === '/admin/dashboard' || location.pathname === '/overview';
+  // Pages whose greeting row carries the header tools (no separate top bar)
+  const isDashboard = ['/admin/overview', '/admin/dashboard', '/overview', '/'].includes(location.pathname);
 
   const handleNavItemClick = () => {
     setIsMobileMenuOpen(false);
@@ -304,7 +307,7 @@ export default function Layout() {
   };
 
   return (
-    <div className="shm-shell flex h-screen flex-col overflow-hidden font-sans text-ink md:flex-row md:gap-3 md:p-3">
+    <div className="shm-shell flex h-screen h-[100dvh] flex-col overflow-hidden font-sans text-ink md:flex-row md:gap-3 md:p-3">
 
       {/* Global Security Barrier Overlay */}
       <LockoutModal />
@@ -401,6 +404,7 @@ export default function Layout() {
           <SectionLabel>Workspace</SectionLabel>
 
           {isAdmin && nav({ to: '/admin/overview', aliases: ['/admin/dashboard', '/overview'], icon: LayoutDashboard, label: 'Overview' })}
+          {!isAdmin && nav({ to: '/', icon: HomeIcon, label: 'Home' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/attendance', icon: Clock, label: 'Attendance' })}
           {(isStaff || isIntern || isAccountant) && nav({ to: '/tasks', aliases: ['/my-tasks'], icon: CheckSquare, label: 'My Tasks' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/pay', aliases: ['/my-earnings', '/payslips'], icon: DollarSign, label: 'Earnings & Payslips' })}
@@ -482,8 +486,8 @@ export default function Layout() {
         )}
 
         {/* Scrollable content — re-keyed per route so each page fades in */}
-        <main ref={mainContentRef} className="relative h-full flex-1 overflow-y-auto">
-          <div key={location.pathname} className={`shm-page-enter mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-8 ${isDashboard ? 'py-5 sm:py-7' : 'pb-8 pt-5 md:pt-1'}`}>
+        <main ref={mainContentRef} className="relative min-h-0 flex-1 overflow-y-auto">
+          <div key={location.pathname} className={`shm-page-enter mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-8 ${isDashboard ? 'pt-5 pb-8 sm:pt-7 md:pb-7' : 'pb-8 pt-5 md:pt-1'}`}>
             <BirthdayBanner />
             {!isAdmin && <TodayHolidayBanner />}
             <Outlet context={{
@@ -494,6 +498,7 @@ export default function Layout() {
             }} />
           </div>
         </main>
+        <BottomTabs role={user?.role} approvals={attention.approvals} moreOpen={isMobileMenuOpen} onMore={() => setIsMobileMenuOpen((v) => !v)} />
       </div>
     </div>
   );

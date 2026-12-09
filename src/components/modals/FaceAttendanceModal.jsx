@@ -204,14 +204,15 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
         role="dialog"
         aria-modal="true"
         aria-labelledby="face-attendance-title"
-        className="shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:max-w-md sm:rounded-card"
+        className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-md sm:rounded-card"
       >
+        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <span
               className={cn(
-                'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl',
                 isSuccess ? 'bg-success-50 text-success-700' : 'bg-brand-50 text-brand-500'
               )}
               aria-hidden="true"
@@ -244,7 +245,7 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
           </div>
 
           {/* Video & Scanner HUD Viewport */}
-          <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg border border-line bg-brand-950">
+          <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-card border border-line bg-brand-950">
 
             <video
               ref={videoRef}
@@ -293,7 +294,7 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
 
           {/* Error */}
           {error && (
-            <div role="alert" className="flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3.5 py-3 text-[13px] font-medium leading-5 text-danger-700">
+            <div role="alert" className="flex items-start gap-2 rounded-control border border-danger-200 bg-danger-50 px-3.5 py-3 text-[13px] font-medium leading-5 text-danger-700">
               <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>{error}</span>
             </div>
@@ -309,7 +310,7 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
         </div>
 
         {/* Footer */}
-        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:h-11 [&>*]:w-full sm:[&>*]:h-9 sm:[&>*]:w-auto">
           <Button variant="secondary" onClick={handleClose}>
             Cancel
           </Button>

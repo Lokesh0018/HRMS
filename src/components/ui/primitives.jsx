@@ -211,11 +211,18 @@ export function EmptyState({ icon, title, description, action, className, compac
   return (
     <div className={cn('flex flex-col items-center justify-center text-center', compact ? 'px-4 py-8' : 'px-6 py-12', className)}>
       {Icon && (
-        <span className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-subtle text-ink-3" aria-hidden="true">
-          <Icon size={18} />
+        <span className={cn('relative flex items-center justify-center', compact ? 'h-14 w-14' : 'h-20 w-20')} aria-hidden="true">
+          {/* Logo-style ring + swoosh arc */}
+          <svg viewBox="0 0 80 80" className="absolute inset-0 h-full w-full">
+            <circle cx="40" cy="40" r="36" fill="#F0F6FD" stroke="#C9DDF5" strokeWidth="1.5" />
+            <path d="M14 52 C28 30 50 24 68 28" fill="none" stroke="#0C62B4" strokeOpacity="0.35" strokeWidth="2.5" strokeLinecap="round" />
+          </svg>
+          <span className={cn('relative flex items-center justify-center rounded-full bg-surface text-brand-500 shadow-[0_4px_12px_-4px_rgba(7,31,68,0.25)]', compact ? 'h-8 w-8' : 'h-10 w-10')}>
+            <Icon size={compact ? 16 : 18} />
+          </span>
         </span>
       )}
-      <p className="mt-3 text-sm font-semibold text-ink">{title}</p>
+      <p className={cn('text-sm font-semibold text-ink', compact ? 'mt-3' : 'mt-4')}>{title}</p>
       {description && <p className="mt-1 max-w-sm text-[13px] leading-5 text-ink-3">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>

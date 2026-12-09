@@ -1,0 +1,20 @@
+{
+  "name": "SHM HRMS",
+  "short_name": "SHM HRMS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071F44",
+  "theme_color": "#071F44",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ]
+}

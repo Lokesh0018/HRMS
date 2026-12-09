@@ -567,7 +567,7 @@ export default function AdminOverview() {
         <div className="min-w-0">
           <h1 id="ov-hero-title" className="font-serif text-[30px] font-medium leading-tight text-ink sm:text-[36px]">{greeting}, {firstName}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-3">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-surface text-warning-600 shadow-[0_1px_2px_rgba(7,31,68,0.06)]" aria-hidden="true"><DaytimeIcon size={14} /></span>
+            <span className="hidden h-6 w-6 items-center justify-center rounded-full bg-surface text-warning-600 sm:inline-flex shadow-[0_1px_2px_rgba(7,31,68,0.06)]" aria-hidden="true"><DaytimeIcon size={14} /></span>
             Your workforce at a glance · {todayLabel}
             {todayHoliday && <span className="ml-2 text-warning-700">· {todayHoliday.name || 'Holiday'}, check-ins not counted</span>}
           </p>

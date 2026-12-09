@@ -72,20 +72,21 @@ function Field({ id, label, dirty, required, hint, children }) {
   );
 }
 
-function Group({ icon, title, children, aside }) {
+// Titled form section (same layout as the design-system FormSection: title column left on wide screens,
+// fields on the right) with an optional `aside` slot under the title for per-section controls/totals.
+function Group({ icon, title, description, children, aside }) {
   return (
-    <fieldset className="min-w-0 py-5 first:pt-0 last:pb-0">
+    <fieldset className="grid min-w-0 gap-4 py-6 first:pt-0 last:pb-0 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
       <legend className="sr-only">{title}</legend>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">
-          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand-50 text-brand-500" aria-hidden="true">
-            {React.createElement(icon, { size: 13 })}
-          </span>
+      <div className="min-w-0">
+        <h3 className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+          {React.createElement(icon, { size: 16, className: 'text-brand-500', 'aria-hidden': true })}
           {title}
         </h3>
-        {aside}
+        {description && <p className="mt-1 text-[13px] leading-5 text-ink-3">{description}</p>}
+        {aside && <div className="mt-3">{aside}</div>}
       </div>
-      {children}
+      <div className="min-w-0">{children}</div>
     </fieldset>
   );
 }
@@ -216,10 +217,11 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
       className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}
     >
-      <div role="dialog" aria-modal="true" aria-labelledby="edit-emp-title" className="shm-menu flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
+      <div role="dialog" aria-modal="true" aria-labelledby="edit-emp-title" className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-4xl sm:rounded-card">
+        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
 
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-50 text-sm font-semibold text-brand-600 ring-1 ring-inset ring-brand-100">
               <ProtectedAvatar src={employee.avatar_url} alt={employee.full_name} fallback={(employee.full_name || 'E').charAt(0).toUpperCase()} className="h-full w-full rounded-full object-cover" />
@@ -237,13 +239,13 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
         <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
             {error && (
-              <div role="alert" className="mb-5 flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
+              <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
                 <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{error}</span>
               </div>
             )}
             <div className="divide-y divide-line">
 
-            <Group icon={User} title="Profile & role">
+            <Group icon={User} title="Role & work mode" description="Name, job title, access level and where they work.">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="ee-name" label="Full name" required dirty={d('fullName')}>
                   <input id="ee-name" ref={firstRef} type="text" maxLength={60} value={form.fullName} onChange={(e) => set({ fullName: sanitizeFullName(e.target.value) })} className={`${fieldBase} ${ring(d('fullName'))} px-3`} />
@@ -292,7 +294,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
               </div>
             </Group>
 
-            <Group icon={Phone} title="Contact & dates">
+            <Group icon={Phone} title="Contact & dates" description="Email is used for sign-in and notifications.">
               <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="ee-email" label="Email" dirty={d('email')} hint="Used for sign-in and notifications">
                   <div className="relative">
@@ -323,6 +325,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
             <Group
               icon={MapPin}
               title="Address"
+              description="Current and permanent residential address."
               aside={(
                 <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-medium text-ink-2">
                   <input type="checkbox" className="h-4 w-4 cursor-pointer rounded accent-brand-500" checked={!!form.currentAddress && form.permanentAddress === form.currentAddress} onChange={(e) => set({ permanentAddress: e.target.checked ? form.currentAddress : baseline.permanentAddress === form.currentAddress ? '' : baseline.permanentAddress })} />
@@ -340,7 +343,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
               </div>
             </Group>
 
-            <Group icon={Landmark} title="Bank details">
+            <Group icon={Landmark} title="Bank details" description="Where salary is paid.">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <Field id="ee-acc" label="Account number" dirty={d('bankAccountNo')}>
                   <input id="ee-acc" type="text" inputMode="numeric" autoComplete="off" maxLength={16} value={form.bankAccountNo} onChange={(e) => set({ bankAccountNo: e.target.value.replace(/\D/g, '') })} className={`${fieldBase} ${ring(d('bankAccountNo'))} px-3 font-mono tabular-nums`} />
@@ -357,15 +360,21 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
             {!isIntern && (
               <Group
                 icon={IndianRupee}
-                title="Monthly salary"
-                aside={<span className="text-[13px] text-ink-3">Gross <strong className="font-display text-sm font-bold tabular-nums text-ink">₹{gross.toLocaleString('en-IN')}</strong> · Net <span className="tabular-nums">₹{net.toLocaleString('en-IN')}</span></span>}
+                title="Salary structure"
+                description="Monthly amounts in INR."
+                aside={(
+                  <dl className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-[13px] lg:grid-cols-1">
+                    <div><dt className="text-xs text-ink-3">Gross</dt><dd className="font-serif text-base tabular-nums text-ink">₹{gross.toLocaleString('en-IN')}</dd></div>
+                    <div><dt className="text-xs text-ink-3">Net</dt><dd className="tabular-nums text-ink-2">₹{net.toLocaleString('en-IN')}</dd></div>
+                  </dl>
+                )}
               >
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2">
                   {SALARY.map((k) => (
                     <Field key={k} id={`ee-${k}`} label={LABELS[k]} dirty={d(k)}>
                       <div className="relative">
                         <IndianRupee size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
-                        <input id={`ee-${k}`} type="number" min="0" inputMode="numeric" value={form[k]} onChange={(e) => set({ [k]: e.target.value })} className={`${fieldBase} ${ring(d(k))} pl-7 pr-2 font-mono tabular-nums`} />
+                        <input id={`ee-${k}`} type="number" min="0" inputMode="numeric" value={form[k]} onChange={(e) => set({ [k]: e.target.value })} className={`${fieldBase} ${ring(d(k))} pl-7 pr-3 text-right font-mono tabular-nums`} />
                       </div>
                     </Field>
                   ))}
@@ -376,13 +385,13 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
           </div>
 
           {/* Footer */}
-          <div className="border-t border-line bg-subtle px-5 py-3">
+          <div className="shrink-0 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             {confirmDiscard ? (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" role="alertdialog" aria-label="Discard changes?">
                 <p className="text-[13px] font-medium text-warning-700">Discard {changed.length} unsaved change{changed.length === 1 ? '' : 's'}?</p>
-                <div className="flex gap-2">
-                  <Button variant="secondary" autoFocus onClick={() => setConfirmDiscard(false)} className="flex-1 sm:flex-none">Keep editing</Button>
-                  <Button variant="danger" onClick={onClose} className="flex-1 sm:flex-none">Discard</Button>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                  <Button variant="secondary" autoFocus onClick={() => setConfirmDiscard(false)} className="flex-1 max-sm:h-11 sm:flex-none">Keep editing</Button>
+                  <Button variant="danger" onClick={onClose} className="flex-1 max-sm:h-11 sm:flex-none">Discard</Button>
                 </div>
               </div>
             ) : (
@@ -392,9 +401,9 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
                     ? <><strong className="font-semibold text-brand-600">{changed.length} change{changed.length === 1 ? '' : 's'}</strong>: {changed.map((k) => LABELS[k]).join(', ')}</>
                     : 'No changes yet'}
                 </p>
-                <div className="flex gap-2">
-                  <Button variant="secondary" onClick={requestClose} disabled={saving} className="flex-1 sm:flex-none">Cancel</Button>
-                  <Button type="submit" disabled={!isDirty || saving} aria-busy={saving} loading={saving} icon={Check} className="flex-1 sm:flex-none">
+                <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                  <Button variant="secondary" onClick={requestClose} disabled={saving} className="flex-1 max-sm:h-11 sm:flex-none">Cancel</Button>
+                  <Button type="submit" disabled={!isDirty || saving} aria-busy={saving} loading={saving} icon={Check} className="flex-1 max-sm:h-11 sm:flex-none">
                     {saving ? 'Saving…' : isDirty ? `Save ${changed.length} change${changed.length === 1 ? '' : 's'}` : 'Save changes'}
                   </Button>
                 </div>

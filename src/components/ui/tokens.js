@@ -50,11 +50,18 @@ export const DOT_TONES = {
 
 export const TABLE = {
   wrap: 'w-full overflow-x-auto',
+  // Long lists: scroll inside the card so the header stays pinned
+  scroll: 'max-h-[min(68vh,720px)] overflow-auto overscroll-contain',
   table: 'w-full min-w-full border-separate border-spacing-0 text-left text-sm',
   thead: 'bg-subtle',
-  th: 'whitespace-nowrap border-b border-line px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.04em] text-ink-3 first:pl-5 last:pr-5',
-  tr: 'transition-colors duration-100 hover:bg-subtle',
+  // Sticky header (works whenever the table's wrapper scrolls vertically)
+  th: 'sticky top-0 z-[1] whitespace-nowrap border-b border-line bg-subtle px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.04em] text-ink-3 first:pl-5 last:pr-5',
+  // `group` lets row actions appear on hover / keyboard focus
+  tr: 'group transition-colors duration-100 hover:bg-brand-50/60',
   td: 'border-b border-line px-4 py-3 align-middle text-sm text-ink-2 first:pl-5 last:pr-5',
+  num: 'text-right tabular-nums',
+  // Row action cluster: always visible on touch / small screens, revealed on hover or focus on desktop
+  actions: 'shm-row-actions flex items-center justify-end gap-1',
 };
 
 export const CONTROL =
@@ -75,6 +82,7 @@ export const FIELD = {
 // Chart colours (mirror the @theme tokens)
 export const CHART = {
   blue: '#0C62B4',
+  bright: '#0F77D2',
   cyan: '#4F9BE6',
   light: '#9CC3EC',
   pale: '#D6E7F8',

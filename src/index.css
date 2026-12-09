@@ -287,11 +287,13 @@ input::-webkit-credentials-auto-fill-button {
 /* (These used to be unlayered and overrode every component's own sizes.)    */
 /* ========================================================================= */
 @layer base {
+  ::selection { background: rgba(12, 98, 180, 0.18); color: var(--color-ink); }
   body {
     font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.55;
     color: var(--color-ink);
+    background-color: var(--color-canvas);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings: 'cv11', 'ss01';
@@ -551,3 +553,19 @@ input::-webkit-credentials-auto-fill-button {
 .shm-grow-x { transform-origin: left center; animation: shm-grow-x 900ms cubic-bezier(0.22, 0.8, 0.24, 1) 300ms both; }
 @keyframes shm-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .shm-grow-x { animation: none !important; } }
+
+/* Modal panel: slides up as a sheet on phones, scales in on larger screens */
+.shm-sheet { animation: shm-sheet-up 260ms cubic-bezier(0.22, 0.8, 0.24, 1) both; }
+@keyframes shm-sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (min-width: 640px) {
+  .shm-sheet { animation-name: shm-sheet-pop; animation-duration: 200ms; }
+  @keyframes shm-sheet-pop { from { transform: scale(0.97); opacity: 0; } to { transform: none; opacity: 1; } }
+}
+@media (prefers-reduced-motion: reduce) { .shm-sheet { animation: none; } }
+
+/* Table row actions: revealed on row hover/focus only for mouse users on wide screens; always visible on touch */
+.shm-row-actions { transition: opacity 150ms ease; }
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+  .shm-row-actions { opacity: 0; }
+  tr:hover .shm-row-actions, tr:focus-within .shm-row-actions, .shm-row-actions:focus-within, .shm-row-actions.shm-row-actions-on { opacity: 1; }
+}

@@ -13,7 +13,7 @@ import { ProtectedAvatar, viewProtectedFile } from '../../utils/fileClient';
 import {
   PageHeader, Card, CardHeader, CardFooter, StatCard, Button, IconButton, Badge, Segmented,
   EmptyState, SkeletonRows, Avatar, DescriptionList, SectionLabel, Toolbar,
-  Table, THead, TH, TR, TD, FIELD, cn
+  Table, THead, TH, TR, TD, RowActions, Meter, FIELD, cn, notify
 } from '../../components/ui';
 
 /* ------------------------------------------------------------------ */
@@ -112,19 +112,20 @@ function Drawer({ title, subtitle, onClose, children, footer, labelId }) {
   }, [onClose]);
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby={labelId} className="shm-menu flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+      <div role="dialog" aria-modal="true" aria-labelledby={labelId} className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:rounded-card sm:max-w-3xl">
+        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><CalendarDays size={18} /></span>
             <div className="min-w-0">
-              <h2 id={labelId} className="truncate font-display text-base font-semibold leading-6 text-ink">{title}</h2>
+              <h2 id={labelId} className="truncate text-base font-medium leading-6 tracking-[-0.01em] text-ink">{title}</h2>
               {subtitle && <p className="mt-0.5 truncate text-[13px] leading-5 text-ink-3">{subtitle}</p>}
             </div>
           </div>
           <IconButton icon={X} label="Close" size="sm" onClick={onClose} />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
-        {footer && <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">{footer}</div>}
+        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">{footer}</div>}
       </div>
     </div>,
     document.body
@@ -259,7 +260,7 @@ function EmployeeLeaveDrawer({ emp, onClose, onOpenLeave }) {
             ].map(([l, v]) => (
               <div key={l} className="rounded-lg border border-line bg-subtle px-3.5 py-3">
                 <p className="text-xs font-medium text-ink-3">{l}</p>
-                <p className={cn('mt-1 font-display text-xl font-bold leading-none tabular-nums', l === 'Available' ? 'text-brand-500' : 'text-ink')}>{fmtNum(v)}</p>
+                <p className={cn('mt-1 font-serif text-[22px] font-normal leading-none tabular-nums', l === 'Available' ? 'text-brand-500' : 'text-ink')}>{fmtNum(v)}</p>
               </div>
             ))}
           </div>
@@ -317,8 +318,8 @@ function Pager({ page, pages, total, onPage }) {
     <CardFooter>
       <span className="tabular-nums">{(page - 1) * PAGE_SIZE + 1}-{Math.min(page * PAGE_SIZE, total)} of {total}</span>
       <div className="flex gap-2">
-        <IconButton icon={ChevronLeft} label="Previous page" variant="secondary" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)} />
-        <IconButton icon={ChevronRight} label="Next page" variant="secondary" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)} />
+        <IconButton icon={ChevronLeft} label="Previous page" variant="secondary" size="sm" className="max-sm:h-11 max-sm:w-11" disabled={page <= 1} onClick={() => onPage(page - 1)} />
+        <IconButton icon={ChevronRight} label="Next page" variant="secondary" size="sm" className="max-sm:h-11 max-sm:w-11" disabled={page >= pages} onClick={() => onPage(page + 1)} />
       </div>
     </CardFooter>
   );
@@ -364,12 +365,13 @@ function AdjustLeaveModal({ emp, onClose, onDone }) {
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
-      <form onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="adj-title" className="shm-menu flex max-h-[94vh] w-full max-w-md flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card">
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+      <form onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="adj-title" className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:rounded-card sm:max-w-md">
+        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><SlidersHorizontal size={18} /></span>
             <div className="min-w-0">
-              <h2 id="adj-title" className="font-display text-base font-semibold leading-6 text-ink">Adjust paid leave</h2>
+              <h2 id="adj-title" className="text-base font-medium leading-6 tracking-[-0.01em] text-ink">Adjust paid leave</h2>
               <p className="mt-0.5 truncate text-[13px] leading-5 text-ink-3">{emp.full_name} · {emp.employee_id}</p>
             </div>
           </div>
@@ -381,7 +383,7 @@ function AdjustLeaveModal({ emp, onClose, onDone }) {
             {[['Left now', available], ['Change', delta], ['After', after]].map(([l, v], i) => (
               <div key={l} className={cn('px-2 py-3', i === 2 ? (after < 0 ? 'bg-danger-50' : 'bg-brand-50') : 'bg-subtle')}>
                 <p className="text-xs font-medium text-ink-3">{l}</p>
-                <p className={`mt-1 font-display text-xl font-bold leading-none tabular-nums ${i === 1 ? (v > 0 ? 'text-success-600' : 'text-danger-600') : i === 2 && after < 0 ? 'text-danger-600' : 'text-ink'}`}>{i === 1 && v > 0 ? '+' : ''}{fmtNum(v)}</p>
+                <p className={`mt-1 font-serif text-[22px] font-normal leading-none tabular-nums ${i === 1 ? (v > 0 ? 'text-success-600' : 'text-danger-600') : i === 2 && after < 0 ? 'text-danger-600' : 'text-ink'}`}>{i === 1 && v > 0 ? '+' : ''}{fmtNum(v)}</p>
               </div>
             ))}
           </div>
@@ -389,7 +391,7 @@ function AdjustLeaveModal({ emp, onClose, onDone }) {
           <div role="radiogroup" aria-label="Adjustment type" className="grid grid-cols-2 gap-0.5 rounded-control bg-muted p-0.5 text-[13px]">
             {[['add', 'Add days', Plus], ['remove', 'Remove days', Minus]].map(([k, l, Ic]) => (
               <button key={k} type="button" role="radio" aria-checked={mode === k} onClick={() => setMode(k)}
-                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[6px] font-medium transition-colors ${FOCUS} ${mode === k ? `bg-surface shadow-card ${k === 'add' ? 'text-success-700' : 'text-danger-700'}` : 'text-ink-3 hover:text-ink'}`}>
+                className={`inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-[6px] sm:h-8 font-medium transition-colors ${FOCUS} ${mode === k ? `bg-surface shadow-card ${k === 'add' ? 'text-success-700' : 'text-danger-700'}` : 'text-ink-3 hover:text-ink'}`}>
                 {React.createElement(Ic, { size: 14, 'aria-hidden': true })}{l}
               </button>
             ))}
@@ -411,7 +413,7 @@ function AdjustLeaveModal({ emp, onClose, onDone }) {
             <label htmlFor="adj-reason" className={FIELD.label}>Reason <span className="text-danger-600">*</span></label>
             <div className="mb-2 flex flex-wrap gap-1.5">
               {ADJ_REASONS.map((r) => (
-                <button key={r} type="button" onClick={() => setReason(r)} className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${FOCUS} ${reason === r ? 'border-brand-200 bg-brand-50 text-brand-600' : 'border-line bg-surface text-ink-2 hover:bg-subtle'}`}>{r}</button>
+                <button key={r} type="button" onClick={() => setReason(r)} className={`min-h-9 cursor-pointer rounded-full border px-3 py-1 text-xs font-medium sm:min-h-0 sm:px-2.5 transition-colors ${FOCUS} ${reason === r ? 'border-brand-200 bg-brand-50 text-brand-600' : 'border-line bg-surface text-ink-2 hover:bg-subtle'}`}>{r}</button>
               ))}
             </div>
             <input id="adj-reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Why is this being changed?"
@@ -422,7 +424,7 @@ function AdjustLeaveModal({ emp, onClose, onDone }) {
           {error && <ErrorNote>{error}</ErrorNote>}
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
           <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
           <Button type="submit" variant={mode === 'add' ? 'success' : 'danger'} disabled={invalid || saving} loading={saving}>
             {mode === 'add' ? `Add ${fmtNum(days || 0)} day${days === 1 ? '' : 's'}` : `Remove ${fmtNum(days || 0)} day${days === 1 ? '' : 's'}`}
@@ -536,7 +538,7 @@ export default function AdminLeaves() {
         title="Leaves"
         description="Every leave application across the company, with paid balances per employee. Decisions are made in Requests."
         actions={
-          <Button variant="secondary" icon={RefreshCw} onClick={refresh} disabled={refreshing || loading} loading={refreshing}>
+          <Button variant="secondary" icon={RefreshCw} onClick={refresh} disabled={refreshing || loading} loading={refreshing} className="max-sm:h-11 max-sm:w-full">
             Refresh
           </Button>
         }
@@ -560,7 +562,8 @@ export default function AdminLeaves() {
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-5" aria-label="Leave summary">
           <StatCard label="Applications" value={stats.total} icon={FileText} tone="brand" loading={loading} />
           <StatCard label="Pending" value={stats.pending} icon={Clock} tone="warning" loading={loading}
-            delta={!loading && stats.pending > 0 ? <Badge tone="warning">Awaiting decision</Badge> : null} />
+            hint={stats.pending > 0 ? 'Awaiting decision' : 'Nothing waiting'}
+            chart={stats.total > 0 ? <Meter value={stats.pending} max={stats.total} tone="warning" label="Pending share of applications" /> : null} />
           <StatCard label="Approved days this month" value={fmtNum(stats.paidMonth)} icon={CheckCircle2} tone="success" loading={loading} />
           <StatCard label="Unpaid days" value={fmtNum(stats.unpaid)} icon={AlertTriangle} tone="danger" loading={loading} />
           <StatCard
@@ -589,31 +592,31 @@ export default function AdminLeaves() {
             <div className="relative sm:col-span-2 lg:col-span-1">
               <label htmlFor="lv-search" className="sr-only">Search by name or ID</label>
               <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
-              <input id="lv-search" type="search" value={search} onChange={withReset(setSearch)} placeholder="Search name or employee ID" className={SEARCH_INPUT} />
+              <input id="lv-search" type="search" value={search} onChange={withReset(setSearch)} placeholder="Search name or employee ID" className={cn(SEARCH_INPUT, 'max-sm:h-11')} />
             </div>
             <div>
               <label htmlFor="lv-role" className="sr-only">Role</label>
-              <select id="lv-role" value={role} onChange={withReset(setRole)} className={FIELD.select}>
+              <select id="lv-role" value={role} onChange={withReset(setRole)} className={cn(FIELD.select, 'max-sm:h-11')}>
                 <option value="">All roles</option>{ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="lv-type" className="sr-only">Leave type</label>
-              <select id="lv-type" value={type} onChange={withReset(setType)} className={FIELD.select}>
+              <select id="lv-type" value={type} onChange={withReset(setType)} className={cn(FIELD.select, 'max-sm:h-11')}>
                 <option value="">All types</option>{TYPES.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="lv-status" className="sr-only">Status</label>
-              <select id="lv-status" value={status} onChange={withReset(setStatus)} className={FIELD.select}>
+              <select id="lv-status" value={status} onChange={withReset(setStatus)} className={cn(FIELD.select, 'max-sm:h-11')}>
                 <option value="">All statuses</option>{STATUSES.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="lv-month" className="sr-only">Month</label>
-              <input id="lv-month" type="month" value={month} onChange={withReset(setMonth)} className={FIELD.input} />
+              <input id="lv-month" type="month" value={month} onChange={withReset(setMonth)} className={cn(FIELD.input, 'max-sm:h-11')} />
             </div>
-            <Button variant="ghost" icon={X} onClick={clearFilters} disabled={!hasFilters}>Clear</Button>
+            <Button variant="ghost" icon={X} onClick={clearFilters} disabled={!hasFilters} className="max-sm:h-11">Clear</Button>
           </div>
 
           {loading ? <SkeletonRows rows={6} className="p-5" /> : total === 0 ? (
@@ -622,14 +625,14 @@ export default function AdminLeaves() {
             <>
               {/* Desktop table */}
               <div className="hidden lg:block">
-                <Table className="table-fixed" caption="Leave applications">
+                <Table className="table-fixed" caption="Leave applications" scroll>
                   <THead>
                     <tr>
                       <TH className="w-[22%]">Employee</TH>
                       <TH className="w-[9%]">Type</TH>
                       <TH className="w-[10%]">From</TH>
                       <TH className="w-[10%]">To</TH>
-                      <TH className="w-[6%] text-right">Days</TH>
+                      <TH numeric className="w-[6%]">Days</TH>
                       <TH>Reason</TH>
                       <TH className="w-[15%]">Status</TH>
                       <TH className="w-[12%]">Decided by</TH>
@@ -640,9 +643,9 @@ export default function AdminLeaves() {
                       <TR key={l.id} tabIndex={0} onClick={() => setSelectedLeave(l)} onKeyDown={(e) => { if (e.key === 'Enter') setSelectedLeave(l); }} className={`cursor-pointer focus-visible:outline-offset-[-2px] ${FOCUS}`}>
                         <TD><EmployeeCell name={l.employee_name} empId={l.employee_id} role={l.employee_role} avatar={l.avatar_url} /></TD>
                         <TD><TypePill type={l.leave_type} /></TD>
-                        <TD className="whitespace-nowrap">{fmtDate(l.from_date)}</TD>
-                        <TD className="whitespace-nowrap">{fmtDate(l.to_date)}</TD>
-                        <TD className="text-right font-semibold tabular-nums text-ink">{fmtNum(l.leave_days)}</TD>
+                        <TD className="whitespace-nowrap tabular-nums">{fmtDate(l.from_date)}</TD>
+                        <TD className="whitespace-nowrap tabular-nums">{fmtDate(l.to_date)}</TD>
+                        <TD numeric className="font-semibold text-ink">{fmtNum(l.leave_days)}</TD>
                         <TD><p className="truncate text-ink-3" title={l.reason}>{l.reason || '-'}</p></TD>
                         <TD><div className="flex flex-wrap gap-1.5"><Pill value={l.status} /><PayPill value={l.pay_status} /></div></TD>
                         <TD><p className="truncate" title={l.action_by_name}>{l.action_by_name || '-'}</p></TD>
@@ -688,7 +691,7 @@ export default function AdminLeaves() {
             <div className="relative w-full sm:max-w-sm">
               <label htmlFor="emp-search" className="sr-only">Search employees</label>
               <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" aria-hidden="true" />
-              <input id="emp-search" type="search" value={empSearch} onChange={(e) => setEmpSearch(e.target.value)} placeholder="Search name or employee ID" className={SEARCH_INPUT} />
+              <input id="emp-search" type="search" value={empSearch} onChange={(e) => setEmpSearch(e.target.value)} placeholder="Search name or employee ID" className={cn(SEARCH_INPUT, 'max-sm:h-11')} />
             </div>
           </Toolbar>
           {loading ? <SkeletonRows rows={6} className="p-5" /> : filteredEmps.length === 0 ? (
@@ -696,16 +699,16 @@ export default function AdminLeaves() {
           ) : (
             <>
               <div className="hidden md:block">
-                <Table className="table-fixed" caption="Employee leave balances">
+                <Table className="table-fixed" caption="Employee leave balances" scroll>
                   <THead>
                     <tr>
                       <TH className="w-[24%]">Employee</TH>
-                      <TH className="text-right">Left</TH>
-                      <TH className="text-right">Used</TH>
-                      <TH className="text-right">Carried fwd</TH>
-                      <TH className="text-right">This month</TH>
-                      <TH className="text-right">Adjusted</TH>
-                      <TH className="text-right">Unpaid</TH>
+                      <TH numeric>Left</TH>
+                      <TH numeric>Used</TH>
+                      <TH numeric>Carried fwd</TH>
+                      <TH numeric>This month</TH>
+                      <TH numeric>Adjusted</TH>
+                      <TH numeric>Unpaid</TH>
                       <TH>Pending</TH>
                       <TH className="w-[104px] text-right"><span className="sr-only">Actions</span></TH>
                     </tr>
@@ -723,9 +726,11 @@ export default function AdminLeaves() {
                         <TD>{num(e.pending_count) > 0 ? <Pill value="Pending" prefix={`${num(e.pending_count)} `} /> : <span className="tabular-nums text-ink-3">0</span>}</TD>
                         <TD className="text-right">
                           {canAdjust(e) && (
-                            <Button variant="secondary" size="xs" icon={SlidersHorizontal} onClick={(ev) => { ev.stopPropagation(); setAdjustEmp(e); }} onKeyDown={(ev) => ev.stopPropagation()}>
-                              Adjust
-                            </Button>
+                            <RowActions>
+                              <Button variant="secondary" size="xs" icon={SlidersHorizontal} onClick={(ev) => { ev.stopPropagation(); setAdjustEmp(e); }} onKeyDown={(ev) => ev.stopPropagation()}>
+                                Adjust
+                              </Button>
+                            </RowActions>
                           )}
                         </TD>
                       </TR>
@@ -740,14 +745,14 @@ export default function AdminLeaves() {
                       <div className="flex items-center justify-between gap-2">
                         <button type="button" onClick={() => setSelectedEmp(e)} className={`min-w-0 flex-1 cursor-pointer rounded-md text-left ${FOCUS}`}><EmployeeCell name={e.full_name} empId={e.employee_id} role={e.role} avatar={e.avatar_url} /></button>
                         {canAdjust(e) && (
-                          <Button variant="secondary" size="sm" icon={SlidersHorizontal} onClick={() => setAdjustEmp(e)} aria-label={`Adjust leave for ${e.full_name}`}>Adjust</Button>
+                          <Button variant="secondary" size="sm" icon={SlidersHorizontal} onClick={() => setAdjustEmp(e)} aria-label={`Adjust leave for ${e.full_name}`} className="max-sm:h-11">Adjust</Button>
                         )}
                       </div>
                       <div className="grid w-full grid-cols-3 gap-2 text-center sm:grid-cols-6">
                         {[['Left', e.available], ['Used', e.total_used], ['Carried', e.carried_forward], ['This month', e.this_month], ['Adjusted', e.adjustments], ['Unpaid', e.unpaid_days]].map(([l, v]) => (
                           <div key={l} className="rounded-lg border border-line bg-subtle px-1 py-2">
                             <p className="text-[11px] font-medium text-ink-3">{l}</p>
-                            <p className="mt-0.5 text-sm font-bold tabular-nums text-ink">{fmtNum(v)}</p>
+                            <p className="mt-0.5 font-serif text-base tabular-nums text-ink">{fmtNum(v)}</p>
                           </div>
                         ))}
                       </div>
@@ -760,7 +765,7 @@ export default function AdminLeaves() {
         </Card>
       )}
 
-      {adjustEmp && <AdjustLeaveModal emp={adjustEmp} onClose={() => setAdjustEmp(null)} onDone={(msg) => { setAdjustEmp(null); setNotice(msg); fetchData(); }} />}
+      {adjustEmp && <AdjustLeaveModal emp={adjustEmp} onClose={() => setAdjustEmp(null)} onDone={(msg) => { setAdjustEmp(null); setNotice(msg); notify.success('Leave balance updated', msg); fetchData(); }} />}
       {selectedEmp && <EmployeeLeaveDrawer emp={selectedEmp} onClose={() => setSelectedEmp(null)} onOpenLeave={(l) => { setSelectedEmp(null); setSelectedLeave(l); }} />}
       {selectedLeave && <LeaveDetails key={selectedLeave.id} leave={selectedLeave} onClose={() => setSelectedLeave(null)} onReview={goReview} />}
     </div>
