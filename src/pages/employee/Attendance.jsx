@@ -1079,12 +1079,12 @@ export default function Attendance() {
                 punchInState.canPunchIn ? (
                   <div className="flex w-full flex-col gap-3 sm:flex-row">
                     <Button
-                      size="lg"
+                      size="xl"
                       icon={LogIn}
                       loading={loading}
                       onClick={promptFaceCheckIn}
                       disabled={loading}
-                      className="h-14 w-full flex-1 text-base sm:h-12"
+                      className="w-full min-w-0 ring-1 ring-inset ring-white/20 sm:flex-1"
                     >
                       Punch in with face check
                     </Button>
@@ -1093,10 +1093,10 @@ export default function Attendance() {
                     {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
                       <Button
                         variant="secondary"
-                        size="lg"
+                        size="touch"
                         icon={MapPin}
                         onClick={handleOpenFieldVisitModal}
-                        className="h-12 w-full sm:w-auto"
+                        className="w-full min-w-0 sm:w-auto"
                       >
                         Field visit
                       </Button>
@@ -1106,12 +1106,12 @@ export default function Attendance() {
                   <div className="w-full space-y-2">
                     <div className="flex flex-col gap-3 sm:flex-row">
                       <Button
-                        size="lg"
+                        size="xl"
                         icon={Send}
                         loading={submittingRequest}
                         onClick={() => openRequestModal('Late Punch-In')}
                         disabled={submittingRequest || punchInState.pending}
-                        className="h-14 w-full flex-1 text-base sm:h-12"
+                        className="w-full min-w-0 ring-1 ring-inset ring-white/20 sm:flex-1"
                       >
                         {punchInState.pending ? 'Late punch-in pending review' : 'Request punch-in (admin approval)'}
                       </Button>
@@ -1120,10 +1120,10 @@ export default function Attendance() {
                       {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
                         <Button
                           variant="secondary"
-                          size="lg"
+                          size="touch"
                           icon={MapPin}
                           onClick={handleOpenFieldVisitModal}
-                          className="h-12 w-full sm:w-auto"
+                          className="w-full min-w-0 sm:w-auto"
                         >
                           Field visit
                         </Button>
@@ -1139,12 +1139,12 @@ export default function Attendance() {
                   <div className="flex flex-col gap-3 sm:flex-row">
                     <Button
                       variant="primary"
-                      size="lg"
+                      size="xl"
                       icon={LogOut}
                       loading={loading}
                       onClick={promptFaceCheckOut}
                       disabled={loading || !checkoutState.canCheckout}
-                      className="h-14 w-full flex-1 text-base sm:h-12"
+                      className="w-full min-w-0 ring-1 ring-inset ring-white/20 sm:flex-1"
                     >
                       Punch out with face check
                     </Button>
@@ -1153,11 +1153,11 @@ export default function Attendance() {
                     {isFieldVisitRole && todayFieldVisit?.status !== 'Pending' && (
                       <Button
                         variant="secondary"
-                        size="lg"
+                        size="touch"
                         icon={MapPin}
                         onClick={handleOpenFieldVisitModal}
                         title="Request Field Visit authorization for Punch-Out at your client location"
-                        className="h-12 w-full sm:w-auto"
+                        className="w-full min-w-0 sm:w-auto"
                       >
                         Field visit
                       </Button>
@@ -1166,11 +1166,11 @@ export default function Attendance() {
                     {checkoutState.requiresEarlyRequest && (
                       <Button
                         variant="secondary"
-                        size="lg"
+                        size="touch"
                         icon={Send}
                         onClick={() => openRequestModal('Early Check-Out')}
                         disabled={checkoutState.pending}
-                        className="h-12 w-full sm:w-auto"
+                        className="w-full min-w-0 sm:w-auto"
                       >
                         {checkoutState.pending ? 'Early check-out pending' : 'Request early check-out'}
                       </Button>

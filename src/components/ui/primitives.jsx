@@ -21,7 +21,7 @@ export const Button = forwardRef(function Button(
   const Icon = icon;
   const IconRight = iconRight;
   const cls = buttonClass({ variant, size, className });
-  const iconSize = size === 'xs' || size === 'sm' ? 14 : 16;
+  const iconSize = size === 'xs' || size === 'sm' ? 14 : size === 'xl' ? 20 : size === 'touch' ? 18 : 16;
   const content = (
     <>
       {loading ? <Loader2 size={iconSize} className="animate-spin" aria-hidden="true" /> : Icon ? <Icon size={iconSize} aria-hidden="true" /> : null}

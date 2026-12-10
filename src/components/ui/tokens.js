@@ -24,6 +24,10 @@ export const BUTTON_SIZES = {
   sm: 'h-8 px-3 text-[13px]',
   md: 'h-9 px-3.5 text-sm',
   lg: 'h-10 px-4 text-sm',
+  // Touch-first sizes for primary mobile actions (e.g. punch in/out). Comfortable 48–56px
+  // targets on phones, stepping down to a desktop-friendly height from `sm` up.
+  touch: 'h-12 px-4 text-[15px] sm:h-11 sm:text-sm',
+  xl: 'h-14 px-5 text-base sm:h-12 sm:text-[15px]',
 };
 
 /** Class string for a button look — for <Link>, <a> or third-party elements. */
