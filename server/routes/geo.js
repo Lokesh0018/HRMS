@@ -27,9 +27,10 @@ const router = express.Router();
 })();
 
 // Helper to format canonical geo config object
-function formatGeoConfig(row) {
+// `updated_by` is an Admin/HR user id: only returned to Admin/HR (user ids are what the lockout endpoints take)
+function formatGeoConfig(row, viewer = null) {
   if (!row) return null;
-  return {
+  const out = {
     id: row.id,
     name: row.name,
     latitude: String(row.latitude),
@@ -39,6 +40,8 @@ function formatGeoConfig(row) {
     updated_by: row.updated_by,
     updated_at: row.updated_at
   };
+  if (viewer && viewer.role !== 'Admin' && viewer.role !== 'HR') delete out.updated_by;
+  return out;
 }
 
 // ----------------------------------------------------------------
@@ -70,7 +73,7 @@ router.get('/', authenticateToken, async (req, res) => {
       );
 
       if (allRows.length > 0) {
-        return res.json({ geoConfig: formatGeoConfig(allRows[0]) });
+        return res.json({ geoConfig: formatGeoConfig(allRows[0], req.user) });
       }
 
       // Default fallback if table is completely empty
@@ -86,7 +89,7 @@ router.get('/', authenticateToken, async (req, res) => {
       });
     }
 
-    res.json({ geoConfig: formatGeoConfig(rows[0]) });
+    res.json({ geoConfig: formatGeoConfig(rows[0], req.user) });
   } catch (err) {
     console.error('Error fetching geo config:', err);
     res.status(500).json({ error: 'Error fetching geo config.' });
@@ -185,8 +188,9 @@ router.put('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
 
     // Emit dedicated geofence configuration WebSocket event AFTER DB commit succeeds
     try {
+      // Broadcast to every role: strip the Admin/HR user id
       emitToAll('GEOFENCE_CONFIG_UPDATED', {
-        geoConfig: savedConfig
+        geoConfig: formatGeoConfig(savedRows[0], { role: 'Staff' })
       });
     } catch (wsErr) {
       console.error('[WEBSOCKET] Geofence config update emission error:', wsErr.message);

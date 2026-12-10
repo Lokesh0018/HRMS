@@ -90,7 +90,25 @@ export async function saveSubscription(userId, sub, meta = {}) {
      ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), p256dh = VALUES(p256dh), auth = VALUES(auth),
        device_name = COALESCE(VALUES(device_name), device_name), browser = COALESCE(VALUES(browser), browser), is_active = 1`,
     [userId, endpoint, hash, p256dh, auth, String(meta.deviceName || '').slice(0, 120) || null, String(meta.browser || '').slice(0, 60) || null]);
+  await trimDevices('push_subscriptions', userId, MAX_WEB_DEVICES_PER_USER);
   return { ok: true };
+}
+
+// Every notification is sent to every registered device of the user, so an account registering thousands of
+// (fake) subscriptions would turn each notification into thousands of outbound requests. Keep only the most
+// recently used devices per user; real people have a handful of browsers/phones.
+const MAX_WEB_DEVICES_PER_USER = Number(process.env.PUSH_MAX_WEB_DEVICES_PER_USER) || 15;
+const MAX_EXPO_DEVICES_PER_USER = Number(process.env.PUSH_MAX_EXPO_DEVICES_PER_USER) || 10;
+async function trimDevices(table, userId, keep) {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id FROM ${table} WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1000 OFFSET ?`,
+      [userId, keep]
+    );
+    if (rows.length) await pool.query(`DELETE FROM ${table} WHERE id IN (?)`, [rows.map((r) => r.id)]);
+  } catch (err) {
+    console.warn('[PUSH] device trim failed:', err.message);
+  }
 }
 
 /** Remove a device subscription — only if it belongs to `userId` (ownership check). */
@@ -151,6 +169,7 @@ export async function saveExpoDevice(userId, token, meta = {}) {
        device_name = COALESCE(VALUES(device_name), device_name), is_active = 1`,
     [userId, token.trim(), meta.platform ? String(meta.platform).slice(0, 20) : null, meta.deviceName ? String(meta.deviceName).slice(0, 120) : null]
   );
+  await trimDevices('expo_push_devices', userId, MAX_EXPO_DEVICES_PER_USER);
 }
 
 export async function removeExpoDevice(userId, token) {
@@ -187,6 +206,7 @@ async function sendExpoToUsers(userIds, msg) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(batch),
+        signal: AbortSignal.timeout(15000),
       });
       const json = await res.json().catch(() => ({}));
       const tickets = Array.isArray(json?.data) ? json.data : [];

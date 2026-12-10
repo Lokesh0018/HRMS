@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
+import { logAdminAction } from '../services/auditLogService.js';
 import { validateTextLength } from '../middleware/validation.js';
 import { createRateLimiter } from '../middleware/security.js';
 
@@ -47,7 +48,8 @@ import { notifyUsers, firstName } from '../services/pushService.js';
 const memoryStorage = multer.memoryStorage();
 const upload = multer({
   storage: memoryStorage,
-  limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
+  // Field caps stop one anonymous request holding hundreds of MB of form text in memory
+  limits: { fileSize: 10 * 1024 * 1024, files: 2, fields: 30, fieldSize: 64 * 1024, parts: 40, fieldNameSize: 100 }
 });
 
 const applicationUpload = upload.fields([
@@ -104,7 +106,12 @@ router.get('/public', async (req, res) => {
 router.get('/public/:jobId', async (req, res) => {
   try {
     const [jobs] = await pool.query(
-      `SELECT * FROM job_postings WHERE id = ? AND status = 'Active'`,
+      // Explicit public columns: SELECT * also returned created_by (the UUID of the Admin/HR who posted
+      // the job) to unauthenticated callers, and user ids are what the lockout/face endpoints take
+      `SELECT id, title, department, location, work_mode, experience, salary_range, type,
+              description, responsibilities, skills_required, eligibility, openings_count,
+              application_deadline, status, application_form_schema, created_at, updated_at
+       FROM job_postings WHERE id = ? AND status = 'Active'`,
       [req.params.jobId]
     );
 
@@ -192,11 +199,23 @@ function handleApplication(req, res, referral = null) {
     if (!candidateName || !candidateName.trim() || !email || !email.trim()) {
       return res.status(400).json({ error: 'Candidate Name and Email Address are required.' });
     }
+    // Unauthenticated input that lands in HR's inbox: bound every free-text field
+    const LIMITS = [['candidateName', 150, 'Name'], ['phone', 30, 'Phone'], ['currentCompany', 150, 'Current company'], ['coverNote', 5000, 'Cover note']];
+    for (const [k, max, label] of LIMITS) {
+      if (body[k] && String(body[k]).trim().length > max) {
+        return res.status(400).json({ error: `${label} must be ${max} characters or fewer.` });
+      }
+    }
+    if (customResponses !== undefined && customResponses !== null) {
+      const raw = typeof customResponses === 'string' ? customResponses : (() => { try { return JSON.stringify(customResponses); } catch { return ''; } })();
+      if (raw.length > 20000) return res.status(400).json({ error: 'Application answers are too long.' });
+    }
 
     if (!req.files || !req.files.resume || req.files.resume.length === 0) {
       return res.status(400).json({ error: 'Resume file (PDF, DOC, DOCX) is required.' });
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) || email.trim().length > 255) {
+    // Length check FIRST: this regex backtracks badly on long crafted input (40 KB froze the server ~28 s)
+    if (email.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
     const exp = parseExperienceYears(experienceYears);
@@ -215,6 +234,13 @@ function handleApplication(req, res, referral = null) {
         return res.status(400).json({ error: 'Portfolio link must be a valid http(s) URL of 500 characters or fewer.' });
       }
       portfolio = candidate;
+    }
+    // Disk-fill guard for the anonymous form (per-IP limits don't stop someone rotating IPs)
+    if (!referral) {
+      const [[daily]] = await pool.query('SELECT COUNT(*) AS n FROM job_applications WHERE created_at > DATE_SUB(NOW(), INTERVAL 1 DAY) AND referred_by IS NULL');
+      if (Number(daily.n) >= (Number(process.env.CAREERS_PUBLIC_DAILY_CAP) || 300)) {
+        return res.status(429).json({ error: 'We are receiving a very high number of applications. Please try again tomorrow.' });
+      }
     }
     let referralInfo = null;
     if (referral) {
@@ -660,7 +686,14 @@ router.put('/applications/:id/status', authenticateToken, requireRoles(['Admin',
 router.delete('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   const jobId = req.params.id;
   try {
+    // Snapshot before delete: job_applications (candidate records) cascade with the posting
+    const [[job]] = await pool.query('SELECT id, title, status, created_by, created_at FROM job_postings WHERE id = ?', [jobId]);
+    if (!job) return res.status(404).json({ error: 'Job opening not found.' });
+    const [[apps]] = await pool.query('SELECT COUNT(*) AS n FROM job_applications WHERE job_id = ?', [jobId]);
     await pool.query('DELETE FROM job_postings WHERE id = ?', [jobId]);
+    await logAdminAction(req, 'career.delete', 'job_posting', jobId, {
+      title: job.title, status: job.status, createdBy: job.created_by, createdAt: job.created_at, applicationsDeleted: Number(apps.n) || 0
+    });
     res.json({ message: 'Job opening deleted successfully.' });
   } catch (err) {
     console.error('[CAREERS] Error deleting job opening:', err.message); res.status(500).json({ error: 'Error deleting job opening.' });

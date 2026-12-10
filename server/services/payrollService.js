@@ -692,7 +692,7 @@ export async function generatePayroll(opts) {
   return withPayrollMonthLocks([opts.ym], () => generatePayrollUnlocked(opts));
 }
 
-async function generatePayrollUnlocked({ ym, actor, userIds = null, resetAdjustments = false, excludeUserId = null }) {
+async function generatePayrollUnlocked({ ym, actor, userIds = null, resetAdjustments = false, excludeUserId = null, useCurrentSalary = false }) {
   await ensurePayrollSchema();
   const policy = await getPolicy();
   const holidays = await holidaysFor(ym);
@@ -713,10 +713,19 @@ async function generatePayrollUnlocked({ ym, actor, userIds = null, resetAdjustm
 
     const emps = (await eligibleEmployees(ym, userIds)).filter((e) => e.id !== excludeUserId);
     if (userIds && !emps.length) { await conn.rollback(); return { error: 'No eligible employee found for this month.', code: 404 }; }
-    const [existing] = await conn.query('SELECT user_id, overrides FROM payroll_items WHERE run_id = ?', [run.id]);
+    const [existing] = await conn.query('SELECT user_id, overrides, structure FROM payroll_items WHERE run_id = ?', [run.id]);
     const prevOv = new Map(existing.map((x) => [x.user_id, parseJSON(x.overrides, {}) || {}]));
+    // Data-integrity guard: a month that is already over keeps the salary it was generated with. Otherwise any
+    // recalculation of a past month (attendance fix, leave decision, cascade from an earlier month) would silently
+    // re-price that month's already-issued payslip at TODAY's salary. Pass useCurrentSalary to re-price on purpose.
+    const pastMonth = ym < istTodayStr().slice(0, 7);
+    const prevStruct = new Map(existing.map((x) => [x.user_id, parseJSON(x.structure, null)]));
     let preserved = 0;
-    for (const e of emps) {
+    for (const e0 of emps) {
+      const snap = prevStruct.get(e0.id);
+      const e = (pastMonth && !useCurrentSalary && snap && snap.configured)
+        ? { ...e0, basic_pay: snap.basic_pay, hra: snap.hra, pf: snap.pf, other_allowances: snap.other_allowances, custom_components: JSON.stringify(snap.custom_components || []) }
+        : e0;
       const ov = resetAdjustments ? {} : (prevOv.get(e.id) || {});
       if (Object.keys(ov).length) preserved++;
       const it = await buildItem(e, ym, runPolicy, holidays, ov, run.id);
@@ -740,7 +749,7 @@ async function generatePayrollUnlocked({ ym, actor, userIds = null, resetAdjustm
     // Publish payslips to the employees' portal right away (email is sent by the route for changed ones)
     const [[freshRun]] = await conn.query('SELECT * FROM payroll_runs WHERE id = ?', [run.id]);
     const changed = await publishPayslips(conn, freshRun, emps.map((e) => e.id));
-    await audit(conn, { run, actor, field: 'generate', newV: { employees: emps.length, scope: userIds ? 'selected' : 'all', resetAdjustments, preserved, payslipsPublished: emps.length } });
+    await audit(conn, { run, actor, field: 'generate', newV: { employees: emps.length, scope: userIds ? 'selected' : 'all', resetAdjustments, preserved, payslipsPublished: emps.length, salarySource: pastMonth && !useCurrentSalary ? 'kept from previous generation' : 'current salary structure' } });
     await conn.commit();
     return { ok: true, count: emps.length, preserved, published: emps.map((e) => e.id), changed };
   } catch (err) {

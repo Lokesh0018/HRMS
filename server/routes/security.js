@@ -4,6 +4,7 @@ import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
+import { logAdminAction } from '../services/auditLogService.js';
 
 import { getTelegramConfig, verifyTelegramService, TELEGRAM_FEATURES, getTelegramLog, sendTelegramTestMessage } from '../services/telegramService.js';
 
@@ -149,6 +150,9 @@ router.post('/rebinding/:id/approve', authenticateToken, requireRoles(['Admin', 
     if (approveResult.affectedRows === 0) {
       return res.status(409).json({ error: 'This request is no longer pending.' });
     }
+    await logAdminAction(req, 'device_rebinding.approve', 'user', rebindReq.user_id, {
+      requestId: reqId, name: rebindReq.full_name, employeeId: rebindReq.employee_id, role: rebindReq.role
+    });
 
     // Synchronize active code on user record
     await pool.query(
@@ -211,6 +215,9 @@ router.post('/rebinding/:id/reject', authenticateToken, requireRoles(['Admin', '
        WHERE id = ?`,
       [req.user.id, reqId]
     );
+    if (reqRows.length > 0) {
+      await logAdminAction(req, 'device_rebinding.reject', 'user', reqRows[0].user_id, { requestId: reqId, previousStatus: reqRows[0].status });
+    }
 
     try {
       emitToRoles(['Admin', 'HR'], 'security:alerts_updated', { requestId: reqId, status: 'Rejected' });

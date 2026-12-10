@@ -1,7 +1,7 @@
 // =========================================================================
 // Migrate the HRMS database into a NEW optimized database (source is never modified).
 //
-//   node scripts/migrate-to-optimized-db.js --target <new_db_name> [--source <db>] [--replace-target]
+//   node scripts/migrate-to-optimized-db.js --target <new_db_name> [--source <db>] [--replace-target --confirm=<new_db_name>]
 //
 // What it does (all on the target only):
 //   1. CREATE DATABASE target; recreate every source table with its original definition
@@ -27,6 +27,10 @@ const ident = (s) => `\`${String(s).replace(/`/g, '``')}\``;
 if (!SOURCE || !TARGET) { console.error('Usage: --target <new_db> [--source <db>] [--replace-target]'); process.exit(1); }
 if (SOURCE === TARGET) { console.error('Target must differ from source.'); process.exit(1); }
 if (!/^[A-Za-z0-9_]{1,64}$/.test(TARGET)) { console.error('Target name may contain letters, digits and _ only.'); process.exit(1); }
+// --replace-target DROPs the target: never let it be the database the app is configured to use, and
+// require --confirm=<target> so a mistyped name can't wipe an unrelated database.
+if (REPLACE && TARGET === process.env.DB_NAME) { console.error(`Refusing: --target ${TARGET} is the app's configured DB_NAME; --replace-target would drop the live database.`); process.exit(1); }
+if (REPLACE && !args.includes(`--confirm=${TARGET}`)) { console.error(`--replace-target drops database ${TARGET}. Re-run with --confirm=${TARGET} to proceed.`); process.exit(1); }
 
 const conn = await mysql.createConnection({
   host: process.env.DB_HOST || 'localhost', port: Number(process.env.DB_PORT || 3306),

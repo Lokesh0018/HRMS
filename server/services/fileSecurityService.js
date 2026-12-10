@@ -14,23 +14,71 @@ export { UPLOAD_STORAGE_DIR };
 // ----------------------------------------------------------------
 // 1. MASTER ENCRYPTION KEY MANAGEMENT (AES-256-GCM)
 // ----------------------------------------------------------------
-// Derived securely from process.env.FILE_ENCRYPTION_KEY or JWT_SECRET
 const ENCRYPTION_ALGORITHM = 'aes-256-gcm';
 const MAGIC_HEADER = Buffer.from('SHME', 'utf8'); // 4 bytes: 0x53 0x48 0x4D 0x45
 const ENCRYPTION_VERSION = 0x01; // 1 byte
 const IV_LENGTH = 12; // 96 bits for GCM
 const AUTH_TAG_LENGTH = 16; // 128 bits for GCM
 
-function deriveMasterKey() {
-  const customKey = process.env.FILE_ENCRYPTION_KEY;
-  if (customKey && customKey.trim().length >= 32) {
-    return crypto.createHash('sha256').update(customKey.trim(), 'utf8').digest();
+// Key policy (data-loss protection — every stored file is unreadable without the right key):
+//   * Files are ENCRYPTED with the primary key: SHA-256(FILE_ENCRYPTION_KEY), FILE_ENCRYPTION_KEY >= 32 chars.
+//   * In production the server REFUSES TO START without a valid FILE_ENCRYPTION_KEY. It never silently
+//     derives the file key from JWT_SECRET there, because rotating JWT_SECRET would then make every
+//     uploaded document permanently undecryptable.
+//   * Files are DECRYPTED with a keyring: the primary key first, then legacy keys. AES-GCM authenticates,
+//     so trying a wrong key is detected (auth-tag failure) and the next key is tried; nothing is guessed.
+//     Legacy keys:
+//       - SHM_FILE_KEY_<JWT_SECRET> derived key: what builds without a valid FILE_ENCRYPTION_KEY used.
+//       - FILE_ENCRYPTION_LEGACY_KEYS: previous FILE_ENCRYPTION_KEY values (comma-separated) after a rotation.
+//       - FILE_ENCRYPTION_LEGACY_JWT_SECRETS: previous JWT_SECRET values (comma-separated), for files
+//         written while the key was derived from an old JWT_SECRET.
+//   * scripts/reencrypt-uploads.js reports which key every file needs and can re-encrypt everything
+//     under the primary key, removing any dependency on JWT_SECRET / old keys.
+const IS_PROD = process.env.NODE_ENV === 'production';
+const sha256Key = (s) => crypto.createHash('sha256').update(s, 'utf8').digest();
+const jwtDerivedKey = (secret) => sha256Key(`SHM_FILE_KEY_${secret}`);
+const splitList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+
+function resolveKeyring() {
+  const custom = (process.env.FILE_ENCRYPTION_KEY || '').trim();
+  let primary;
+  let primarySource;
+  if (custom.length >= 32) {
+    primary = sha256Key(custom);
+    primarySource = 'FILE_ENCRYPTION_KEY';
+  } else if (IS_PROD) {
+    throw new Error(
+      'FATAL: FILE_ENCRYPTION_KEY is ' + (custom ? `only ${custom.length} characters` : 'not set') + ' in production (32+ required). ' +
+      'Refusing to start rather than encrypting uploads with a key derived from JWT_SECRET (rotating JWT_SECRET would make ' +
+      'every stored document unreadable). Set FILE_ENCRYPTION_KEY (32+ random characters) in the Node.js app Environment ' +
+      'Variables and keep a copy somewhere safe. Files written earlier with the JWT_SECRET-derived key stay readable while ' +
+      'JWT_SECRET is unchanged; run scripts/reencrypt-uploads.js --apply to move them to the new key.'
+    );
+  } else {
+    primary = jwtDerivedKey(JWT_SECRET);
+    primarySource = 'JWT_SECRET (development fallback)';
+    console.warn('⚠️  [FILES] FILE_ENCRYPTION_KEY not set (or < 32 chars): uploads are encrypted with a key derived from JWT_SECRET. Development only.');
   }
-  // Deterministic fallback derived from server's JWT_SECRET using SHA-256
-  return crypto.createHash('sha256').update(`SHM_FILE_KEY_${JWT_SECRET}`, 'utf8').digest();
+
+  const candidates = [
+    { key: primary, source: primarySource },
+    { key: jwtDerivedKey(JWT_SECRET), source: 'legacy: derived from current JWT_SECRET' },
+    ...splitList(process.env.FILE_ENCRYPTION_LEGACY_KEYS).map((k, i) => ({ key: sha256Key(k), source: `legacy: FILE_ENCRYPTION_LEGACY_KEYS[${i}]` })),
+    ...splitList(process.env.FILE_ENCRYPTION_LEGACY_JWT_SECRETS).map((k, i) => ({ key: jwtDerivedKey(k), source: `legacy: FILE_ENCRYPTION_LEGACY_JWT_SECRETS[${i}]` }))
+  ];
+  const seen = new Set();
+  const ring = candidates.filter(({ key }) => {
+    const id = key.toString('hex');
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  return ring;
 }
 
-const MASTER_KEY = deriveMasterKey();
+const KEYRING = resolveKeyring();
+const MASTER_KEY = KEYRING[0].key;
+export const FILE_KEY_SOURCE = KEYRING[0].source;
 
 // ----------------------------------------------------------------
 // 2. ENCRYPT & DECRYPT AT REST
@@ -83,18 +131,26 @@ export function decryptFileBuffer(fileBuffer) {
   const authTag = fileBuffer.subarray(5 + IV_LENGTH, 5 + IV_LENGTH + AUTH_TAG_LENGTH);
   const ciphertext = fileBuffer.subarray(5 + IV_LENGTH + AUTH_TAG_LENGTH);
 
-  const decipher = crypto.createDecipheriv(ENCRYPTION_ALGORITHM, MASTER_KEY, iv);
-  decipher.setAuthTag(authTag);
-
-  try {
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    return {
-      buffer: decrypted,
-      isLegacyPlaintext: false
-    };
-  } catch {
-    throw new Error('File integrity check failed: Ciphertext tampered or invalid encryption key.');
+  // Primary key first, then legacy keys (GCM auth tag tells us reliably whether a key is the right one)
+  for (let i = 0; i < KEYRING.length; i++) {
+    try {
+      const decipher = crypto.createDecipheriv(ENCRYPTION_ALGORITHM, KEYRING[i].key, iv);
+      decipher.setAuthTag(authTag);
+      const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+      return {
+        buffer: decrypted,
+        isLegacyPlaintext: false,
+        keyIndex: i,
+        keySource: KEYRING[i].source
+      };
+    } catch { /* wrong key or tampered: try the next key */ }
   }
+  const err = new Error(
+    'File integrity check failed: the file was tampered with, or it was encrypted with a key that is not configured ' +
+    '(FILE_ENCRYPTION_KEY changed? add the old value to FILE_ENCRYPTION_LEGACY_KEYS, or the old JWT_SECRET to FILE_ENCRYPTION_LEGACY_JWT_SECRETS).'
+  );
+  err.code = 'FILE_KEY_MISMATCH';
+  throw err;
 }
 
 // ----------------------------------------------------------------
@@ -452,6 +508,75 @@ export async function prepareUploadStorage() {
     }
   }
   if (imported) console.log(`[STORAGE] imported and encrypted ${imported} file(s)`);
+}
+
+// ----------------------------------------------------------------
+// 6c. KEY HEALTH: which key does each stored file need?
+// ----------------------------------------------------------------
+async function listFilesRecursive(dir, out = []) {
+  let entries;
+  try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) await listFilesRecursive(p, out);
+    else if (e.isFile()) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Scans stored uploads and reports, per file, whether it is plaintext, readable with the primary key,
+ * readable only with a legacy key (e.g. derived from JWT_SECRET), or not readable with any configured key.
+ * Read-only. `limit` caps how many files are read (boot check); `onFile(file, info, plainBuffer)` lets the
+ * re-encryption script act on each file.
+ */
+export async function scanStoredFileKeys({ limit = Infinity, onFile = null } = {}) {
+  const files = await listFilesRecursive(UPLOAD_STORAGE_DIR);
+  const summary = { total: files.length, scanned: 0, plaintext: 0, primary: 0, legacy: 0, undecryptable: 0, bySource: {}, legacyFiles: [], undecryptableFiles: [] };
+  for (const file of files) {
+    if (summary.scanned >= limit) break;
+    let buf;
+    try { buf = await fs.promises.readFile(file); } catch { continue; }
+    summary.scanned++;
+    const rel = path.relative(UPLOAD_STORAGE_DIR, file);
+    let info;
+    let plain = null;
+    try {
+      const out = decryptFileBuffer(buf);
+      plain = out.buffer;
+      if (out.isLegacyPlaintext) info = { status: 'plaintext' };
+      else info = { status: out.keyIndex === 0 ? 'primary' : 'legacy', keySource: out.keySource };
+    } catch (err) {
+      info = { status: 'undecryptable', error: err.message };
+    }
+    summary[info.status]++;
+    if (info.keySource) summary.bySource[info.keySource] = (summary.bySource[info.keySource] || 0) + 1;
+    if (info.status === 'legacy') summary.legacyFiles.push(rel);
+    if (info.status === 'undecryptable') summary.undecryptableFiles.push(rel);
+    if (onFile) await onFile(file, info, plain);
+  }
+  return summary;
+}
+
+/** Boot-time warning only (never modifies files): catches a changed/missing key before users notice. */
+export async function checkStoredFileKeysOnBoot({ limit = 100 } = {}) {
+  try {
+    const s = await scanStoredFileKeys({ limit });
+    if (!s.scanned) return s;
+    console.log(`[FILES] key check (${FILE_KEY_SOURCE}): ${s.scanned}/${s.total} file(s) checked — primary ${s.primary}, legacy ${s.legacy}, plaintext ${s.plaintext}, unreadable ${s.undecryptable}`);
+    if (s.legacy) {
+      console.warn(`⚠️  [FILES] ${s.legacy} file(s) only decrypt with a legacy key (${Object.keys(s.bySource).filter((k) => k.startsWith('legacy')).join('; ')}). ` +
+        'Do NOT rotate JWT_SECRET / FILE_ENCRYPTION_KEY until you run: node scripts/reencrypt-uploads.js --apply');
+    }
+    if (s.undecryptable) {
+      console.error(`❌ [FILES] ${s.undecryptable} stored file(s) cannot be decrypted with any configured key (e.g. ${s.undecryptableFiles.slice(0, 3).join(', ')}). ` +
+        'If FILE_ENCRYPTION_KEY or JWT_SECRET was changed, put the old value in FILE_ENCRYPTION_LEGACY_KEYS / FILE_ENCRYPTION_LEGACY_JWT_SECRETS. Do not delete these files.');
+    }
+    return s;
+  } catch (err) {
+    console.warn('[FILES] key check skipped:', err.message);
+    return null;
+  }
 }
 
 // ----------------------------------------------------------------

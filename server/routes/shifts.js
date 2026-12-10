@@ -3,6 +3,7 @@ import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { emitToRoles, emitToUser } from '../services/websocketService.js';
+import { logAdminAction } from '../services/auditLogService.js';
 import {
   ensureShiftTablesExist,
   getActiveShiftForUser,
@@ -355,6 +356,8 @@ router.delete('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (r
     // Delete assignments and shift
     await pool.query('DELETE FROM shift_assignments WHERE shift_id = ?', [shiftId]);
     await pool.query('DELETE FROM shifts WHERE id = ?', [shiftId]);
+    const { id: _sid, ...shiftSnapshot } = existing[0];
+    await logAdminAction(req, 'shift.delete', 'shift', shiftId, { shift: shiftSnapshot, assignmentsRemoved: assignedUsers.length, userIds: assignedUsers.map((u) => u.user_id) });
 
     for (const u of assignedUsers) {
       emitToUser(u.user_id, 'shift:unassigned', { shiftId });

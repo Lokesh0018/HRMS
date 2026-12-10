@@ -204,6 +204,8 @@ export default function Profile() {
   const [showIfsc, setShowIfsc] = useState(false);
   const [isAccountFocused, setIsAccountFocused] = useState(false);
   const [isIfscFocused, setIsIfscFocused] = useState(false);
+  // Changing the salary account requires the current password (server-enforced)
+  const [bankPassword, setBankPassword] = useState('');
 
   // Helper functions for masking sensitive banking information on display
   const maskBankAccount = (acc) => {
@@ -333,9 +335,7 @@ export default function Profile() {
       form.append('currentAddress', formData.currentAddress || displayUser.current_address || '');
       form.append('permanentAddress', formData.permanentAddress || displayUser.permanent_address || '');
       form.append('designation', formData.designation || displayUser.designation || '');
-      form.append('bankAccountNo', formData.bankAccountNo || '');
-      form.append('ifscCode', formData.ifscCode || '');
-      form.append('bankBranch', formData.bankBranch || '');
+      // Bank details are left out: the server keeps them, and changing them needs the current password
       form.append('avatar', croppedFile);
 
       const res = await api.put('/profile', form);
@@ -417,10 +417,16 @@ export default function Profile() {
       }
     }
 
+    if (bankDetailsChanged && !bankPassword) {
+      showMsg('error', 'Enter your current password to change bank details.');
+      return false;
+    }
+
     setLoading(true);
 
     try {
       const form = new FormData();
+      if (bankDetailsChanged) form.append('currentPassword', bankPassword);
       form.append('fullName', formData.fullName);
       form.append('phone', formData.phone);
       form.append('countryCode', formData.countryCode || '+91');
@@ -458,6 +464,7 @@ export default function Profile() {
         setAvatarPreview(res.user.avatar_url || null);
       }
       setAvatarFile(null);
+      setBankPassword('');
       refreshUser();
       return true;
     } catch (err) {
@@ -511,6 +518,12 @@ export default function Profile() {
   };
 
   const displayUser = profileData || user;
+  const sameVal = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
+  const bankDetailsChanged = Boolean(displayUser) && (
+    !sameVal(formData.bankAccountNo, displayUser.bank_account_no)
+    || !sameVal(formData.ifscCode, displayUser.ifsc_code)
+    || !sameVal(formData.bankBranch, displayUser.bank_branch)
+  );
 
   // Escape key listener for Edit Profile modal
   useEffect(() => {
@@ -1223,6 +1236,28 @@ export default function Profile() {
                       />
                     </div>
                   </div>
+
+                  {bankDetailsChanged && (
+                    <div className="min-w-0 md:max-w-sm">
+                      <label htmlFor="pf-bank-password" className="mb-1.5 block text-[13px] font-medium text-ink-2">
+                        Current password <span className="text-danger-600" aria-hidden="true">*</span>
+                      </label>
+                      <input
+                        id="pf-bank-password"
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        value={bankPassword}
+                        onChange={(e) => setBankPassword(e.target.value)}
+                        placeholder="Confirm it's you"
+                        aria-describedby="pf-bank-password-hint"
+                        className={inputCls}
+                      />
+                      <p id="pf-bank-password-hint" className="mt-1.5 text-xs text-ink-3">
+                        Required to change where your salary is paid. You'll get an email confirming the change.
+                      </p>
+                    </div>
+                  )}
                 </fieldset>
               </CardBody>
 

@@ -60,6 +60,9 @@ server/database/backups/
 # Temporary demo seed (see server/scripts/seed-demo-activity.js)
 server/.demo-seed-manifest.json
 server/.demo-*.json
-ref.html.admin-seed.json
+ref.html
+.admin-seed.json
+**/.admin-seed.json
+server/.demo-employees-manifest.json
 server/.admin-seed.json
 hrms-server.zip

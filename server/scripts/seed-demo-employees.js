@@ -20,6 +20,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import bcrypt from 'bcryptjs';
 import pool from '../config/db.js';
+import { dbIdentity } from './_guard.js';
 import { ensureLeaveSchema, allocateForMonth, decideLeave, adjustBalance, countLeaveDays } from '../services/leaveService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,7 +62,7 @@ const monthsFrom = (startYmd, endYm) => {
 };
 const istToday = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 
-const manifest = { createdAt: new Date().toISOString(), users: [], note: 'Deleting these users cascades to their leave, payroll, attendance, tasks, rewards and bank rows.' };
+const manifest = { createdAt: new Date().toISOString(), ...dbIdentity(), users: [], note: 'Deleting these users cascades to their leave, payroll, attendance, tasks, rewards and bank rows.' };
 const ids = {};
 
 try {

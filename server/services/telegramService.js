@@ -50,7 +50,19 @@ function redactToken(text) {
 /**
  * Verifies Telegram Bot connectivity safely without exposing tokens
  */
-export async function verifyTelegramService() {
+// getMe is reachable from the public health endpoint: cache the result briefly so it can't be used to
+// flood the Telegram API with this bot's token (which could get the bot rate-limited).
+const VERIFY_CACHE_MS = 60 * 1000;
+let verifyCache = null; // { at, promise }
+export function verifyTelegramService() {
+  const now = Date.now();
+  if (verifyCache && now - verifyCache.at < VERIFY_CACHE_MS) return verifyCache.promise;
+  const promise = verifyTelegramServiceUncached();
+  verifyCache = { at: now, promise };
+  return promise;
+}
+
+async function verifyTelegramServiceUncached() {
   const config = getTelegramConfig();
   if (!config.token) {
     return {
@@ -181,6 +193,28 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;');
 }
 
+// ---- Outbound alert guard (in-memory) ----
+// The same alert (same event, employee and code) repeated within a few seconds is delivered once, and the
+// bot sends at most TELEGRAM_MAX_ALERTS_PER_HOUR alerts per hour, so no request loop can flood admin chats
+// or get the bot rate-limited by Telegram. Real security events are a handful per day.
+const TELEGRAM_MAX_ALERTS_PER_HOUR = Number(process.env.TELEGRAM_MAX_ALERTS_PER_HOUR) || 200;
+const TELEGRAM_DEDUPE_MS = 20 * 1000;
+const recentAlerts = new Map(); // signature -> sentAt
+let alertTimes = [];
+function telegramAlertGate({ eventType, employeeId, employeeEmail, overrideCode, reason }) {
+  const now = Date.now();
+  alertTimes = alertTimes.filter((t) => now - t < 60 * 60 * 1000);
+  for (const [k, t] of recentAlerts) if (now - t > TELEGRAM_DEDUPE_MS) recentAlerts.delete(k);
+  const sig = [eventType, employeeId, employeeEmail, overrideCode, String(reason || '').slice(0, 200)].join('|');
+  if (recentAlerts.has(sig)) return { reason: 'identical alert sent seconds ago', result: { success: true, deduplicated: true, results: [] } };
+  if (alertTimes.length >= TELEGRAM_MAX_ALERTS_PER_HOUR) {
+    return { reason: `hourly cap of ${TELEGRAM_MAX_ALERTS_PER_HOUR} alerts reached`, result: { success: false, reason: 'Rate limited', results: [] } };
+  }
+  recentAlerts.set(sig, now);
+  alertTimes.push(now);
+  return null;
+}
+
 /**
  * Dispatches simultaneous direct Telegram messages to all Admin/HR Chat IDs
  */
@@ -202,6 +236,15 @@ export async function sendTelegramSecurityAlert({
     console.warn('⚠️ [TELEGRAM SERVICE]: No bot token or admin chat IDs configured in environment variables.');
     await logTelegramAlert({ employeeName, employeeEmail, employeeId, eventType, reason, overrideCode, error: 'Configuration missing' });
     return { success: false, reason: 'Configuration missing' };
+  }
+
+  const gate = telegramAlertGate({ eventType, employeeId, employeeEmail, overrideCode, reason });
+  if (gate) {
+    console.warn(`⚠️ [TELEGRAM THROTTLED]: ${gate.reason}`);
+    if (!gate.result.deduplicated) {
+      await logTelegramAlert({ employeeName, employeeEmail, employeeId, eventType, reason, overrideCode, error: 'Throttled: ' + gate.reason });
+    }
+    return gate.result;
   }
 
   const timestamp = new Date().toLocaleString('en-US', {

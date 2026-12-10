@@ -26,7 +26,7 @@ import requestRoutes from './routes/requests.js';
 import biometricsRoutes from './routes/biometrics.js';
 import shiftRoutes from './routes/shifts.js';
 
-import { securityHeaders, scrubSensitiveResponse } from './middleware/security.js';
+import { securityHeaders, scrubSensitiveResponse, apiFloodLimiter, heavyBodyGuard, createRateLimiter } from './middleware/security.js';
 import { resolveSessionUser } from './middleware/auth.js';
 import { verifyEmailService } from './services/emailService.js';
 import { verifyTelegramService } from './services/telegramService.js';
@@ -36,11 +36,12 @@ import { checkAndDispatchPendingOnboardingReminders } from './services/onboardin
 import { runMonthlyAllocation } from './services/leaveService.js';
 import { scheduleJob, getSchedulerStatus, stopAllJobs } from './services/scheduler.js';
 import { initDailyPunchTable } from './services/dailyPunchPhotoService.js';
-import { prepareUploadStorage } from './services/fileSecurityService.js';
+import { prepareUploadStorage, checkStoredFileKeysOnBoot } from './services/fileSecurityService.js';
 import { ensureShiftTablesExist } from './services/shiftService.js';
 import { initWebSocketServer } from './services/websocketService.js';
 import { runAdminSeedBootstrap } from './seedAdminBootstrap.js';
 import { runDbStructureBootstrap } from './dbStructureBootstrap.js';
+import { ensureAdminAuditTable } from './services/auditLogService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -174,8 +175,27 @@ app.use(cors({
 }));
 
 app.use(cookieParser());
-app.use(express.json({ limit: '20mb' }));
-app.use(express.urlencoded({ extended: true, limit: '20mb' }));
+
+// Coarse per-IP ceiling for the API (single-host floods); route limiters still apply on top
+app.use('/api', apiFloodLimiter);
+
+// Cap the memory held by large bodies being received in parallel (uploads, base64 face frames)
+app.use(heavyBodyGuard);
+
+// Body size limits: only the routes that post base64 camera frames need a large JSON body
+// (3-4 JPEG frames of ~640x480, well under 10 MB). Everything else is a small form: 1 MB.
+// body-parser skips requests already parsed, so the larger parser must be registered first.
+const LARGE_JSON_PATHS = [
+  '/api/attendance/check-in',
+  '/api/attendance/check-out',
+  '/api/biometrics/enroll',
+  '/api/biometrics/verify-face',
+  '/api/auth/verify-concurrent-face',
+  '/api/auth/verify-rebinding-face'
+];
+app.use(LARGE_JSON_PATHS, express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb', parameterLimit: 500 }));
 
 // Uploads directory (persistent across deploys on Hostinger) is created by config/storage.js
 
@@ -195,7 +215,9 @@ app.get('/api/health', (req, res) => {
 
 // Services diagnostic endpoint. Anonymous callers get only up/down flags; full details (provider error text,
 // bot identity, scheduler runs) are limited to a signed-in Admin/HR session to avoid information disclosure.
-app.get('/api/health/services', async (req, res) => {
+// Each call probes SMTP + Telegram (results are cached for a minute in the services); still cap it per IP
+const healthServicesLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'Too many health checks. Please wait a minute.' });
+app.get('/api/health/services', healthServicesLimiter, async (req, res) => {
   const session = req.cookies?.shm_session ? await resolveSessionUser(req.cookies.shm_session).catch(() => ({})) : {};
   const isPrivileged = ['Admin', 'HR'].includes(session.user?.role);
   const [emailStatus, telegramStatus] = await Promise.all([
@@ -262,6 +284,9 @@ app.use((err, req, res, next) => {
   }
   // Only client errors that are explicitly safe to show (body-parser 4xx, upload rejections) echo their message;
   // anything else goes to the sanitized handler below so DB/internal error text never reaches the client.
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'The request is too large. Please send a smaller file or shorter text.' });
+  }
   if (err && (err.expose || (err.status >= 400 && err.status < 500))) {
     return res.status(err.status || 400).json({ error: err.message || 'Request error' });
   }
@@ -344,9 +369,13 @@ const server = app.listen(PORT, HOST, async () => {
 
   // Persistent uploads: recover files left in earlier build folders, encrypt any pending imports.
   try { await prepareUploadStorage(); } catch (e) { console.error('[STORAGE] prepare error:', e.message); }
+  // Read-only: warn loudly if stored files need a legacy key or cannot be decrypted (key changed/missing)
+  checkStoredFileKeysOnBoot().catch(() => {});
 
   await initDailyPunchTable();
   await ensureShiftTablesExist();
+  // Append-only audit trail for destructive / sensitive Admin & HR actions
+  try { await ensureAdminAuditTable(); } catch (e) { console.error('[AUDIT] table init error:', e.message); }
 
   // Idempotent DB structure sync (unique employee_id key, drop attendance audit columns).
   try { await runDbStructureBootstrap(); } catch (e) { console.error('[DB] structure bootstrap error:', e.message); }

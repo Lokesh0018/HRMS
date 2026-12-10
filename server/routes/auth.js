@@ -153,6 +153,25 @@ async function isChallengeEligible(user, db = pool) {
   return true;
 }
 
+/**
+ * A new-device binding challenge exists only after a password-verified sign-in (or a live session) was
+ * refused on THIS device: login / authenticateToken record an unresolved DEVICE_MISMATCH alert for it.
+ * Without this, the unauthenticated face/code endpoints let anyone who knows a userId (leaderboards list
+ * them) and has a photo of the person (avatars) lock the account and open a rebinding request for their machine.
+ */
+const DEVICE_CHALLENGE_WINDOW_HOURS = 24;
+async function hasDeviceMismatchChallenge(user, clientDevice) {
+  if (!user || !clientDevice || clientDevice === 'unknown-device') return false;
+  const [rows] = await pool.query(
+    `SELECT 1 FROM security_alerts
+     WHERE user_id = ? AND event_type = 'DEVICE_MISMATCH' AND is_resolved = 0 AND attempted_device = ?
+       AND created_at > DATE_SUB(NOW(), INTERVAL ? HOUR)
+     LIMIT 1`,
+    [user.id, clientDevice, DEVICE_CHALLENGE_WINDOW_HOURS]
+  );
+  return rows.length > 0;
+}
+
 export const getClientDeviceFingerprint = (req) => {
   return (
     String(req.headers['x-device-fingerprint'] || '').trim() ||
@@ -265,7 +284,16 @@ async function getUserEnrolledEmbedding(userId) {
 // ----------------------------------------------------------------
 // 1. POST /api/auth/login
 // ----------------------------------------------------------------
+// Login CSRF guard: a cross-site <form> can only send "simple" bodies (urlencoded / multipart / text/plain)
+// and cannot add custom headers, so refuse that combination (the SPA and mobile app send JSON).
+const isCrossSiteFormPost = (req) =>
+  Boolean(req.is(['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'])) &&
+  req.headers['x-requested-with'] !== 'XMLHttpRequest' && !req.headers['x-device-fingerprint'];
+
 router.post('/login', authRateLimiter, async (req, res) => {
+  if (isCrossSiteFormPost(req)) {
+    return res.status(415).json({ error: 'Unsupported request format.' });
+  }
   const { identifier, password } = req.body;
   const clientIp = getClientIp(req);
   const clientDevice = getClientDeviceFingerprint(req);
@@ -329,6 +357,18 @@ router.post('/login', authRateLimiter, async (req, res) => {
 
     // Check Lockout: Non-privileged users cannot bypass a biometric/security lockout via password login
     if (user.status === 'Locked' && !isPrivileged) {
+      // Password verified on an unrecognized device while locked: record the device challenge so this machine
+      // may start the Face ID rebinding flow (verify-rebinding-face only accepts devices recorded this way)
+      const lockedBound = user.bound_device_fingerprint ? String(user.bound_device_fingerprint).trim() : '';
+      if (lockedBound && clientDevice !== 'unknown-device' && lockedBound !== String(clientDevice || '').trim() && !(await hasDeviceMismatchChallenge(user, clientDevice))) {
+        try {
+          await pool.query(
+            'INSERT INTO security_alerts (user_id, event_type, reason, attempted_ip, attempted_device) VALUES (?, ?, ?, ?, ?)',
+            [user.id, 'DEVICE_MISMATCH', `Unrecognized device sign-in while locked [${String(clientDevice).slice(0, 10)}...].`, clientIp, clientDevice]
+          );
+        } catch { /* best-effort; failure is non-fatal */ }
+      }
+
       const [alertRows] = await pool.query(
         `SELECT event_type, reason FROM security_alerts 
          WHERE user_id = ? AND is_resolved = 0 
@@ -728,6 +768,12 @@ router.post('/verify-concurrent-face', unlockOverrideRateLimiter, async (req, re
       return res.status(403).json({ verified: false, error: NO_CHALLENGE_ERROR });
     }
     const user = uRows[0];
+
+    // Only accounts ALREADY in a lockout challenge (geofence / registered-device lock). Without this, anyone
+    // with a userId and a photo could lock an Active account (HR has no device check) and trigger code mails.
+    if (!(await isChallengeEligible(user))) {
+      return res.status(403).json({ verified: false, error: NO_CHALLENGE_ERROR });
+    }
 
     // Verify machine is registered device
     if (user.role !== 'Admin' && user.role !== 'HR') {
@@ -1203,6 +1249,11 @@ router.post('/verify-rebinding-face', unlockOverrideRateLimiter, async (req, res
     }
     const user = uRows[0];
 
+    // Only after a password-verified sign-in was refused on THIS device (see hasDeviceMismatchChallenge)
+    if (!(await hasDeviceMismatchChallenge(user, clientDevice))) {
+      return res.status(403).json({ verified: false, error: NO_CHALLENGE_ERROR });
+    }
+
     // 1. Retrieve enrolled 128D Face Embedding
     const storedEmbedding = await getUserEnrolledEmbedding(user.id);
     if (!storedEmbedding) {
@@ -1598,6 +1649,13 @@ router.post('/confirm-rebinding', unlockOverrideRateLimiter, async (req, res) =>
         error: 'No active device rebinding request found. Please complete Face Verification first.'
       });
     }
+    // Code-only binding (no Face ID request) is limited to a device that was actually refused after a
+    // password-verified sign-in, so a leaked/guessed code alone cannot bind an arbitrary machine
+    if (!activeReq && !(await hasDeviceMismatchChallenge(user, clientDevice))) {
+      return res.status(403).json({
+        error: 'No active device rebinding request found. Please sign in on this device first.'
+      });
+    }
 
     if (activeReq && activeReq.requested_device && activeReq.requested_device !== 'unknown-device'
         && clientDevice !== 'unknown-device' && activeReq.requested_device !== clientDevice) {
@@ -1951,6 +2009,7 @@ router.post('/logout', authenticateToken, async (req, res) => {
 // ----------------------------------------------------------------
 const RESET_OTP_TTL_MINUTES = 10;
 const RESET_OTP_MAX_ATTEMPTS = 5;
+const RESET_OTP_MAX_PER_DAY = 6;
 const RESET_TOKEN_TTL_MINUTES = 10;
 
 // Keyed hash so a leaked table row can't be brute-forced offline without the server secret
@@ -1981,6 +2040,16 @@ router.post('/forgot-password', forgotPasswordRateLimiter, async (req, res) => {
         error: 'No account is registered with this email. Check the address or contact HR.',
         accountNotFound: true
       });
+    }
+
+    // Persistent per-ACCOUNT cap on fresh codes (each code allows RESET_OTP_MAX_ATTEMPTS guesses). The
+    // in-memory limiter is keyed by the typed identifier, so email + username + a restart would multiply it.
+    const [[recent]] = await pool.query(
+      'SELECT COUNT(*) AS n FROM password_reset_otps WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 DAY)',
+      [user.id]
+    );
+    if (Number(recent?.n) >= RESET_OTP_MAX_PER_DAY) {
+      return res.status(429).json({ error: 'Too many password reset requests for this account. Please try again tomorrow or contact HR.' });
     }
 
     // Only one live code per user

@@ -5,6 +5,7 @@ import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { validateTextLength } from '../middleware/validation.js';
+import { createUserActionLimiter } from '../middleware/security.js';
 import { sendTaskAssignedEmail, sendReportSubmittedEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
@@ -28,14 +29,22 @@ const router = express.Router();
   }
 })();
 
-// Ensure DB column supports all state transitions
+// Ensure DB column supports all state transitions. Runs on every boot, so it only ever WIDENS the ENUM
+// (existing values are kept) and only when a required value is missing: an unconditional MODIFY with a
+// shorter list would silently blank/truncate task statuses that are not in it.
 (async () => {
   try {
-    await pool.query(`
-      ALTER TABLE tasks 
-      MODIFY COLUMN status ENUM('Assigned', 'In Progress', 'Under Review', 'Approved', 'Pending', 'Completed') 
-      NOT NULL DEFAULT 'Assigned'
-    `);
+    const REQUIRED = ['Assigned', 'In Progress', 'Under Review', 'Approved', 'Pending', 'Completed'];
+    const [cols] = await pool.query("SHOW COLUMNS FROM tasks LIKE 'status'");
+    if (!cols.length) return;
+    const m = /^enum\((.*)\)$/i.exec(String(cols[0].Type));
+    if (!m) return; // not an ENUM (e.g. VARCHAR): already accepts every status
+    const existing = [...m[1].matchAll(/'((?:[^']|'')*)'/g)].map((x) => x[1].replace(/''/g, "'"));
+    const missing = REQUIRED.filter((v) => !existing.includes(v));
+    if (!missing.length) return;
+    const all = [...existing, ...missing].map((v) => pool.escape(v)).join(', ');
+    await pool.query(`ALTER TABLE tasks MODIFY COLUMN status ENUM(${all}) NOT NULL DEFAULT 'Assigned'`);
+    console.log(`[tasks] Added task status value(s): ${missing.join(', ')}`);
   } catch {
     // Silently ignore if table not initialized yet
   }
@@ -365,7 +374,18 @@ router.put('/:id/status', authenticateToken, async (req, res) => {
 // 5. POST /api/tasks/:id/report
 // Submit task report -> Sets status to 'Under Review' (NO performance points added!)
 // ----------------------------------------------------------------
-router.post('/:id/report', authenticateToken, async (req, res) => {
+// Each report emails + pushes every Admin/HR reviewer: cap successful submissions per user (burst + daily).
+// Far above real use (a few reports a day), it only stops one account from flooding reviewers.
+const reportBurstLimiter = createUserActionLimiter({
+  name: 'task-report-burst', windowMs: 10 * 60 * 1000, max: 15,
+  message: 'You have submitted several reports in the last few minutes. Please wait a little before submitting another.'
+});
+const reportDailyLimiter = createUserActionLimiter({
+  name: 'task-report-day', windowMs: 24 * 60 * 60 * 1000, max: 60,
+  message: 'Daily report limit reached. Please contact your admin if you need to submit more today.'
+});
+
+router.post('/:id/report', authenticateToken, reportBurstLimiter, reportDailyLimiter, async (req, res) => {
   const taskId = req.params.id;
   const { reportText } = req.body;
   const userId = req.user.id;

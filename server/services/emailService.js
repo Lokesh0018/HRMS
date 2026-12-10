@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -148,7 +149,19 @@ export function getTransporter() {
 /**
  * Verifies SMTP connection safely without exposing secrets
  */
-export async function verifyEmailService() {
+// Verification opens a fresh SMTP connection + AUTH. It is reachable from the public health endpoint, so cache
+// the result briefly: repeated calls must not hammer the mail server (and risk the account being blocked).
+const VERIFY_CACHE_MS = 60 * 1000;
+let verifyCache = null; // { at, promise }
+export function verifyEmailService() {
+  const now = Date.now();
+  if (verifyCache && now - verifyCache.at < VERIFY_CACHE_MS) return verifyCache.promise;
+  const promise = verifyEmailServiceUncached();
+  verifyCache = { at: now, promise };
+  return promise;
+}
+
+async function verifyEmailServiceUncached() {
   const config = getSmtpConfig();
   if (!config.isConfigured) {
     return {
@@ -180,6 +193,56 @@ export async function verifyEmailService() {
   }
 }
 
+// ---- Outbound email guard (in-memory; resets on restart) ----
+// Limits are far above what a 50-200 person company sends, so they only bite during abuse.
+const EMAIL_MAX_PER_RECIPIENT_PER_HOUR = Number(process.env.EMAIL_MAX_PER_RECIPIENT_PER_HOUR) || 200;
+const EMAIL_MAX_PER_HOUR = Number(process.env.EMAIL_MAX_PER_HOUR) || 2000;
+const EMAIL_DEDUPE_MS = 20 * 1000; // below the 30 s resend cooldown, so a deliberate resend still goes out
+const HOUR_MS = 60 * 60 * 1000;
+const recipientSends = new Map(); // address -> timestamps[] (last hour)
+const recentMessages = new Map(); // hash(to|subject|body) -> sentAt
+let globalSends = []; // timestamps (last hour)
+
+function pruneEmailGuard(now) {
+  globalSends = globalSends.filter((t) => now - t < HOUR_MS);
+  for (const [addr, list] of recipientSends) {
+    const kept = list.filter((t) => now - t < HOUR_MS);
+    if (kept.length) recipientSends.set(addr, kept); else recipientSends.delete(addr);
+  }
+  for (const [k, t] of recentMessages) if (now - t > EMAIL_DEDUPE_MS) recentMessages.delete(k);
+}
+
+function applyOutboundEmailGuard(to, subject, html, text) {
+  const now = Date.now();
+  pruneEmailGuard(now);
+  const list = (Array.isArray(to) ? to : String(to || '').split(','))
+    .map((a) => String(a || '').trim())
+    .filter(Boolean);
+
+  const digest = crypto.createHash('sha256')
+    .update(`${list.map((a) => a.toLowerCase()).sort().join(',')}|${subject}|${html || text || ''}`)
+    .digest('hex');
+  if (recentMessages.has(digest)) {
+    return { skip: true, reason: 'identical message sent seconds ago', result: { success: true, deduplicated: true, subject } };
+  }
+  if (globalSends.length >= EMAIL_MAX_PER_HOUR) {
+    return { skip: true, reason: `hourly cap of ${EMAIL_MAX_PER_HOUR} emails reached`, result: { success: false, error: 'Email sending is temporarily rate-limited.' } };
+  }
+  const allowed = list.filter((addr) => (recipientSends.get(addr.toLowerCase())?.length || 0) < EMAIL_MAX_PER_RECIPIENT_PER_HOUR);
+  if (!allowed.length) {
+    return { skip: true, reason: 'all recipients reached their hourly cap', result: { success: false, error: 'Email sending is temporarily rate-limited for this recipient.' } };
+  }
+  recentMessages.set(digest, now);
+  globalSends.push(now);
+  for (const addr of allowed) {
+    const key = addr.toLowerCase();
+    const arr = recipientSends.get(key) || [];
+    arr.push(now);
+    recipientSends.set(key, arr);
+  }
+  return { skip: false, to: Array.isArray(to) ? allowed : allowed.join(', ') };
+}
+
 /**
  * Generic Mail Dispatcher with strict error propagation and logging
  */
@@ -201,6 +264,16 @@ export async function sendEmail({ to, subject, html, text }) {
       error: 'SMTP credentials not configured in environment variables.' 
     };
   }
+
+  // Outbound abuse guard (all callers go through here): drop exact duplicates sent moments ago and cap how many
+  // messages any one inbox — and the server as a whole — can be sent per hour, whatever route triggered them.
+  const gate = applyOutboundEmailGuard(to, subject, html, text);
+  if (gate.skip) {
+    console.warn(`⚠️ [SMTP THROTTLED]: ${gate.reason}`);
+    console.log('====================================================');
+    return gate.result;
+  }
+  to = gate.to;
 
   try {
     const transporter = getTransporter();

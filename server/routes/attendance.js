@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import pool from '../config/db.js';
 import { calculateDistanceInMeters, isUserWorkFromHome } from '../utils/geofence.js';
 import { authenticateToken, getClientIp, resolveSessionUser } from '../middleware/auth.js';
-import { createRateLimiter } from '../middleware/security.js';
+import { createRateLimiter, createConnectionSlots } from '../middleware/security.js';
 import { requireRoles } from '../middleware/role.js';
 import { 
   sendGeofenceMismatchAlertEmail,
@@ -27,6 +27,7 @@ import {
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../config/index.js';
 import { emitToRoles, emitToUser, emitToAll } from '../services/websocketService.js';
+import { logAdminAction } from '../services/auditLogService.js';
 import { ensureAttendanceAdjustColumns, resolveIsLate } from '../services/attendanceAdjustService.js';
 import { refreshPayrollFor } from '../services/payrollService.js';
 import {
@@ -83,6 +84,12 @@ function bearerToken(req) {
   const h = req.headers['authorization'];
   return h && h.startsWith('Bearer ') ? h.split(' ')[1] : null;
 }
+
+// Live punch-in SSE streams (Admin/HR dashboards): bounded per account and in total
+const punchStreamSlots = createConnectionSlots({
+  perKey: Number(process.env.SSE_MAX_PER_USER) || 6,
+  total: Number(process.env.SSE_MAX_TOTAL) || 1000
+});
 
 // Each punch runs server-side face extraction on up to 3 frames: cap attempts per user
 const punchLimiter = createRateLimiter({
@@ -1538,6 +1545,7 @@ router.get('/realtime-stream', async (req, res) => {
     return res.status(401).json({ error: 'Access token required for realtime stream' });
   }
 
+  let streamUserId;
   try {
     const session = await resolveSessionUser(token);
     if (!session.user) {
@@ -1549,9 +1557,18 @@ router.get('/realtime-stream', async (req, res) => {
     if (session.user.role !== 'Admin' && (session.user.status === 'Locked' || session.user.status === 'Suspended')) {
       return res.status(423).json({ error: 'Account locked' });
     }
+    streamUserId = session.user.id;
   } catch {
     return res.status(401).json({ error: 'Invalid authorization token' });
   }
+
+  // Cap open streams per account and overall (a 429 stops EventSource from retrying; the WebSocket feed remains)
+  if (res.writableEnded || res.destroyed || req.socket?.destroyed) return;
+  const releaseSlot = punchStreamSlots.acquire(`u:${streamUserId}`);
+  if (!releaseSlot) {
+    return res.status(429).json({ error: 'Too many live attendance streams are open for this account. Close other tabs and reload.' });
+  }
+  res.on('close', releaseSlot);
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -1745,8 +1762,10 @@ router.delete('/holidays/:date', authenticateToken, requireRoles(['Admin', 'HR']
   const date = String(req.params.date || '').trim();
   if (!isValidDateStr(date)) return res.status(400).json({ error: 'A valid date (YYYY-MM-DD) is required.' });
   try {
+    const prevHoliday = await getHolidayForDate(date).catch(() => null);
     const removed = await deleteCompanyHoliday(date);
     if (!removed) return res.status(404).json({ error: 'No holiday is marked on that date.' });
+    await logAdminAction(req, 'holiday.delete', 'holiday', date, { name: prevHoliday?.name || null });
     emitToAll('holidays:updated', { action: 'removed', date });
     res.json({ message: `Holiday on ${date} removed.`, date });
   } catch (err) {

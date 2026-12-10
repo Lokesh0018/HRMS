@@ -132,7 +132,9 @@ export async function handleSecureFileRequest(req, res) {
     const meta = getSafeMimeAndDisposition(sanitizedFilename);
     res.setHeader('Content-Type', meta.contentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    // sandbox: even if a PDF/HTML-like upload is ever rendered directly (opened URL, browser viewer), it runs
+    // in an opaque origin with no scripts, so it cannot act on the HRMS session
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     // Avatars may be cached briefly; personal documents must not linger in the browser cache after logout
     const isAvatar = sanitizedFilename.startsWith('avatar_') || sanitizedFilename.startsWith('avatar-');
     res.setHeader('Cache-Control', isAvatar ? 'private, no-transform, max-age=3600' : 'private, no-store');

@@ -2,7 +2,8 @@
 //
 // Usage (from the server/ folder):
 //   node scripts/apply-schema.js           create any missing tables (safe, non-destructive)
-//   node scripts/apply-schema.js --fresh   DROP the whole database, recreate it, then apply
+//   node scripts/apply-schema.js --fresh --confirm=<DB_NAME>
+//                                          DROP the whole database, recreate it, then apply
 //
 // --fresh permanently deletes every table and row. Take a backup first, e.g.
 //   mysqldump -u root -p --databases <DB_NAME> > database/backups/<DB_NAME>-<date>.sql
@@ -11,6 +12,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
+import { requireConfirm } from './_guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, '..', '.env') });
@@ -21,6 +23,9 @@ if (!/^[A-Za-z0-9_]+$/.test(dbName)) {
   console.error(`❌ Refusing to run: DB_NAME "${dbName}" contains unexpected characters.`);
   process.exit(1);
 }
+
+// --fresh deletes everything: only with --confirm=<DB_NAME> naming the exact database being dropped
+if (fresh) requireConfirm(dbName, 'DROP and recreate the whole database (--fresh)');
 
 const sql = fs.readFileSync(path.join(__dirname, '..', 'database', 'schema.sql'), 'utf8');
 

@@ -20,6 +20,7 @@ import {
 import { sendOnboardingEmail, sendAdminOnboardingNotificationEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import { emitToRoles, emitToUser } from '../services/websocketService.js';
+import { logAdminAction, maskTail } from '../services/auditLogService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -590,7 +591,7 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
   }
 
   try {
-    const [users] = await pool.query('SELECT role, full_name FROM users WHERE id = ?', [userId]);
+    const [users] = await pool.query('SELECT role, full_name, status, employee_id FROM users WHERE id = ?', [userId]);
     if (users.length === 0) {
       return res.status(404).json({ error: 'Employee not found' });
     }
@@ -609,6 +610,10 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
        WHERE id = ?`,
       [reason.trim(), userId]
     );
+    await logAdminAction(req, 'employee.terminate', 'user', userId, {
+      name: users[0].full_name, employeeId: users[0].employee_id, role: users[0].role,
+      previousStatus: users[0].status, reason: reason.trim()
+    });
 
     // Kick the terminated user off any open screen right away and refresh Admin/HR views
     try {
@@ -689,6 +694,12 @@ router.post('/generate-override/:id', authenticateToken, requireRoles(['Admin', 
       [userId, code, `Manual Override Code issued by ${req.user.role} (${req.user.id})`]
     );
 
+    // Audit who issued an override (never the code itself)
+    await logAdminAction(req, 'employee.override_issued', 'user', userId, {
+      name: users[0].full_name, employeeId: users[0].employee_id, role: users[0].role,
+      linkedRebindingRequestId: rebindRows[0]?.id || null
+    });
+
     // Dispatch Telegram Alert with new code
     try {
       await sendTelegramSecurityAlert({
@@ -764,7 +775,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
-    const [targetRows] = await connection.query('SELECT id, role, dob FROM users WHERE id = ? FOR UPDATE', [userId]);
+    const [targetRows] = await connection.query('SELECT id, role, dob, email, full_name, employee_id, status FROM users WHERE id = ? FOR UPDATE', [userId]);
     if (targetRows.length === 0) {
       await connection.rollback();
       return fail(404, 'Employee not found');
@@ -775,6 +786,22 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
       await connection.rollback();
       return fail(403, 'Only Admins can modify Admin accounts');
     }
+    // Same rule as POST /api/payroll/structure: HR never changes their own pay or role
+    if (req.user.role === 'HR' && userId === req.user.id && (has('role') || Object.keys(SALARY_FIELDS).some(has))) {
+      await connection.rollback();
+      return fail(403, 'HR can’t change their own salary or role. Ask an Admin.');
+    }
+    // HR accounts (own or a fellow HR's): only an Admin may change the sign-in email (email + "forgot password"
+    // = account takeover), role, salary or payout bank account. Own bank details go through the Profile page,
+    // which asks for the current password.
+    if (target.role === 'HR' && req.user.role !== 'Admin') {
+      const guarded = ['role', 'email', ...Object.keys(SALARY_FIELDS), ...Object.keys(BANK_FIELDS)].filter(has);
+      if (guarded.length) {
+        await connection.rollback();
+        return fail(403, 'Only an Admin can change the role, email, salary or bank details of an HR account.');
+      }
+    }
+    const auditChanges = {}; // old -> new for sensitive fields (written to admin_audit_log after commit)
 
     // ---------- Validate & normalise every provided field ----------
     const sets = [];
@@ -793,6 +820,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
       if (!ROLES.includes(finalRole)) { await connection.rollback(); return fail(400, 'Invalid role.'); }
       if (finalRole === 'Admin' && req.user.role !== 'Admin') { await connection.rollback(); return fail(403, 'Only Admins can assign the Admin role.'); }
       push('role', finalRole);
+      if (finalRole !== target.role) auditChanges.role = { from: target.role, to: finalRole };
     }
     if (has('designation')) {
       const v = str(body.designation);
@@ -813,6 +841,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
       const idCheck = await validateCustomEmployeeId(body.employeeId, userId);
       if (!idCheck.valid) { await connection.rollback(); return fail(idCheck.error.includes('already in use') ? 409 : 400, idCheck.error); }
       push('employeeId', idCheck.value);
+      if (idCheck.value !== target.employee_id) auditChanges.employeeId = { from: target.employee_id, to: idCheck.value };
     }
     if (has('email')) {
       const v = str(body.email).toLowerCase();
@@ -821,6 +850,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
       const [dupe] = await connection.query('SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? LIMIT 1', [v, userId]);
       if (dupe.length) { await connection.rollback(); return fail(409, 'Another account already uses this email.'); }
       push('email', v);
+      if (v !== String(target.email || '').toLowerCase()) auditChanges.email = { from: target.email, to: v };
     }
     if (has('phone') || has('countryCode')) {
       const v = str(body.phone).replace(/\D/g, '');
@@ -866,6 +896,11 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
     }
     const bankCols = Object.keys(bankSets);
     if (bankCols.length) {
+      const [oldBank] = await connection.query('SELECT bank_account_no, ifsc_code, bank_branch FROM user_bank_details WHERE user_id = ?', [userId]);
+      auditChanges.bank = {
+        from: { account: maskTail(oldBank[0]?.bank_account_no), ifsc: oldBank[0]?.ifsc_code ?? null, branch: oldBank[0]?.bank_branch ?? null },
+        to: { account: 'bank_account_no' in bankSets ? maskTail(bankSets.bank_account_no) : '(unchanged)', ifsc: bankSets.ifsc_code, branch: bankSets.bank_branch }
+      };
       await connection.query(
         `INSERT INTO user_bank_details (user_id, ${bankCols.join(', ')}) VALUES (?, ${bankCols.map(() => '?').join(', ')})
          ON DUPLICATE KEY UPDATE ${bankCols.map((c) => `${c} = VALUES(${c})`).join(', ')}`,
@@ -899,6 +934,10 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
       );
       salaryChanged = true;
       updatedFields.push(...salaryKeys);
+      auditChanges.salary = {
+        from: { basic_pay: Number(current.basic_pay) || 0, hra: Number(current.hra) || 0, pf: Number(current.pf) || 0, other_allowances: Number(current.other_allowances) || 0 },
+        to: next
+      };
     }
 
     if (sets.length) {
@@ -911,6 +950,9 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
     }
 
     await connection.commit();
+    await logAdminAction(req, 'employee.update', 'user', userId, {
+      name: target.full_name, employeeId: target.employee_id, fields: updatedFields, changes: auditChanges
+    });
 
     // Return the fresh record in the same shape as the directory list
     const [updatedRows] = await pool.query(
@@ -968,19 +1010,58 @@ router.post('/check-onboarding-reminders', authenticateToken, requireRoles(['Adm
 
 // ----------------------------------------------------------------
 // 8. DELETE /api/employees/:id
-// Admin / HR permanent delete
+// Permanent delete. Cascades (FK ON DELETE CASCADE) to attendance, leave, payroll items,
+// payslips, tasks, documents, salary and bank rows, so it is guarded:
+//   - anyone without history (e.g. an onboarding mistake): Admin or HR
+//   - anyone WITH attendance / leave / payroll history: Admin only, and only after the
+//     employee has been Terminated (Terminate keeps every record; delete does not)
+// Every delete is written to admin_audit_log with a snapshot of who was removed.
 // ----------------------------------------------------------------
+async function countRows(table, userId) {
+  try {
+    const [[r]] = await pool.query(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`, [userId]);
+    return Number(r.n) || 0;
+  } catch {
+    return 0; // table not created on this install yet -> no rows
+  }
+}
+
 router.delete('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
-  const userId = req.params.id;
+  const userId = String(req.params.id);
 
   try {
     if (userId === req.user.id) {
       return res.status(400).json({ error: 'Cannot delete your own active account' });
     }
 
-    const [uRows] = await pool.query('SELECT role, full_name FROM users WHERE id = ?', [userId]);
-    if (uRows.length > 0 && uRows[0].role === 'Admin' && req.user.role !== 'Admin') {
+    const [uRows] = await pool.query(
+      'SELECT id, role, full_name, email, employee_id, status, joining_date, terminated_at FROM users WHERE id = ?',
+      [userId]
+    );
+    if (uRows.length === 0) {
+      return res.status(404).json({ error: 'Employee not found.' });
+    }
+    const target = uRows[0];
+    if (target.role === 'Admin' && req.user.role !== 'Admin') {
       return res.status(403).json({ error: 'Only Admins can delete Admin accounts' });
+    }
+
+    const history = {
+      attendance: await countRows('attendance', userId),
+      leaveRequests: await countRows('leave_requests', userId),
+      payrollItems: await countRows('payroll_items', userId),
+      payslips: await countRows('monthly_payslips', userId)
+    };
+    const hasHistory = Object.values(history).some((n) => n > 0);
+    if (hasHistory && req.user.role !== 'Admin') {
+      return res.status(403).json({
+        error: `${target.full_name} has attendance, leave or payroll records. Only an Admin can permanently delete them. Use Terminate to revoke access while keeping their records.`
+      });
+    }
+    if (hasHistory && target.status !== 'Terminated') {
+      return res.status(409).json({
+        error: `${target.full_name} has attendance, leave or payroll records. Terminate them first; permanent deletion is only allowed for terminated employees.`
+      });
     }
 
     // Remove rows in dynamically-created tables that have no FK cascade to users.
@@ -989,6 +1070,11 @@ router.delete('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (r
     }
     // All schema tables that hold this employee's own data cascade on this delete.
     await pool.query('DELETE FROM users WHERE id = ?', [userId]);
+
+    await logAdminAction(req, 'employee.delete', 'user', userId, {
+      name: target.full_name, email: target.email, employeeId: target.employee_id, role: target.role,
+      status: target.status, joiningDate: target.joining_date, terminatedAt: target.terminated_at, history
+    });
 
     // Refresh Admin/HR views (counts, total gross, payroll) and close the
     // deleted user's session immediately.

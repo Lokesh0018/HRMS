@@ -143,7 +143,9 @@ export function ensureLeaveSchema() {
       // Existing installs: widen txn_type to include ADJUSTMENT (superset, non-destructive)
       const [[txnCol]] = await pool.query("SHOW COLUMNS FROM leave_transactions LIKE 'txn_type'");
       if (txnCol && !String(txnCol.Type).includes('ADJUSTMENT')) {
-        await pool.query("ALTER TABLE leave_transactions MODIFY COLUMN txn_type ENUM('ALLOCATION','DEDUCTION','RESTORE','EMERGENCY_PAID','EMERGENCY_UNPAID','ADJUSTMENT') NOT NULL");
+        // Include the payroll values too (payrollService adds them): a narrower list here could race with that
+        // migration on first boot and drop PAYROLL_USE / PAYROLL_RESTORE from the ENUM.
+        await pool.query("ALTER TABLE leave_transactions MODIFY COLUMN txn_type ENUM('ALLOCATION','DEDUCTION','RESTORE','EMERGENCY_PAID','EMERGENCY_UNPAID','ADJUSTMENT','PAYROLL_USE','PAYROLL_RESTORE') NOT NULL");
       }
 
       await pool.query(`

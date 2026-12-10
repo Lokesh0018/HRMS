@@ -33,7 +33,12 @@ const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 // so it can no longer open this cookie-authenticated socket on a victim's behalf.
 function getAllowedOrigins() {
   const list = new Set();
-  const add = (v) => { if (v && v.trim()) list.add(v.trim().replace(/\/+$/, '')); };
+  const add = (v) => {
+    if (!v || !v.trim()) return;
+    const trimmed = v.trim().replace(/\/+$/, ''); // env value (trusted, short)
+    list.add(trimmed);
+    try { list.add(new URL(trimmed).origin); } catch { /* keep raw value only */ }
+  };
   add(process.env.CLIENT_URL);
   (process.env.ALLOWED_ORIGINS || '').split(',').forEach(add);
   return list;
@@ -44,20 +49,43 @@ function isAllowedWsOrigin(origin, req) {
   // CSWSH vector (no ambient cookie from a victim's browser), so allow them through
   // to the token check below.
   if (!origin) return true;
-  let host;
-  try { host = new URL(origin).host; } catch { return false; }
+  // A real Origin is scheme://host[:port]; refuse oversized values before any parsing
+  if (origin.length > 300) return false;
+  let parsed;
+  try { parsed = new URL(origin); } catch { return false; }
+  const host = parsed.host;
 
   // Same-origin request (Origin host matches the Host the request arrived on).
   const reqHost = req.headers['x-forwarded-host'] || req.headers.host;
   if (reqHost && host === reqHost) return true;
 
+  // Compare the normalised origin (URL.origin never has a trailing slash). Stripping slashes with /\/+$/ on the
+  // raw header was quadratic: a 16 KB Origin of slashes blocked the event loop for seconds per handshake.
   const allowed = getAllowedOrigins();
-  if (allowed.has(origin.replace(/\/+$/, ''))) return true;
+  if (allowed.has(parsed.origin)) return true;
 
   // Localhost is permitted for local development only.
   if (!IS_PRODUCTION && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
 
   return false;
+}
+
+// ---- Connection caps (memory / file-descriptor exhaustion) ----
+// Per IP counts every open socket (an office NAT shares one IP, so it is generous); per user keeps the newest
+// few tabs and closes the oldest; the global ceiling protects the single shared-hosting process.
+const WS_MAX_PER_IP = Number(process.env.WS_MAX_PER_IP) || 300;
+const WS_MAX_PER_USER = Number(process.env.WS_MAX_PER_USER) || 8;
+const WS_MAX_TOTAL = Number(process.env.WS_MAX_TOTAL) || 3000;
+const WS_MAX_MESSAGES_PER_MINUTE = 120; // the client sends almost nothing; this only stops floods
+const WS_MAX_BUFFERED_BYTES = 1024 * 1024; // a client that never reads is dropped instead of buffering forever
+const ipSocketCounts = new Map();
+
+// Same notion of client IP as Express with `trust proxy` = 1: the last X-Forwarded-For hop (added by the
+// hosting proxy), else the socket address.
+function wsClientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '');
+  const last = xff.split(',').map((s) => s.trim()).filter(Boolean).pop();
+  return (last || req.socket?.remoteAddress || 'unknown').slice(0, 64);
 }
 
 /**
@@ -82,6 +110,23 @@ export function initWebSocketServer(httpServer) {
   console.log('✅ [WEBSOCKET] Real-Time WebSocket Server initialized on path /ws');
 
   wss.on('connection', async (ws, req) => {
+    // Count the socket against its IP for its whole lifetime (authenticated or not)
+    const clientIp = wsClientIp(req);
+    const ipCount = ipSocketCounts.get(clientIp) || 0;
+    if (ipCount >= WS_MAX_PER_IP || wss.clients.size > WS_MAX_TOTAL) {
+      try { ws.close(1013, 'Too many connections. Try again later.'); } catch { /* best-effort */ }
+      return;
+    }
+    ipSocketCounts.set(clientIp, ipCount + 1);
+    let ipReleased = false;
+    const releaseIp = () => {
+      if (ipReleased) return;
+      ipReleased = true;
+      const left = (ipSocketCounts.get(clientIp) || 1) - 1;
+      if (left <= 0) ipSocketCounts.delete(clientIp); else ipSocketCounts.set(clientIp, left);
+    };
+    ws.once('close', releaseIp);
+
     try {
       const cookies = parseCookies(req.headers.cookie);
       // Strictly authenticate via HttpOnly session cookie or explicit Sec-WebSocket-Protocol header
@@ -159,6 +204,25 @@ export function initWebSocketServer(httpServer) {
         }, timeUntilExpiryMs);
       }
 
+      // The socket may have closed while the DB lookup was running: don't register a dead socket
+      if (ws.readyState !== WebSocket.OPEN) {
+        if (expiryTimer) clearTimeout(expiryTimer);
+        return;
+      }
+
+      // Per-user cap: keep the newest WS_MAX_PER_USER sockets, close the oldest ones (4004 = no auto-reconnect)
+      const sameUser = [];
+      for (const [otherWs, meta] of connectedClients.entries()) {
+        if (meta.userId === user.id) sameUser.push(otherWs);
+      }
+      while (sameUser.length >= WS_MAX_PER_USER) {
+        const oldest = sameUser.shift();
+        const meta = connectedClients.get(oldest);
+        if (meta?.expiryTimer) clearTimeout(meta.expiryTimer);
+        connectedClients.delete(oldest);
+        try { oldest.close(4004, 'Too many open tabs for this account.'); } catch { /* best-effort */ }
+      }
+
       connectedClients.set(ws, {
         userId: user.id,
         role: user.role,
@@ -174,11 +238,19 @@ export function initWebSocketServer(httpServer) {
         ws.isAlive = true;
       });
 
+      let msgWindowStart = Date.now();
+      let msgCount = 0;
       ws.on('message', (raw) => {
+        const nowMs = Date.now();
+        if (nowMs - msgWindowStart > 60000) { msgWindowStart = nowMs; msgCount = 0; }
+        if (++msgCount > WS_MAX_MESSAGES_PER_MINUTE) {
+          try { ws.close(1008, 'Too many messages.'); } catch { /* best-effort */ }
+          return;
+        }
         try {
           const parsed = JSON.parse(raw.toString());
           if (parsed.type === 'ping') {
-            ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+            safeSend(ws, JSON.stringify({ type: 'pong', timestamp: Date.now() }));
           }
         } catch {
           // ignore non-json messages
@@ -269,6 +341,12 @@ async function revalidateSessions() {
  */
 function safeSend(ws, payloadString) {
   if (ws.readyState === WebSocket.OPEN) {
+    if (ws.bufferedAmount > WS_MAX_BUFFERED_BYTES) {
+      // Slow / non-reading client: drop it rather than letting its send buffer grow without bound
+      connectedClients.delete(ws);
+      try { ws.terminate(); } catch { /* best-effort */ }
+      return;
+    }
     try {
       ws.send(payloadString);
     } catch (err) {

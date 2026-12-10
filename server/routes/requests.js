@@ -16,6 +16,7 @@ import { JWT_SECRET } from '../config/index.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { validateTextLength } from '../middleware/validation.js';
+import { createConnectionSlots, createUserActionLimiter, createRateLimiter } from '../middleware/security.js';
 import { 
   sendLeaveRequestSubmittedEmail, 
   sendLeaveRequestApprovedEmail, 
@@ -101,6 +102,10 @@ const optStr = (v) => v === undefined || v === null || typeof v === 'string';
 
 // Real-Time SSE Client Registry for Instant Request Synchronization
 const requestSSEClients = new Set();
+const requestStreamSlots = createConnectionSlots({
+  perKey: Number(process.env.SSE_MAX_PER_USER) || 6,
+  total: Number(process.env.SSE_MAX_TOTAL) || 1000
+});
 
 export function addRequestsSSEClient(res, clientInfo) {
   const clientObj = { res, ...clientInfo };
@@ -176,13 +181,35 @@ const maybeLeaveDoc = (req, res, next) => {
   });
 };
 
-router.post('/leave', authenticateToken, maybeLeaveDoc, safeHandler(async (req, res) => {
+// Every new request emails + pushes all reviewers. Per-user daily caps (only successful submissions count) stop
+// one account from flooding Admin/HR inboxes with submit/withdraw loops; real employees never get near them.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const leaveSubmitLimiter = createUserActionLimiter({
+  name: 'leave-submit', windowMs: DAY_MS, max: 20,
+  message: 'You have submitted many leave requests today. Please contact HR if you need to submit more.'
+});
+const attendanceRequestLimiter = createUserActionLimiter({
+  name: 'attendance-request', windowMs: DAY_MS, max: 20,
+  message: 'You have submitted many attendance requests today. Please contact HR if you need to submit more.'
+});
+const fieldVisitLimiter = createUserActionLimiter({
+  name: 'field-visit', windowMs: DAY_MS, max: 30,
+  message: 'You have submitted many field visit requests today. Please contact your admin if you need to submit more.'
+});
+// Day preview runs one holiday lookup per day in the range; the form calls it (debounced) on date changes
+const leavePreviewLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000, max: 150,
+  keyGenerator: (req) => `leave-preview:${req.user?.id || req.ip}`,
+  message: 'Too many leave previews. Please wait a moment.'
+});
+
+router.post('/leave', authenticateToken, leaveSubmitLimiter, maybeLeaveDoc, safeHandler(async (req, res) => {
   if (!['reason', 'fromDate', 'toDate', 'reportingTime', 'leaveType'].every((k) => optStr(req.body?.[k]))) {
     return res.status(400).json({ error: 'Invalid leave request fields.' });
   }
   const { reason, fromDate, toDate } = req.body;
   const leaveType = ['Emergency', 'Unpaid'].includes(req.body.leaveType) ? req.body.leaveType : 'Regular';
-  const reportingTime = (req.body.reportingTime || '').trim() || 'Next working day';
+  const reportingTime = (req.body.reportingTime || '').trim().slice(0, 50) || 'Next working day'; // VARCHAR(50)
 
   if (!LEAVE_ROLES.includes(req.user.role)) {
     return res.status(403).json({ error: 'Leave applications are only available to employees.' });
@@ -566,9 +593,11 @@ router.get('/leave/balance', authenticateToken, async (req, res) => {
 });
 
 // Employee: preview leave days for a range (Sundays + company holidays excluded)
-router.get('/leave/preview', authenticateToken, async (req, res) => {
+router.get('/leave/preview', authenticateToken, leavePreviewLimiter, async (req, res) => {
   const { from, to } = req.query;
   if (!isValidYmd(String(from || '')) || !isValidYmd(String(to || '')) || from > to) return res.json({ days: 0 });
+  // Same 366-day ceiling as a real application: longer ranges can't be applied for, so don't walk them
+  if ((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000 + 1 > 366) return res.json({ days: 0 });
   try {
     const { days } = await countLeaveDays(from, to);
     res.json({ days });
@@ -767,7 +796,7 @@ function ensureAttendanceRequestLocationColumns() {
 }
 ensureAttendanceRequestLocationColumns().catch((e) => console.error('[requests] attendance request location columns:', e.message));
 
-router.post('/attendance', authenticateToken, safeHandler(async (req, res) => {
+router.post('/attendance', authenticateToken, attendanceRequestLimiter, safeHandler(async (req, res) => {
   if (!['type', 'date', 'reason', 'requestedTime'].every((k) => optStr(req.body?.[k]))) {
     return res.status(400).json({ error: 'Invalid attendance request fields.' });
   }
@@ -790,9 +819,23 @@ router.post('/attendance', authenticateToken, safeHandler(async (req, res) => {
   if (type !== 'Late Punch-In' && type !== 'Early Check-Out') {
     return res.status(400).json({ error: "Type must be either 'Late Punch-In' or 'Early Check-Out'." });
   }
+  if (!isValidYmd(String(date).slice(0, 10))) {
+    return res.status(400).json({ error: 'Please choose a valid date.' });
+  }
+
+  // One pending early check-out per day: re-submitting would only re-notify every reviewer
+  if (type === 'Early Check-Out') {
+    const [[pendingEarly]] = await pool.query(
+      "SELECT id FROM attendance_requests WHERE user_id = ? AND date = ? AND type = 'Early Check-Out' AND status = 'Pending' LIMIT 1",
+      [req.user.id, String(date).slice(0, 10)]);
+    if (pendingEarly) return res.status(409).json({ error: 'You already have a pending early check-out request for this date.' });
+  }
 
   // requested_time is a TIME column: accept "10:30", "10:30:00", "10:30 AM", "10:30 AM IST" -> "HH:MM:SS"
   const normalizeTime = (raw) => {
+    // Length guard first: the /\s*IST$/ strip below is quadratic on long runs of whitespace
+    // (a 20 KB string took ~2 s; a 1 MB body would block the event loop for minutes)
+    if (String(raw).length > 32) return null;
     const m = String(raw).trim().toUpperCase().replace(/\s*IST$/, '').match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/);
     if (!m) return null;
     let h = Number(m[1]); const min = Number(m[2]); const sec = Number(m[3] || 0);
@@ -1219,7 +1262,10 @@ router.put('/attendance/:id/decision', authenticateToken, requireRoles(['Admin',
 // REAL-TIME SSE STREAM FOR INSTANT REQUEST NOTIFICATIONS
 // =========================================================================
 router.get('/realtime-stream', async (req, res) => {
-  let token = req.cookies?.shm_session || req.headers['authorization']?.split(' ')[1] || req.query.token;
+  // Cookie / Bearer only: a ?token= query parameter would leak the session into proxy access logs and history
+  // (the web app never sends one)
+  let token = req.cookies?.shm_session || req.headers['authorization']?.split(' ')[1];
+  if (typeof token !== 'string' || token.length > 4096) token = null;
   if (!token) {
     return res.status(401).json({ error: 'Access token required for requests realtime stream' });
   }
@@ -1251,6 +1297,14 @@ router.get('/realtime-stream', async (req, res) => {
       }
     }
 
+    // Each open stream holds a socket + timer: cap them per user and overall. A 429 makes EventSource stop
+    // (it does not auto-retry non-200 responses), so extra tabs simply fall back to the WebSocket feed.
+    if (res.writableEnded || res.destroyed || req.socket?.destroyed) return;
+    const releaseSlot = requestStreamSlots.acquire(`u:${currentUser.id}`);
+    if (!releaseSlot) {
+      return res.status(429).json({ error: 'Too many live request streams are open for this account. Close other tabs and reload.' });
+    }
+
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -1268,6 +1322,7 @@ router.get('/realtime-stream', async (req, res) => {
 
     res.on('close', () => {
       clearInterval(keepAliveTimer);
+      releaseSlot();
     });
 
     addRequestsSSEClient(res, {
@@ -1289,7 +1344,7 @@ router.get('/realtime-stream', async (req, res) => {
 // 12. POST /api/requests/field-visit
 // Staff / Intern / Accountant / HR submits a new Field Visit attendance request
 // ----------------------------------------------------------------
-router.post('/field-visit', authenticateToken, requireRoles(['Staff', 'Intern', 'Accountant', 'HR']), safeHandler(async (req, res) => {
+router.post('/field-visit', authenticateToken, requireRoles(['Staff', 'Intern', 'Accountant', 'HR']), fieldVisitLimiter, safeHandler(async (req, res) => {
   if (!['clientName', 'clientDetails', 'reason'].every((k) => optStr(req.body?.[k]))) {
     return res.status(400).json({ error: 'Invalid field visit request fields.' });
   }
@@ -1297,6 +1352,9 @@ router.post('/field-visit', authenticateToken, requireRoles(['Staff', 'Intern', 
 
   if (!clientName || !clientName.trim()) {
     return res.status(400).json({ error: 'Client Name is required.' });
+  }
+  if (clientName.trim().length > 255) {
+    return res.status(400).json({ error: 'Client Name must not exceed 255 characters.' });
   }
 
   if (!reason || !reason.trim()) {

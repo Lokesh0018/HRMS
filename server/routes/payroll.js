@@ -4,6 +4,7 @@ import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { sendPayslipGeneratedEmail } from '../services/emailService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
+import { logAdminAction } from '../services/auditLogService.js';
 import { notifyUsers } from '../services/pushService.js';
 import {
   isValidMonth, getPolicy, updatePolicy, getRun, generatePayroll, updateItem,
@@ -141,6 +142,7 @@ router.post('/structure', authenticateToken, requireRoles(['Admin', 'HR']), asyn
     const gross = Math.round((basic + h + o + customAllowancesTotal) * 100) / 100;
     const customJson = JSON.stringify(customList);
 
+    const [prevSal] = await pool.query('SELECT basic_pay, hra, pf, other_allowances, custom_components, gross_salary FROM salary_structure WHERE user_id = ?', [userId]);
     await pool.query(
       `INSERT INTO salary_structure (user_id, basic_pay, hra, pf, other_allowances, custom_components, gross_salary)
        VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -153,6 +155,11 @@ router.post('/structure', authenticateToken, requireRoles(['Admin', 'HR']), asyn
          gross_salary = VALUES(gross_salary)`,
       [userId, basic, h, p, o, customJson, gross]
     );
+    await logAdminAction(req, 'salary.structure_update', 'user', userId, {
+      name: targetUsers[0].full_name,
+      from: prevSal[0] || null,
+      to: { basic_pay: basic, hra: h, pf: p, other_allowances: o, custom_components: customList, gross_salary: gross }
+    });
 
     try {
       emitToRoles(['Admin', 'HR', 'Accountant'], 'employee:updated', { userId });
@@ -191,6 +198,7 @@ router.post('/generate-payslip', authenticateToken, requireRoles(['Admin', 'HR']
     if (req.user.role === 'HR' && target.role === 'Admin') return res.status(403).json({ error: 'HR is not authorized to generate payroll for Admin.' });
     const out = await generatePayroll({ ym: targetMonth, actor: req.user, userIds: [userId] });
     if (out.error) return res.status(out.code || 400).json({ error: out.error });
+    await logAdminAction(req, 'payroll.generate', 'payroll_run', targetMonth, { scope: 'selected', userIds: [userId], via: 'generate-payslip' });
     const data = await getRun(targetMonth);
     const item = data?.items.find((i) => i.user_id === userId) || null;
     notifyRun(targetMonth, { action: 'generated', userId });
@@ -276,8 +284,10 @@ const asyncH = (fn) => (req, res) => fn(req, res).catch((err) => {
 router.get('/policy', authenticateToken, requireRoles(VIEW), asyncH(async (req, res) => res.json({ policy: await getPolicy() })));
 
 router.put('/policy', authenticateToken, requireRoles(['Admin']), asyncH(async (req, res) => {
+  const before = await getPolicy();
   const out = await updatePolicy(req.body || {}, req.user);
   if (out.error) return fail(res, out);
+  await logAdminAction(req, 'payroll.policy_update', 'payroll_policy', 1, { from: before, to: out.policy });
   res.json({ message: 'Payroll policy saved. It applies the next time payroll is generated.', policy: out.policy });
 }));
 
@@ -293,8 +303,12 @@ router.post('/runs/:month/generate', authenticateToken, requireRoles(EDIT), mont
   if (await partialMonthGuard(req, res, req.params.month)) return;
   const gap = await previousMonthGap(req.params.month);
   if (gap) return res.status(409).json({ error: `Generate payroll for ${gap} first — months must be processed in order so leave and late carry-forward are correct.`, previousMonth: gap });
-  const out = await generatePayroll({ ym: req.params.month, actor: req.user, userIds: ids, resetAdjustments: req.body?.resetAdjustments === true, excludeUserId: req.user.role === 'HR' ? req.user.id : null });
+  const out = await generatePayroll({ ym: req.params.month, actor: req.user, userIds: ids, resetAdjustments: req.body?.resetAdjustments === true, useCurrentSalary: req.body?.useCurrentSalary === true, excludeUserId: req.user.role === 'HR' ? req.user.id : null });
   if (out.error) return fail(res, out);
+  await logAdminAction(req, 'payroll.generate', 'payroll_run', req.params.month, {
+    scope: ids ? 'selected' : 'all', userIds: ids, resetAdjustments: req.body?.resetAdjustments === true,
+    count: out.count, preserved: out.preserved, confirmPartial: req.body?.confirmPartial === true, useCurrentSalary: req.body?.useCurrentSalary === true
+  });
   notifyRun(req.params.month, { action: 'generated' });
   let emailed = await notifyPayslipsPublished(req.params.month, out.changed, out.published);
   // Later months already generated depend on this one (leave balance, late carry-forward): recalculate them in order

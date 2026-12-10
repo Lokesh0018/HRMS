@@ -52,6 +52,11 @@ router.get('/summary', authenticateToken, async (req, res) => {
     // Synchronize users table reward_points cache
     await pool.query('UPDATE users SET reward_points = ? WHERE id = ?', [legitimatePoints, req.user.id]);
 
+    // awarded_by is the awarding Admin/HR's user id (the UI shows awarded_by_name): don't hand it to employees
+    if (req.user.role !== 'Admin' && req.user.role !== 'HR') {
+      for (const r of rewards) delete r.awarded_by;
+    }
+
     res.json({
       points: legitimatePoints,
       rewards
