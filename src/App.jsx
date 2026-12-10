@@ -1,6 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { WebSocketProvider } from './context/WebSocketContext';
 import { ThemeProvider } from './context/ThemeContext';
 import Layout from './layouts/Layout';
@@ -35,6 +35,20 @@ const SecurityAlerts = lazy(() => import('./pages/admin/SecurityAlerts'));
 const AdminTelegram = lazy(() => import('./pages/admin/AdminTelegram'));
 const PerformancePointsManager = lazy(() => import('./pages/admin/PerformancePointsManager'));
 const AdminShifts = lazy(() => import('./pages/admin/AdminShifts'));
+
+// Role gates for page routes. The sidebar only HIDES links; without this an employee could type
+// /admin/... and get the admin screen. The API enforces the same roles server-side — this keeps the UI honest.
+const ADMIN = ['Admin'];
+const MGMT = ['Admin', 'HR'];
+const PAYROLL = ['Admin', 'HR', 'Accountant'];
+
+function RoleRoute({ roles, children }) {
+  const { user } = useAuth();
+  // <Layout> renders pages only after the session has loaded, so user is set here
+  if (!user || !roles.includes(user.role)) return <Navigate to="/" replace />;
+  return children;
+}
+const gate = (roles, el) => <RoleRoute roles={roles}>{el}</RoleRoute>;
 
 // Lightweight fallback while a route chunk loads.
 function RouteFallback() {
@@ -75,7 +89,7 @@ function App() {
               <Route path="/pay" element={<Pay />} />
               <Route path="/my-earnings" element={<Pay />} />
               <Route path="/payslips" element={<Pay />} />
-              <Route path="/payroll" element={<AdminPayroll />} />
+              <Route path="/payroll" element={gate(PAYROLL, <AdminPayroll />)} />
               <Route path="/rewards" element={<Rewards />} />
               <Route path="/careers" element={<Careers />} />
               <Route path="/performance-points" element={<Rewards />} />
@@ -85,33 +99,33 @@ function App() {
               <Route path="/settings" element={<Settings />} />
 
               {/* Admin & HR Operations */}
-              <Route path="/admin/overview" element={<AdminOverview />} />
-              <Route path="/admin/dashboard" element={<AdminOverview />} />
-              <Route path="/overview" element={<AdminOverview />} />
-              <Route path="/admin/employees" element={<EmployeeDirectory />} />
-              <Route path="/admin/add-employee" element={<Navigate to="/admin/employees" replace state={{ openAddEmployee: true }} />} />
-              <Route path="/admin/onboard-employee" element={<OnboardEmployee />} />
-              <Route path="/admin/rewards" element={<PerformancePointsManager />} />
-              <Route path="/admin/performance" element={<PerformancePointsManager />} />
-              <Route path="/admin/attendance" element={<AttendanceLog />} />
-              <Route path="/admin/attendance-log" element={<AttendanceLog />} />
-              <Route path="/admin/calendar" element={<AttendanceLog />} />
-              <Route path="/admin/tasks" element={<TaskManager />} />
-              <Route path="/admin/payroll" element={<AdminPayroll />} />
-              <Route path="/admin/careers" element={<AdminCareers />} />
-              <Route path="/admin/job-postings" element={<AdminCareers />} />
-              <Route path="/admin/job-applications" element={<AdminCareers />} />
-              <Route path="/admin/requests" element={<AdminRequests />} />
-              <Route path="/admin/leaves" element={<AdminLeaves />} />
-              <Route path="/admin/leave-requests" element={<AdminRequests />} />
-              <Route path="/admin/attendance-requests" element={<AdminRequests />} />
-              <Route path="/admin/field-requests" element={<AdminRequests />} />
-              <Route path="/admin/shifts" element={<AdminShifts />} />
-              <Route path="/admin/geo" element={<GeoConfig />} />
-              <Route path="/admin/geofence" element={<GeoConfig />} />
-              <Route path="/admin/security" element={<SecurityAlerts />} />
-              <Route path="/admin/security-alerts" element={<SecurityAlerts />} />
-              <Route path="/admin/telegram" element={<AdminTelegram />} />
+              <Route path="/admin/overview" element={gate(ADMIN, <AdminOverview />)} />
+              <Route path="/admin/dashboard" element={gate(ADMIN, <AdminOverview />)} />
+              <Route path="/overview" element={gate(ADMIN, <AdminOverview />)} />
+              <Route path="/admin/employees" element={gate(MGMT, <EmployeeDirectory />)} />
+              <Route path="/admin/add-employee" element={gate(MGMT, <Navigate to="/admin/employees" replace state={{ openAddEmployee: true }} />)} />
+              <Route path="/admin/onboard-employee" element={gate(MGMT, <OnboardEmployee />)} />
+              <Route path="/admin/rewards" element={gate(MGMT, <PerformancePointsManager />)} />
+              <Route path="/admin/performance" element={gate(MGMT, <PerformancePointsManager />)} />
+              <Route path="/admin/attendance" element={gate(MGMT, <AttendanceLog />)} />
+              <Route path="/admin/attendance-log" element={gate(MGMT, <AttendanceLog />)} />
+              <Route path="/admin/calendar" element={gate(MGMT, <AttendanceLog />)} />
+              <Route path="/admin/tasks" element={gate(MGMT, <TaskManager />)} />
+              <Route path="/admin/payroll" element={gate(PAYROLL, <AdminPayroll />)} />
+              <Route path="/admin/careers" element={gate(MGMT, <AdminCareers />)} />
+              <Route path="/admin/job-postings" element={gate(MGMT, <AdminCareers />)} />
+              <Route path="/admin/job-applications" element={gate(MGMT, <AdminCareers />)} />
+              <Route path="/admin/requests" element={gate(MGMT, <AdminRequests />)} />
+              <Route path="/admin/leaves" element={gate(MGMT, <AdminLeaves />)} />
+              <Route path="/admin/leave-requests" element={gate(MGMT, <AdminRequests />)} />
+              <Route path="/admin/attendance-requests" element={gate(MGMT, <AdminRequests />)} />
+              <Route path="/admin/field-requests" element={gate(MGMT, <AdminRequests />)} />
+              <Route path="/admin/shifts" element={gate(MGMT, <AdminShifts />)} />
+              <Route path="/admin/geo" element={gate(MGMT, <GeoConfig />)} />
+              <Route path="/admin/geofence" element={gate(MGMT, <GeoConfig />)} />
+              <Route path="/admin/security" element={gate(MGMT, <SecurityAlerts />)} />
+              <Route path="/admin/security-alerts" element={gate(MGMT, <SecurityAlerts />)} />
+              <Route path="/admin/telegram" element={gate(ADMIN, <AdminTelegram />)} />
             </Route>
 
             {/* Fallback */}

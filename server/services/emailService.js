@@ -207,7 +207,9 @@ export async function sendEmail({ to, subject, html, text }) {
     const info = await transporter.sendMail({
       from: config.fromHeader,
       to,
-      subject,
+      // Subjects interpolate user-entered names: never allow header line breaks (defence in depth;
+      // nodemailer also folds/encodes header values)
+      subject: String(subject ?? '').replace(/[\r\n]+/g, ' '),
       text: text || (html ? html.replace(/<[^>]*>?/gm, '') : ''),
       html
     });

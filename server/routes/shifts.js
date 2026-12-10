@@ -384,6 +384,10 @@ router.post('/:id/assign', authenticateToken, requireRoles(['Admin', 'HR']), asy
   if (targetUserIds.length === 0) {
     return res.status(400).json({ error: 'At least one valid employee ID is required.' });
   }
+  // IDs must be plain strings/numbers (mysql2 expands objects/arrays inside `?` placeholders)
+  if (targetUserIds.length > 1000 || !targetUserIds.every((u) => (typeof u === 'string' && u) || Number.isInteger(u))) {
+    return res.status(400).json({ error: 'At least one valid employee ID is required.' });
+  }
 
   try {
     await ensureShiftTablesExist();
@@ -394,7 +398,7 @@ router.post('/:id/assign', authenticateToken, requireRoles(['Admin', 'HR']), asy
     }
     const targetShift = shiftRows[0];
 
-    const todayDateStr = effectiveFrom && /^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)
+    const todayDateStr = typeof effectiveFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)
       ? effectiveFrom
       : new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
@@ -463,7 +467,7 @@ router.post('/:id/unassign', authenticateToken, requireRoles(['Admin', 'HR']), a
   if (!shiftId || isNaN(shiftId)) {
     return res.status(400).json({ error: 'Invalid shift ID.' });
   }
-  if (!userId) {
+  if (!userId || (typeof userId !== 'string' && !Number.isInteger(userId))) {
     return res.status(400).json({ error: 'Employee userId is required.' });
   }
 

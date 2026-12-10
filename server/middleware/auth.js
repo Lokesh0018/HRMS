@@ -313,7 +313,7 @@ export const authenticateToken = async (req, res, next) => {
         isSessionExpired: true
       });
     }
-    return res.status(403).json({ error: 'Invalid token: ' + err.message, code: 'INVALID_TOKEN' });
+    return res.status(403).json({ error: 'Invalid or malformed session token.', code: 'INVALID_TOKEN' });
   }
 };
 

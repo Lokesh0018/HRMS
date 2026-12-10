@@ -303,8 +303,9 @@ router.put('/:id/status', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Task not found' });
     }
 
-    // If not Admin or HR, check if the task belongs to the authenticated user
-    if (req.user.role !== 'Admin' && req.user.role !== 'HR') {
+    // If not Admin or HR, check if the task belongs to the authenticated user.
+    // Admin/HR acting on a task assigned to THEMSELVES follow the employee rules (no self-approval).
+    if ((req.user.role !== 'Admin' && req.user.role !== 'HR') || existing[0].user_id === req.user.id) {
       if (existing[0].user_id !== req.user.id) {
         return res.status(403).json({ error: 'Unauthorized to update this task' });
       }
@@ -369,7 +370,7 @@ router.post('/:id/report', authenticateToken, async (req, res) => {
   const { reportText } = req.body;
   const userId = req.user.id;
 
-  if (!reportText || !reportText.trim()) {
+  if (typeof reportText !== 'string' || !reportText.trim()) {
     return res.status(400).json({ error: 'Task description / work summary is required' });
   }
 
@@ -476,6 +477,10 @@ router.put('/reports/:reportId/approve', authenticateToken, requireRoles(['Admin
     }
     const report = reports[0];
 
+    if (report.user_id === req.user.id) {
+      return res.status(403).json({ error: 'You cannot approve your own work report.' });
+    }
+
     if (report.status === 'Rejected') {
       return res.status(409).json({ error: 'This report is no longer pending review.' });
     }
@@ -548,6 +553,12 @@ router.post('/reports/:reportId/remark', authenticateToken, requireRoles(['Admin
   if (!remark && !taskStatus) {
     return res.status(400).json({ error: 'Remark or task status is required' });
   }
+  if (remark !== undefined && remark !== null && typeof remark !== 'string') {
+    return res.status(400).json({ error: 'Review remark must be text.' });
+  }
+  if (taskStatus && !['Assigned', 'In Progress', 'Under Review', 'Approved', 'Pending', 'Completed'].includes(taskStatus)) {
+    return res.status(400).json({ error: 'Invalid task status.' });
+  }
 
   if (remark !== undefined && remark !== null && String(remark).trim() !== '') {
     const remarkCheck = validateTextLength(remark, 1000, 'Review remark', false);
@@ -560,6 +571,9 @@ router.post('/reports/:reportId/remark', authenticateToken, requireRoles(['Admin
     const [rRows] = await pool.query('SELECT task_id, user_id, status FROM task_reports WHERE id = ?', [reportId]);
     if (rRows.length === 0) {
       return res.status(404).json({ error: 'Report not found' });
+    }
+    if (rRows[0].user_id === req.user.id) {
+      return res.status(403).json({ error: 'You cannot review your own work report.' });
     }
 
     const newStatus = taskStatus || rRows[0].status || 'Under Review';
@@ -645,6 +659,9 @@ router.put('/:id/review', authenticateToken, requireRoles(['Admin', 'HR']), asyn
       return res.status(404).json({ error: 'Task not found' });
     }
     const targetUserId = tRows[0].user_id;
+    if (targetUserId === req.user.id) {
+      return res.status(403).json({ error: 'You cannot review your own task.' });
+    }
 
     if (status === 'Under Review') {
       const [[{ cnt }]] = await pool.query('SELECT COUNT(*) AS cnt FROM task_reports WHERE task_id = ?', [taskId]);

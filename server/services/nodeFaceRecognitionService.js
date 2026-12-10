@@ -21,6 +21,10 @@ export const MIN_COSINE_SIMILARITY = 0.89; // Min similarity for positive match
 export const DEFAULT_IDENTITY_MARGIN = parseFloat(process.env.BIOMETRIC_IDENTITY_MARGIN || '0.02');
 export const DEFAULT_COSINE_MARGIN = parseFloat(process.env.BIOMETRIC_COSINE_MARGIN || '0.01');
 
+// Input limits for untrusted camera frames (base64 from the client)
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // decoded bytes per frame
+const MAX_IMAGE_PIXELS = 4096 * 4096; // ~16.7 MP: far above any webcam/phone frame, far below a decompression bomb
+
 let isEngineInitialized = false;
 let initPromise = null;
 
@@ -82,10 +86,23 @@ export async function decodeImageToTensor(imageInput) {
   if (!buffer || buffer.length === 0) {
     throw new Error('Decoded image buffer is empty.');
   }
+  if (buffer.length > MAX_IMAGE_BYTES) {
+    throw new Error('Camera frame is too large.');
+  }
+
+  // Reject decompression bombs before any full decode: a camera frame never needs more than MAX_IMAGE_PIXELS.
+  // (A tiny compressed file can declare e.g. 16k x 16k pixels, which would expand into gigabytes of Int32 tensor.)
+  let declared = null;
+  try {
+    declared = await sharp(buffer, { limitInputPixels: false }).metadata();
+  } catch { /* unknown to sharp: the JS fallbacks below enforce their own limits */ }
+  if (declared && declared.width && declared.height && declared.width * declared.height > MAX_IMAGE_PIXELS) {
+    throw new Error('Camera frame resolution is too large.');
+  }
 
   // 1. Primary decoder: Sharp (supports all JPEG, Progressive JPEG, PNG, WebP, TIFF)
   try {
-    const { data, info } = await sharp(buffer)
+    const { data, info } = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS })
       .removeAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
@@ -100,7 +117,7 @@ export async function decodeImageToTensor(imageInput) {
 
   // 2. Fallback: jpeg-js
   try {
-    const raw = jpeg.decode(buffer, { useTArray: true });
+    const raw = jpeg.decode(buffer, { useTArray: true, maxResolutionInMP: MAX_IMAGE_PIXELS / 1e6, maxMemoryUsageInMB: 256 });
     if (raw && raw.width > 0 && raw.height > 0 && raw.data) {
       const { width, height, data } = raw;
       const numPixels = width * height;
@@ -114,8 +131,13 @@ export async function decodeImageToTensor(imageInput) {
     }
   } catch { /* best-effort; failure is non-fatal */ }
 
-  // 3. Fallback: pngjs
+  // 3. Fallback: pngjs (check the IHDR dimensions first; pngjs has no pixel limit of its own)
   try {
+    if (buffer.length >= 24) {
+      const ihdrW = buffer.readUInt32BE(16);
+      const ihdrH = buffer.readUInt32BE(20);
+      if (ihdrW * ihdrH > MAX_IMAGE_PIXELS) throw new Error('too large');
+    }
     const png = PNG.sync.read(buffer);
     if (png && png.width > 0 && png.height > 0 && png.data) {
       const { width, height, data } = png;
@@ -259,7 +281,7 @@ export async function extractFaceEmbedding(imageInput, options = {}) {
     console.error('[NODE_FACE_ENGINE] Extraction error:', err.message);
     return {
       success: false,
-      error: `Biometric extraction failed: ${err.message}`
+      error: 'Biometric extraction failed: the camera frame could not be processed. Please try again.'
     };
   } finally {
     if (tensor) {

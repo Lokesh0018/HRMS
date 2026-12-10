@@ -79,6 +79,9 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
 
   try {
     // 1. Decode base64 frame
+    if (typeof imageBase64 !== 'string') {
+      throw new Error('Image frame must be a base64 string');
+    }
     let cleanB64 = imageBase64;
     if (cleanB64.includes(',')) {
       cleanB64 = cleanB64.split(',')[1];
@@ -89,7 +92,8 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
     }
 
     // 2. Compress and optimize via Sharp (Reasonable resolution, clear face, small file footprint)
-    const optimizedBuffer = await sharp(rawBuffer)
+    // limitInputPixels rejects decompression bombs (camera frames are far below 4096x4096)
+    const optimizedBuffer = await sharp(rawBuffer, { limitInputPixels: 4096 * 4096 })
       .resize({
         width: 640,
         height: 640,

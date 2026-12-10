@@ -88,7 +88,8 @@ router.get('/', authenticateToken, async (req, res) => {
 
     res.json({ geoConfig: formatGeoConfig(rows[0]) });
   } catch (err) {
-    res.status(500).json({ error: 'Error fetching geo config: ' + err.message });
+    console.error('Error fetching geo config:', err);
+    res.status(500).json({ error: 'Error fetching geo config.' });
   }
 });
 
@@ -112,7 +113,8 @@ router.get('/history', authenticateToken, requireRoles(['Admin', 'HR']), async (
 
     res.json({ history });
   } catch (err) {
-    res.status(500).json({ error: 'Error fetching geo history: ' + err.message });
+    console.error('Error fetching geo history:', err);
+    res.status(500).json({ error: 'Error fetching geo history.' });
   }
 });
 
@@ -131,7 +133,7 @@ router.put('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
   const lng = Number(longitude);
   const radius = parseInt(radiusMeters, 10);
   const active = isActive !== undefined ? (isActive ? 1 : 0) : 1;
-  const configName = (name && String(name).trim()) || 'Shm Technologies HQ';
+  const configName = ((name && String(name).trim()) || 'Shm Technologies HQ').slice(0, 255);
 
   if (isNaN(lat) || lat < -90 || lat > 90) {
     return res.status(400).json({ error: 'Invalid latitude coordinate. Must be between -90 and 90 degrees.' });
@@ -196,7 +198,7 @@ router.put('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
     });
   } catch (err) {
     console.error('Error updating geo config:', err);
-    res.status(500).json({ error: 'Error updating geo config: ' + err.message });
+    res.status(500).json({ error: 'Error updating geo config.' });
   }
 });
 

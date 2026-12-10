@@ -2,7 +2,8 @@ import express from 'express';
 import crypto from 'crypto';
 import pool from '../config/db.js';
 import { calculateDistanceInMeters, isUserWorkFromHome } from '../utils/geofence.js';
-import { authenticateToken, getClientIp } from '../middleware/auth.js';
+import { authenticateToken, getClientIp, resolveSessionUser } from '../middleware/auth.js';
+import { createRateLimiter } from '../middleware/security.js';
 import { requireRoles } from '../middleware/role.js';
 import { 
   sendGeofenceMismatchAlertEmail,
@@ -78,6 +79,26 @@ export function getIstTimeParts(d = new Date()) {
 
 const router = express.Router();
 
+function bearerToken(req) {
+  const h = req.headers['authorization'];
+  return h && h.startsWith('Bearer ') ? h.split(' ')[1] : null;
+}
+
+// Each punch runs server-side face extraction on up to 3 frames: cap attempts per user
+const punchLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 40,
+  keyGenerator: (req) => `punch:${req.user?.id || req.ip}`,
+  message: 'Too many punch attempts. Please wait a few minutes and try again.'
+});
+
+// Device fingerprint must be a plain string (a JSON object/array would break comparisons and SQL params)
+function resolveClientDevice(req, bodyValue) {
+  if (typeof bodyValue === 'string' && bodyValue) return bodyValue;
+  const header = req.headers['x-device-fingerprint'];
+  return typeof header === 'string' && header ? header : 'unknown-device';
+}
+
 // GPS fix confidence helpers: a single coarse fix must never lock an account.
 // A fix is "confidently outside" only when its whole error circle lies beyond the perimeter.
 function parseGpsAccuracy(value) {
@@ -134,11 +155,11 @@ export { isUserWorkFromHome };
 // ----------------------------------------------------------------
 // 1. POST /api/attendance/check-in
 // ----------------------------------------------------------------
-router.post('/check-in', authenticateToken, async (req, res) => {
+router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
   const { latitude, longitude, accuracy, deviceFingerprint, image, images } = req.body;
   const userId = req.user.id;
   const clientIp = getClientIp(req);
-  const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
+  const clientDevice = resolveClientDevice(req, deviceFingerprint);
 
   try {
     // 1. Fetch authoritative user security, work_mode and biometric profile from DB
@@ -719,11 +740,11 @@ router.post('/check-in', authenticateToken, async (req, res) => {
 // 2. POST /api/attendance/check-out
 // Validates Geolocation, Device Binding, Biometrics & 8-Hour Rule
 // ----------------------------------------------------------------
-router.post('/check-out', authenticateToken, async (req, res) => {
+router.post('/check-out', authenticateToken, punchLimiter, async (req, res) => {
   const { latitude, longitude, accuracy, deviceFingerprint, image, images } = req.body;
   const userId = req.user.id;
   const clientIp = getClientIp(req);
-  const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
+  const clientDevice = resolveClientDevice(req, deviceFingerprint);
   const todayStr = getBusinessTodayStr();
 
   try {
@@ -1233,7 +1254,7 @@ router.get('/today', authenticateToken, async (req, res) => {
 // Admin/HR only: the only callers are AdminOverview & AttendanceLog (no employee page uses it)
 router.get('/calendar', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   const { month } = req.query; // YYYY-MM
-  const monthTarget = month || getBusinessTodayStr().slice(0, 7);
+  const monthTarget = (typeof month === 'string' && /^\d{4}-\d{2}$/.test(month)) ? month : getBusinessTodayStr().slice(0, 7);
 
   try {
     const [rows] = await pool.query(
@@ -1280,7 +1301,7 @@ router.get('/calendar', authenticateToken, requireRoles(['Admin', 'HR']), async 
 // Admin/HR only: exposes IP, device fingerprint, coordinates and task reports for every employee
 router.get('/daily-details', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   const { date } = req.query; // YYYY-MM-DD
-  const targetDate = date || getBusinessTodayStr();
+  const targetDate = (typeof date === 'string' && date) ? date : getBusinessTodayStr();
 
   try {
     // 1. Fetch all active workforce (All Staff, Interns, Accountant & HR - Admin excluded)
@@ -1409,27 +1430,29 @@ router.get('/today-punch-ins', authenticateToken, requireRoles(['Admin', 'HR']),
 // Admin/HR: Stream live captured punch-in photo securely
 // ----------------------------------------------------------------
 router.get('/punch-in-photo/:id', async (req, res) => {
-  let token = req.cookies?.shm_session || req.headers['authorization']?.split(' ')[1];
+  // Same session validation as authenticateToken (HS256 only, no activation tokens, must be the
+  // CURRENT session token, so logged-out / replaced sessions can no longer fetch biometric photos)
+  const token = req.cookies?.shm_session || bearerToken(req);
   if (!token) {
     return res.status(401).json({ error: 'Access token required to view biometric punch photo' });
   }
-
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    const userId = decoded.userId || decoded.id;
-    const [userRows] = await pool.query('SELECT role, status, active_session_token FROM users WHERE id = ?', [userId]);
-    
-    if (userRows.length === 0 || (userRows[0].role !== 'Admin' && userRows[0].role !== 'HR')) {
+    const session = await resolveSessionUser(token);
+    if (!session.user) {
+      return res.status(session.status || 401).json({ error: session.error || 'Invalid or expired authorization token' });
+    }
+    if (session.user.role !== 'Admin' && session.user.role !== 'HR') {
       return res.status(403).json({ error: 'Access restricted to Admin and HR' });
     }
-    if (userRows[0].status === 'Suspended' || userRows[0].status === 'Terminated') {
+    if (session.user.status === 'Suspended') {
       return res.status(403).json({ error: 'Account is not active' });
-    }
-    if (userRows[0].role !== 'Admin' && decoded.sessionToken && userRows[0].active_session_token && decoded.sessionToken !== userRows[0].active_session_token) {
-      return res.status(401).json({ error: 'Session superseded' });
     }
   } catch {
     return res.status(401).json({ error: 'Invalid or expired authorization token' });
+  }
+
+  if (!/^\d+$/.test(String(req.params.id))) {
+    return res.status(404).json({ error: 'Punch-in image not found' });
   }
 
   try {
@@ -1453,33 +1476,31 @@ router.get('/punch-in-photo/:id', async (req, res) => {
 // Accessible by Admin, HR, or the employee themselves
 // ----------------------------------------------------------------
 router.get('/daily-photo/:userId/:date', async (req, res) => {
-  let token = req.cookies?.shm_session || req.headers['authorization']?.split(' ')[1];
+  const token = req.cookies?.shm_session || bearerToken(req);
   if (!token) {
     return res.status(401).json({ error: 'Access token required to view biometric punch photo' });
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    const requesterId = decoded.userId || decoded.id;
-    const [userRows] = await pool.query('SELECT role, status, active_session_token FROM users WHERE id = ?', [requesterId]);
-    
-    if (userRows.length === 0) {
-      return res.status(403).json({ error: 'User not found' });
+    const session = await resolveSessionUser(token);
+    if (!session.user) {
+      return res.status(session.status || 401).json({ error: session.error || 'Invalid or expired authorization token' });
     }
-    if (userRows[0].status === 'Suspended' || userRows[0].status === 'Terminated') {
+    if (session.user.status === 'Suspended') {
       return res.status(403).json({ error: 'Account is not active' });
     }
-    if (userRows[0].role !== 'Admin' && decoded.sessionToken && userRows[0].active_session_token && decoded.sessionToken !== userRows[0].active_session_token) {
-      return res.status(401).json({ error: 'Session superseded' });
-    }
 
-    const isPrivileged = userRows[0].role === 'Admin' || userRows[0].role === 'HR';
-    const isOwner = String(requesterId) === String(req.params.userId);
+    const isPrivileged = session.user.role === 'Admin' || session.user.role === 'HR';
+    const isOwner = String(session.user.id) === String(req.params.userId);
     if (!isPrivileged && !isOwner) {
       return res.status(403).json({ error: 'Access denied: You cannot view another employee\'s punch photo' });
     }
   } catch {
     return res.status(401).json({ error: 'Invalid or expired authorization token' });
+  }
+
+  if (!isValidDateStr(String(req.params.date))) {
+    return res.status(404).json({ error: 'Daily punch-in image not found' });
   }
 
   try {
@@ -1511,28 +1532,22 @@ router.get('/daily-photo/:userId/:date', async (req, res) => {
 // Admin-only: Server-Sent Events (SSE) stream for live punch-in events
 // ----------------------------------------------------------------
 router.get('/realtime-stream', async (req, res) => {
-  let token = req.cookies?.shm_session || req.headers['authorization']?.split(' ')[1] || req.query.token;
+  // Cookie / Bearer only: a ?token= query parameter would leak the session into access logs and history
+  const token = req.cookies?.shm_session || bearerToken(req);
   if (!token) {
     return res.status(401).json({ error: 'Access token required for realtime stream' });
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    const userId = decoded.userId || decoded.id;
-    const [userRows] = await pool.query('SELECT role, status, active_session_token FROM users WHERE id = ?', [userId]);
-    
-    if (userRows.length === 0 || (userRows[0].role !== 'Admin' && userRows[0].role !== 'HR')) {
+    const session = await resolveSessionUser(token);
+    if (!session.user) {
+      return res.status(session.status || 401).json({ error: session.error || 'Invalid authorization token' });
+    }
+    if (session.user.role !== 'Admin' && session.user.role !== 'HR') {
       return res.status(403).json({ error: 'Real-time attendance stream restricted to Admin and HR' });
     }
-
-    if (userRows[0].role !== 'Admin') {
-      if (userRows[0].status === 'Locked' || userRows[0].status === 'Suspended') {
-        return res.status(423).json({ error: 'Account locked' });
-      }
-
-      if (userRows[0].active_session_token && userRows[0].active_session_token !== token) {
-        return res.status(401).json({ error: 'Session invalidated by concurrent login', code: 'CONCURRENT_LOGIN' });
-      }
+    if (session.user.role !== 'Admin' && (session.user.status === 'Locked' || session.user.status === 'Suspended')) {
+      return res.status(423).json({ error: 'Account locked' });
     }
   } catch {
     return res.status(401).json({ error: 'Invalid authorization token' });
@@ -1553,7 +1568,8 @@ router.get('/realtime-stream', async (req, res) => {
 // 9. GET /api/attendance/logs (Legacy/Table view support)
 // ----------------------------------------------------------------
 router.get('/logs', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
-  const { date, userId } = req.query;
+  const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+  const userId = typeof req.query.userId === 'string' ? req.query.userId : undefined;
 
   try {
     let query = `
@@ -1613,7 +1629,7 @@ router.put('/:id/adjust', authenticateToken, requireRoles(['Admin', 'HR']), asyn
     );
     if (!rows.length) return res.status(404).json({ error: 'Attendance record not found.' });
     const rec = rows[0];
-    if (rec.user_role === 'HR' && req.user.role !== 'Admin') return res.status(403).json({ error: 'Only Admins can adjust HR attendance.' });
+    if ((rec.user_role === 'HR' || rec.user_role === 'Admin') && req.user.role !== 'Admin') return res.status(403).json({ error: `Only Admins can adjust ${rec.user_role} attendance.` });
     if (rec.user_id === req.user.id) return res.status(403).json({ error: 'You can’t adjust your own attendance.' });
 
     const newHm = checkInTime !== undefined ? String(checkInTime) : rec.in_hm;
@@ -1768,11 +1784,11 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
   const { userId, month } = req.query;
   const isPrivilegedUser = req.user && (req.user.role === 'Admin' || req.user.role === 'HR');
 
-  if (!userId) {
+  if (!userId || typeof userId !== 'string') {
     return res.status(400).json({ error: 'userId is required.' });
   }
 
-  const monthTarget = month || getBusinessTodayStr().slice(0, 7); // YYYY-MM
+  const monthTarget = (typeof month === 'string' && month) || getBusinessTodayStr().slice(0, 7); // YYYY-MM
   const [yearStr, monthStr] = monthTarget.split('-');
   const yearNum = parseInt(yearStr, 10);
   const monthNum = parseInt(monthStr, 10);

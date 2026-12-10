@@ -40,7 +40,10 @@ const pool = mysql.createPool({
   enableKeepAlive: true,
   keepAliveInitialDelay: 0,
   timezone: '+05:30',
-  dateStrings: ['DATE']
+  dateStrings: ['DATE'],
+  // A JS object bound to a ? placeholder becomes a quoted string instead of `key` = value pairs, so an
+  // object smuggled in through JSON/qs (e.g. ?role[role]=1) can't turn a WHERE filter into match-all
+  stringifyObjects: true
 });
 
 // Explicitly ensure every pooled MySQL connection sets its session timezone to Asia/Kolkata (+05:30)

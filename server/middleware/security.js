@@ -23,7 +23,8 @@ export const scrubSensitiveResponse = (req, res, next) => {
 export const securityHeaders = (req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
+  // Legacy XSS auditor is removed from browsers and could be abused for info leaks; CSP covers XSS
+  res.setHeader('X-XSS-Protection', '0');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
@@ -91,6 +92,9 @@ export const clearAllRateLimits = () => {
 // anyone rotate keys at will. req.ip honours app.set('trust proxy', ...) in index.js (one trusted hop).
 const rateLimitIp = (req) => req.ip || req.socket?.remoteAddress || '127.0.0.1';
 
+// Failed logins allowed per IP (all accounts combined) per auth window; an office NAT shares one IP, so keep it generous
+const AUTH_IP_FAILURE_CAP = Number(process.env.AUTH_IP_FAILURE_CAP) || 60;
+
 export const createRateLimiter = ({
   windowMs = 15 * 60 * 1000,
   max = 50,
@@ -129,6 +133,22 @@ export const createRateLimiter = ({
 
     // Attach response finish listener for Auth rate limiters:
     if (isAuthLimiter) {
+      // Password-spraying guard: the per-account key above lets one IP try a few passwords on MANY accounts,
+      // so also cap failed attempts per IP across all identifiers.
+      const sprayKey = 'authip:' + ip;
+      const spray = rateLimitMap.get(sprayKey);
+      if (spray && now <= spray.resetTime && spray.count >= AUTH_IP_FAILURE_CAP) {
+        const retryAfter = Math.ceil((spray.resetTime - now) / 1000);
+        res.setHeader('Retry-After', retryAfter);
+        return res.status(429).json({ error: 'Too many requests. Please try again later.', message, retryAfterSeconds: retryAfter });
+      }
+      res.on('finish', () => {
+        if (res.statusCode === 401 || res.statusCode === 400) {
+          const s2 = rateLimitMap.get(sprayKey);
+          if (!s2 || Date.now() > s2.resetTime) rateLimitMap.set(sprayKey, { count: 1, resetTime: Date.now() + windowMs });
+          else s2.count += 1;
+        }
+      });
       res.on('finish', () => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
           rateLimitMap.delete(key);
@@ -262,15 +282,18 @@ const ALLOWED_MIME_TYPES = new Set([
   'text/plain'
 ]);
 
+// Upload rejections are user-facing 400s (the global error handler only echoes errors marked `expose`)
+const uploadRejection = (message) => Object.assign(new Error(message), { status: 400, expose: true });
+
 export const safeFileFilter = (req, file, cb) => {
   const ext = (file.originalname || '').toLowerCase().match(/\.[^.]+$/)?.[0] || '';
 
   if (!ALLOWED_EXTENSIONS.has(ext)) {
-    return cb(new Error(`File type ${ext || 'unknown'} is not permitted. Only documents, images, and spreadsheets are allowed.`), false);
+    return cb(uploadRejection(`File type ${ext || 'unknown'} is not permitted. Only documents, images, and spreadsheets are allowed.`), false);
   }
 
   if (file.mimetype && !ALLOWED_MIME_TYPES.has(file.mimetype) && file.mimetype !== 'application/octet-stream') {
-    return cb(new Error(`File MIME type ${file.mimetype} is not permitted.`), false);
+    return cb(uploadRejection('This file type is not permitted.'), false);
   }
 
   cb(null, true);

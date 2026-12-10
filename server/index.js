@@ -27,6 +27,7 @@ import biometricsRoutes from './routes/biometrics.js';
 import shiftRoutes from './routes/shifts.js';
 
 import { securityHeaders, scrubSensitiveResponse } from './middleware/security.js';
+import { resolveSessionUser } from './middleware/auth.js';
 import { verifyEmailService } from './services/emailService.js';
 import { verifyTelegramService } from './services/telegramService.js';
 import { checkAndSendBirthdayGreetings } from './services/birthdayService.js';
@@ -146,9 +147,11 @@ app.use(cors({
       // Check for exact origin match or wildcard subdomains if configured
       const isAllowed = prodAllowedList.some(allowed => {
         try {
-          const originHost = new URL(origin).hostname;
-          const allowedHost = new URL(allowed).hostname;
-          return originHost === allowedHost || originHost.endsWith(`.${allowedHost}`);
+          const o = new URL(origin);
+          const a = new URL(allowed);
+          // Same scheme required: an http:// page on the same host must not get credentialed access
+          if (o.protocol !== a.protocol) return false;
+          return o.hostname === a.hostname || o.hostname.endsWith(`.${a.hostname}`);
         } catch {
           return origin === allowed;
         }
@@ -190,8 +193,11 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Safe Services Diagnostic Endpoint (No secrets exposed)
+// Services diagnostic endpoint. Anonymous callers get only up/down flags; full details (provider error text,
+// bot identity, scheduler runs) are limited to a signed-in Admin/HR session to avoid information disclosure.
 app.get('/api/health/services', async (req, res) => {
+  const session = req.cookies?.shm_session ? await resolveSessionUser(req.cookies.shm_session).catch(() => ({})) : {};
+  const isPrivileged = ['Admin', 'HR'].includes(session.user?.role);
   const [emailStatus, telegramStatus] = await Promise.all([
     verifyEmailService(),
     verifyTelegramService()
@@ -201,6 +207,14 @@ app.get('/api/health/services', async (req, res) => {
   const schedulers = await getSchedulerStatus()
     .then((rows) => rows.map((r) => ({ task: r.task, status: r.last_status, lastStartedAt: r.last_started_at, lastFinishedAt: r.last_finished_at, runCount: r.run_count, intervalMinutes: r.interval_minutes, overdue: r.overdue })))
     .catch(() => []);
+  if (!isPrivileged) {
+    return res.json({
+      timestamp: new Date().toISOString(),
+      email: { configured: Boolean(emailStatus.configured), verified: Boolean(emailStatus.verified) },
+      telegram: { configured: Boolean(telegramStatus.configured), verified: Boolean(telegramStatus.verified) },
+      schedulers: schedulers.map((s) => ({ task: s.task, status: s.status, overdue: s.overdue }))
+    });
+  }
   res.json({
     nodeEnv: process.env.NODE_ENV || 'development',
     timestamp: new Date().toISOString(),
@@ -226,6 +240,9 @@ app.use('/api/requests', requestRoutes);
 app.use('/api/biometrics', biometricsRoutes);
 app.use('/api/shifts', shiftRoutes);
 
+// Unknown API paths: JSON 404 instead of Express's default HTML page (which echoes the path)
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
 // Global Error Handler (Multer limits, upload errors, uncaught errors)
 const MULTER_ERROR_MESSAGES = {
   LIMIT_FILE_SIZE: 'File size exceeds maximum allowed limit (PDF/DOC: max 10MB, Images: max 5MB).',
@@ -240,10 +257,15 @@ app.use((err, req, res, next) => {
   if (err.name === 'MulterError' || err.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({ error: MULTER_ERROR_MESSAGES[err.code] || `Upload error: ${err.message || 'invalid upload.'}` });
   }
-  if (err) {
+  if (err && typeof err.message === 'string' && err.message.startsWith('CORS blocked')) {
+    return res.status(403).json({ error: 'Origin not allowed.' });
+  }
+  // Only client errors that are explicitly safe to show (body-parser 4xx, upload rejections) echo their message;
+  // anything else goes to the sanitized handler below so DB/internal error text never reaches the client.
+  if (err && (err.expose || (err.status >= 400 && err.status < 500))) {
     return res.status(err.status || 400).json({ error: err.message || 'Request error' });
   }
-  next();
+  next(err);
 });
 
 // Robust Single-Deployment Static Frontend Support (Hostinger cPanel/VPS dist fallback)
@@ -376,6 +398,11 @@ const handleGracefulShutdown = (signal) => {
   });
 };
 
+// Safety net: Express 4 doesn't catch errors thrown in async route handlers, and Node exits on an unhandled
+// rejection, so one malformed request could take the whole API down. Log it and keep serving.
+process.on('unhandledRejection', (reason) => {
+  console.error('[UNHANDLED REJECTION]', reason instanceof Error ? reason.stack : reason);
+});
 process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
 

@@ -109,7 +109,12 @@ export async function handleSecureFileRequest(req, res) {
   }
 
   // 5. Check if file exists on disk
-  const physicalPath = path.join(UPLOAD_STORAGE_DIR, sanitizedFilename);
+  // Defence in depth: the resolved path must stay directly inside the storage folder
+  const storageRoot = path.resolve(UPLOAD_STORAGE_DIR);
+  const physicalPath = path.resolve(storageRoot, sanitizedFilename);
+  if (path.dirname(physicalPath) !== storageRoot) {
+    return res.status(400).json({ error: 'Invalid filename or path traversal detected.' });
+  }
   if (!fs.existsSync(physicalPath)) {
     return res.status(404).json({ error: 'File not found.' });
   }
@@ -128,7 +133,9 @@ export async function handleSecureFileRequest(req, res) {
     res.setHeader('Content-Type', meta.contentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'");
-    res.setHeader('Cache-Control', 'private, no-transform, max-age=3600');
+    // Avatars may be cached briefly; personal documents must not linger in the browser cache after logout
+    const isAvatar = sanitizedFilename.startsWith('avatar_') || sanitizedFilename.startsWith('avatar-');
+    res.setHeader('Cache-Control', isAvatar ? 'private, no-transform, max-age=3600' : 'private, no-store');
 
     const downloadFilename = authResult.docName || sanitizedFilename;
     const isImage = meta.isImage || sanitizedFilename.startsWith('avatar_') || sanitizedFilename.startsWith('avatar-') || sanitizedFilename.startsWith('photo_') || sanitizedFilename.startsWith('photo-');

@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import pool from '../config/db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
@@ -112,13 +113,21 @@ router.post('/rebinding/:id/approve', authenticateToken, requireRoles(['Admin', 
 
     const rebindReq = reqRows[0];
 
+    // Only a pending request can be approved, and never by the requester themselves
+    if (String(rebindReq.user_id) === String(req.user.id)) {
+      return res.status(403).json({ error: 'You cannot approve your own device rebinding request.' });
+    }
+    if (rebindReq.status !== 'Pending') {
+      return res.status(409).json({ error: `This request is already ${String(rebindReq.status || 'closed').toLowerCase()}.` });
+    }
+
     // Preserve the single-use code already generated upon request creation (NEVER generate a new code on approve)
     let overrideCode = rebindReq.override_code;
     let expiresAt = rebindReq.code_expires_at;
 
     // Fallback only if request was created prior to auto-generation migration
     if (!overrideCode) {
-      overrideCode = Math.floor(1000 + Math.random() * 9000).toString();
+      overrideCode = crypto.randomInt(1000, 10000).toString();
       expiresAt = new Date(Date.now() + 30 * 60 * 1000);
       await pool.query(
         `UPDATE device_rebinding_requests 
@@ -128,15 +137,18 @@ router.post('/rebinding/:id/approve', authenticateToken, requireRoles(['Admin', 
       );
     }
 
-    // Update request status to Approved
-    await pool.query(
+    // Update request status to Approved (atomic: a concurrent approve/reject/supersede wins once)
+    const [approveResult] = await pool.query(
       `UPDATE device_rebinding_requests 
        SET status = 'Approved', 
            action_by = ?, 
            decision_at = NOW() 
-       WHERE id = ?`,
+       WHERE id = ? AND status = 'Pending'`,
       [req.user.id, reqId]
     );
+    if (approveResult.affectedRows === 0) {
+      return res.status(409).json({ error: 'This request is no longer pending.' });
+    }
 
     // Synchronize active code on user record
     await pool.query(

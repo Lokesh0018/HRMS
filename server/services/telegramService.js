@@ -37,6 +37,16 @@ export function getTelegramConfig() {
   };
 }
 
+// node-fetch network errors embed the full request URL (https://api.telegram.org/bot<TOKEN>/...).
+// Strip the bot token from any error text before it is logged, stored in telegram_alert_log or returned.
+function redactToken(text) {
+  const str = String(text ?? '');
+  const { token } = getTelegramConfig();
+  let out = token ? str.split(token).join('<redacted>') : str;
+  out = out.replace(/\/bot[0-9]+:[A-Za-z0-9_-]+/g, '/bot<redacted>');
+  return out;
+}
+
 /**
  * Verifies Telegram Bot connectivity safely without exposing tokens
  */
@@ -73,7 +83,7 @@ export async function verifyTelegramService() {
     return {
       configured: true,
       verified: false,
-      error: err.message
+      error: redactToken(err.message)
     };
   }
 }
@@ -152,7 +162,7 @@ export async function sendTelegramTestMessage(actorName) {
       });
       const d = await r.json();
       return { success: Boolean(d.ok), error: d.ok ? null : d.description };
-    } catch (e) { return { success: false, error: e.message }; }
+    } catch (e) { return { success: false, error: redactToken(e.message) }; }
   }));
   const delivered = results.filter((r) => r.success).length;
   await logTelegramAlert({ eventType: 'TEST_MESSAGE', reason: `Test by ${actorName}`, delivered, failed: results.length - delivered,
@@ -217,7 +227,7 @@ export async function sendTelegramSecurityAlert({
 ⚠️ <b>Event:</b> <b>${escapeHtml(eventType || 'SECURITY_POLICY_VIOLATION')}</b>
 📋 <b>Details:</b> ${escapeHtml(reason || 'Security Event Triggered')}
 🌐 <b>IP Address:</b> <code>${escapeHtml(clientIp || 'Unknown')}</code>
-💻 <b>Device ID:</b> <code>${escapeHtml(clientDevice ? clientDevice.slice(0, 16) + '...' : 'Unknown')}</code>
+💻 <b>Device ID:</b> <code>${escapeHtml(clientDevice ? String(clientDevice).slice(0, 16) + '...' : 'Unknown')}</code>
 ${coords ? `📍 <b>Location:</b> <code>${escapeHtml(coords)}</code>\n` : ''}${codeBlock}━━━━━━━━━━━━━━━━━━━━
 🕒 <i>${escapeHtml(timestamp)}</i>`;
 
@@ -249,8 +259,9 @@ ${coords ? `📍 <b>Location:</b> <code>${escapeHtml(coords)}</code>\n` : ''}${c
         return { chatId, success: false, error: data.description };
       }
     } catch (err) {
-      console.warn(`⚠️ [TELEGRAM NETWORK ERROR]: ChatId=${chatId}, Error=${err.message}`);
-      return { chatId, success: false, error: err.message };
+      const safeMsg = redactToken(err.message);
+      console.warn(`⚠️ [TELEGRAM NETWORK ERROR]: ChatId=${chatId}, Error=${safeMsg}`);
+      return { chatId, success: false, error: safeMsg };
     }
   });
 

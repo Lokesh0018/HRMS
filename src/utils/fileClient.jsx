@@ -12,15 +12,23 @@ export async function fetchProtectedBlob(fileUrl) {
     throw new Error('File URL is required.');
   }
 
-  const deviceFp = await getDeviceFingerprint().catch(() => 'unknown-device');
-
   // Normalize URL path
-  let targetUrl = fileUrl;
+  let targetUrl = String(fileUrl);
   if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
     if (!targetUrl.startsWith('/')) {
       targetUrl = '/' + targetUrl;
     }
   }
+
+  // Same-origin only: file URLs come from stored records, and the request carries the session
+  // cookie + device credential, which must never be sent to another host ('//x', 'https://x').
+  const resolved = new URL(targetUrl, window.location.origin);
+  if (resolved.origin !== window.location.origin) {
+    throw new Error('Refusing to fetch a file from another origin.');
+  }
+  targetUrl = resolved.href;
+
+  const deviceFp = await getDeviceFingerprint().catch(() => 'unknown-device');
 
   const response = await fetch(targetUrl, {
     method: 'GET',
@@ -100,8 +108,21 @@ export async function viewProtectedFile(fileUrl, fallbackFilename = 'document') 
     return;
   }
 
-  // PDFs and Images can be previewed in a new tab
-  const blobUrl = URL.createObjectURL(blob);
+  // PDFs and raster images can be previewed in a new tab. A blob: URL runs with this app's origin,
+  // so anything else (HTML, SVG, XML, unknown) is downloaded instead of rendered, so it can't script the app.
+  const mime = (blob.type || contentType || '').split(';')[0].trim().toLowerCase();
+  const INLINE_SAFE = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'];
+  const blobUrl = URL.createObjectURL(INLINE_SAFE.includes(mime) ? blob : new Blob([blob], { type: 'application/octet-stream' }));
+  if (!INLINE_SAFE.includes(mime)) {
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename || fallbackFilename || 'document';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    return;
+  }
   window.open(blobUrl, '_blank', 'noopener,noreferrer');
 }
 

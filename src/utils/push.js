@@ -119,7 +119,9 @@ export function dismissPushPrompt(userId) {
 
 // Return-to after login (a notification opened while the session had expired)
 export const RETURN_KEY = 'shm_return_to';
+// Same-origin app path only: rejects '//host' and '/\host' (protocol-relative → other origin).
+export const isSafeAppPath = (p) => typeof p === 'string' && /^\/(?![/\\])/.test(p);
 export function rememberReturnPath(path) {
-  if (!path || path === '/' || path.startsWith('/auth')) return;
+  if (!isSafeAppPath(path) || path === '/' || path.startsWith('/auth')) return;
   try { sessionStorage.setItem(RETURN_KEY, path); } catch { /* storage unavailable */ }
 }

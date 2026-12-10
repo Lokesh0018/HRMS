@@ -14,7 +14,8 @@ import {
   validateTextLength
 } from '../middleware/validation.js';
 
-import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
+import fs from 'fs';
+import { processAndStoreSecureUpload, UPLOAD_STORAGE_DIR } from '../services/fileSecurityService.js';
 import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -140,7 +141,18 @@ router.delete('/documents/:id', authenticateToken, async (req, res) => {
   const userId = req.user.id;
 
   try {
+    const [docRows] = await pool.query('SELECT file_url FROM user_documents WHERE id = ? AND user_id = ?', [docId, userId]);
     await pool.query('DELETE FROM user_documents WHERE id = ? AND user_id = ?', [docId, userId]);
+
+    // Remove the encrypted file as well (only a plain filename inside the storage folder, never another path)
+    const storedName = path.basename(String(docRows[0]?.file_url || ''));
+    if (storedName && storedName.startsWith('doc_')) {
+      const storageRoot = path.resolve(UPLOAD_STORAGE_DIR);
+      const filePath = path.resolve(storageRoot, storedName);
+      if (path.dirname(filePath) === storageRoot) {
+        fs.promises.unlink(filePath).catch(() => { /* already gone */ });
+      }
+    }
 
     try {
       emitToUser(userId, 'document:updated', { userId, deletedDocId: Number(docId) });

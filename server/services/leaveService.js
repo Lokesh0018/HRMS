@@ -41,6 +41,10 @@ export const istTodayStr = () => {
   const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
   return ymd(ist);
 };
+// Calendar span of one request (inclusive). Bounded so a request like 0001-01-01..9999-12-31 can't be stored
+// (per-day loops over approved ranges, e.g. getLeaveMarkersForUser, would otherwise iterate millions of days).
+const MAX_LEAVE_SPAN_DAYS = 366;
+const spanDays = (fromStr, toStr) => Math.round((parseDay(toStr) - parseDay(fromStr)) / 86400000) + 1;
 export const isValidYmd = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && ymd(parseDay(s)) === s;
 
 /** Leave days between two dates (inclusive), excluding Sundays and company holidays. */
@@ -345,6 +349,7 @@ export async function validateApplication({ userId, leaveType, fromDate, toDate 
   if (!['Regular', 'Emergency', 'Unpaid'].includes(leaveType)) return { ok: false, error: 'Leave type must be Regular, Emergency or Unpaid.' };
   if (!isValidYmd(fromDate) || !isValidYmd(toDate)) return { ok: false, error: 'Please choose valid From and To dates.' };
   if (fromDate > toDate) return { ok: false, error: 'From date cannot be after To date.' };
+  if (spanDays(fromDate, toDate) > MAX_LEAVE_SPAN_DAYS) return { ok: false, error: `A single leave request can cover at most ${MAX_LEAVE_SPAN_DAYS} days.` };
   // Past dates are allowed: employees can apply for leave they already took (reviewed by Admin/HR as usual)
 
   const { days, dates } = await countLeaveDays(fromDate, toDate);
@@ -409,6 +414,7 @@ async function decideLeaveOnce({ requestId, status, actor, remark, finalFrom, fi
     const fromStr = from.length === 10 ? from : ymd(new Date(reqRow.final_from_date));
     const toStr = to.length === 10 ? to : ymd(new Date(reqRow.final_to_date));
     if (fromStr > toStr) { await conn.rollback(); return { error: 'Final From Date cannot be after Final To Date.', code: 400 }; }
+    if (spanDays(fromStr, toStr) > MAX_LEAVE_SPAN_DAYS) { await conn.rollback(); return { error: `A single leave can cover at most ${MAX_LEAVE_SPAN_DAYS} days.`, code: 400 }; }
 
     // Final dates may be edited on approval: they must not overlap the employee's other Pending/Approved leave
     if (status === 'Approved') {

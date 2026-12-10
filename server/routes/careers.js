@@ -94,7 +94,7 @@ router.get('/public', async (req, res) => {
 
     res.json({ jobs: jobs || [] });
   } catch (err) {
-    res.status(500).json({ error: 'Error fetching public jobs: ' + err.message });
+    console.error('[CAREERS] Error fetching public jobs:', err.message); res.status(500).json({ error: 'Error fetching public jobs.' });
   }
 });
 
@@ -114,7 +114,7 @@ router.get('/public/:jobId', async (req, res) => {
 
     res.json({ job: jobs[0] });
   } catch (err) {
-    res.status(500).json({ error: 'Error fetching job details: ' + err.message });
+    console.error('[CAREERS] Error fetching job details:', err.message); res.status(500).json({ error: 'Error fetching job details.' });
   }
 });
 
@@ -124,7 +124,7 @@ router.get('/public/:jobId', async (req, res) => {
 router.get('/public/:jobId/form-config', async (req, res) => {
   try {
     const [jobs] = await pool.query(
-      `SELECT id, title, department, status, application_form_schema FROM job_postings WHERE id = ?`,
+      `SELECT id, title, department, status, application_form_schema FROM job_postings WHERE id = ? AND status <> 'Draft'`,
       [req.params.jobId]
     );
 
@@ -151,7 +151,7 @@ router.get('/public/:jobId/form-config', async (req, res) => {
       formSchema: schema
     });
   } catch (err) {
-    res.status(500).json({ error: 'Error fetching form configuration: ' + err.message });
+    console.error('[CAREERS] Error fetching form configuration:', err.message); res.status(500).json({ error: 'Error fetching form configuration.' });
   }
 });
 
@@ -167,7 +167,7 @@ function handleApplication(req, res, referral = null) {
       }
       return res.status(400).json({ error: 'File upload error: ' + err.message });
     } else if (err) {
-      return res.status(400).json({ error: err.message });
+      return res.status(400).json({ error: 'Could not read the uploaded application.' });
     }
 
     // Honeypot: a hidden "website" field real users never fill. Bots that do get a fake success and nothing is stored.
@@ -177,10 +177,17 @@ function handleApplication(req, res, referral = null) {
     }
 
     const jobId = req.params.jobId;
+    const body = req.body || {};
+    // Multipart text fields can arrive as arrays (repeated / "name[]" fields). Calling .trim() on one
+    // would throw inside this multer callback, outside any try/catch, and crash the process.
+    const textFields = ['candidateName', 'email', 'phone', 'experienceYears', 'currentCompany', 'portfolioUrl', 'coverNote', 'relationship', 'referralNote'];
+    if (textFields.some((k) => body[k] !== undefined && body[k] !== null && typeof body[k] !== 'string')) {
+      return res.status(400).json({ error: 'Invalid application fields.' });
+    }
     const { 
       candidateName, email, phone, experienceYears, 
       currentCompany, portfolioUrl, coverNote, customResponses 
-    } = req.body;
+    } = body;
 
     if (!candidateName || !candidateName.trim() || !email || !email.trim()) {
       return res.status(400).json({ error: 'Candidate Name and Email Address are required.' });
@@ -195,6 +202,19 @@ function handleApplication(req, res, referral = null) {
     const exp = parseExperienceYears(experienceYears);
     if (exp.error) {
       return res.status(400).json({ error: exp.error });
+    }
+    // Portfolio link: empty, or an http(s) URL (a bare "linkedin.com/..." gets https://). Anything else
+    // (javascript:, data:, ...) is rejected so it can never become a clickable script link for HR.
+    let portfolio = null;
+    if (portfolioUrl && portfolioUrl.trim()) {
+      let candidate = portfolioUrl.trim();
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(candidate)) candidate = `https://${candidate}`;
+      let parsed = null;
+      try { parsed = new URL(candidate); } catch { parsed = null; }
+      if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || candidate.length > 500) {
+        return res.status(400).json({ error: 'Portfolio link must be a valid http(s) URL of 500 characters or fewer.' });
+      }
+      portfolio = candidate;
     }
     let referralInfo = null;
     if (referral) {
@@ -278,7 +298,7 @@ function handleApplication(req, res, referral = null) {
           currentCompany ? currentCompany.trim() : null,
           resumeUrl,
           photoUrl,
-          portfolioUrl ? portfolioUrl.trim() : null,
+          portfolio,
           coverNote ? coverNote.trim() : null,
           customJson,
           referralInfo?.userId || null,
@@ -295,7 +315,7 @@ function handleApplication(req, res, referral = null) {
       });
     } catch (dbErr) {
       console.error('Application submission error:', dbErr);
-      res.status(500).json({ error: 'Error submitting application: ' + dbErr.message });
+      console.error('[CAREERS] Error submitting application:', dbErr.message); res.status(500).json({ error: 'Error submitting application.' });
     }
   });
 }
@@ -348,7 +368,7 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
 
     res.json({ jobs: jobs || [] });
   } catch (err) {
-    res.status(500).json({ error: 'Error fetching job postings: ' + err.message });
+    console.error('[CAREERS] Error fetching job postings:', err.message); res.status(500).json({ error: 'Error fetching job postings.' });
   }
 });
 
@@ -396,7 +416,7 @@ router.get('/applications', authenticateToken, requireRoles(['Admin', 'HR']), as
 
     res.json({ jobs: nested, allApplications: applications || [] });
   } catch (err) {
-    res.status(500).json({ error: 'Error fetching applications: ' + err.message });
+    console.error('[CAREERS] Error fetching applications:', err.message); res.status(500).json({ error: 'Error fetching applications.' });
   }
 });
 
@@ -457,7 +477,7 @@ router.post('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, r
 
     res.status(201).json({ message: 'Job opening created successfully!', jobId: result.insertId });
   } catch (err) {
-    res.status(500).json({ error: 'Error creating job opening: ' + err.message });
+    console.error('[CAREERS] Error creating job opening:', err.message); res.status(500).json({ error: 'Error creating job opening.' });
   }
 });
 
@@ -554,7 +574,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
 
     res.json({ message: 'Job opening updated successfully!' });
   } catch (err) {
-    res.status(500).json({ error: 'Error updating job opening: ' + err.message });
+    console.error('[CAREERS] Error updating job opening:', err.message); res.status(500).json({ error: 'Error updating job opening.' });
   }
 });
 
@@ -575,7 +595,7 @@ router.put('/:id/form-config', authenticateToken, requireRoles(['Admin', 'HR']),
 
     res.json({ message: 'Application form configuration saved for this job!', jobId, formSchema });
   } catch (err) {
-    res.status(500).json({ error: 'Error saving form configuration: ' + err.message });
+    console.error('[CAREERS] Error saving form configuration:', err.message); res.status(500).json({ error: 'Error saving form configuration.' });
   }
 });
 
@@ -594,7 +614,7 @@ router.put('/:id/status', authenticateToken, requireRoles(['Admin', 'HR']), asyn
     await pool.query('UPDATE job_postings SET status = ? WHERE id = ?', [status, jobId]);
     res.json({ message: `Job status updated to ${status}.` });
   } catch (err) {
-    res.status(500).json({ error: 'Error updating job status: ' + err.message });
+    console.error('[CAREERS] Error updating job status:', err.message); res.status(500).json({ error: 'Error updating job status.' });
   }
 });
 
@@ -604,6 +624,12 @@ router.put('/:id/status', authenticateToken, requireRoles(['Admin', 'HR']), asyn
 router.put('/applications/:id/status', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   const appId = req.params.id;
   const { status, hrFeedback } = req.body;
+  if (status !== undefined && status !== null && (typeof status !== 'string' || !status.trim() || status.length > 30)) {
+    return res.status(400).json({ error: 'Invalid application status.' });
+  }
+  if (hrFeedback !== undefined && hrFeedback !== null && (typeof hrFeedback !== 'string' || hrFeedback.length > 5000)) {
+    return res.status(400).json({ error: 'HR feedback must be text of 5000 characters or fewer.' });
+  }
 
   try {
     await pool.query(
@@ -624,7 +650,7 @@ router.put('/applications/:id/status', authenticateToken, requireRoles(['Admin',
     }
     res.json({ message: 'Candidate application status updated!' });
   } catch (err) {
-    res.status(500).json({ error: 'Error updating application status: ' + err.message });
+    console.error('[CAREERS] Error updating application status:', err.message); res.status(500).json({ error: 'Error updating application status.' });
   }
 });
 
@@ -637,7 +663,7 @@ router.delete('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (r
     await pool.query('DELETE FROM job_postings WHERE id = ?', [jobId]);
     res.json({ message: 'Job opening deleted successfully.' });
   } catch (err) {
-    res.status(500).json({ error: 'Error deleting job opening: ' + err.message });
+    console.error('[CAREERS] Error deleting job opening:', err.message); res.status(500).json({ error: 'Error deleting job opening.' });
   }
 });
 

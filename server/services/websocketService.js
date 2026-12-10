@@ -67,6 +67,8 @@ export function initWebSocketServer(httpServer) {
   wss = new WebSocketServer({
     server: httpServer,
     path: '/ws',
+    // Clients only send tiny {type:'ping'} frames; cap frame size (ws default is 100 MiB) to block memory-exhaustion DoS
+    maxPayload: 16 * 1024,
     verifyClient: (info, done) => {
       const origin = info.origin || info.req.headers.origin;
       if (!isAllowedWsOrigin(origin, info.req)) {
@@ -92,14 +94,15 @@ export function initWebSocketServer(httpServer) {
 
       let decoded;
       try {
-        decoded = jwt.verify(token, JWT_SECRET);
+        decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
       } catch {
         ws.close(4002, 'Invalid or expired session token.');
         return;
       }
 
-      const userId = decoded.userId;
-      if (!userId) {
+      const userId = decoded?.userId;
+      // Activation (temp) tokens are never session tokens
+      if (!userId || decoded.isTemp) {
         ws.close(4003, 'Invalid token payload.');
         return;
       }
@@ -214,6 +217,7 @@ export function initWebSocketServer(httpServer) {
   // Internal connection health check every 30 seconds (no external HTTP endpoints)
   const pingInterval = setInterval(() => {
     if (!wss) return;
+    revalidateSessions().catch((err) => console.error('[WEBSOCKET] Session revalidation error:', err.message));
     wss.clients.forEach((ws) => {
       if (ws.isAlive === false) {
         connectedClients.delete(ws);
@@ -233,6 +237,31 @@ export function initWebSocketServer(httpServer) {
   });
 
   return wss;
+}
+
+/**
+ * Close sockets whose session was revoked server-side since the handshake (password reset, termination,
+ * admin-forced logout, a newer login on another node...). Otherwise a socket opened with a revoked token
+ * would keep receiving that user's real-time events until it disconnects on its own.
+ */
+async function revalidateSessions() {
+  if (connectedClients.size === 0) return;
+  const userIds = [...new Set(Array.from(connectedClients.values()).map((m) => m.userId))];
+  const [rows] = await pool.query(
+    'SELECT id, status, active_session_token FROM users WHERE id IN (?)',
+    [userIds]
+  );
+  const byId = new Map(rows.map((r) => [String(r.id), r]));
+  for (const [ws, meta] of connectedClients.entries()) {
+    const row = byId.get(String(meta.userId));
+    if (!row || row.status === 'Terminated' || !row.active_session_token || row.active_session_token !== meta.token) {
+      if (meta.expiryTimer) clearTimeout(meta.expiryTimer);
+      connectedClients.delete(ws);
+      try {
+        ws.close(4004, 'Session ended.');
+      } catch { /* best-effort; failure is non-fatal */ }
+    }
+  }
 }
 
 /**

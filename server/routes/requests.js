@@ -27,9 +27,22 @@ import {
   sendFieldVisitDecisionEmail,
   getAdminHrNotificationRecipients
 } from '../services/emailService.js';
-import { emitToUser, emitToRoles, emitToAll } from '../services/websocketService.js';
+import { emitToUser, emitToRoles } from '../services/websocketService.js';
 
 const router = express.Router();
+
+// Express 4 does not catch rejected promises from async handlers: an exception thrown outside a
+// handler's own try/catch (e.g. .trim() on a non-string body field) would be an unhandled rejection
+// and can terminate the Node process. Wrap such handlers so any stray error becomes a 500.
+const safeHandler = (fn) => async (req, res, next) => {
+  try {
+    await fn(req, res, next);
+  } catch (err) {
+    console.error('[requests] unhandled route error:', err?.message || err);
+    if (!res.headersSent) res.status(500).json({ error: 'Request failed. Please try again.' });
+  }
+};
+const optStr = (v) => v === undefined || v === null || typeof v === 'string';
 
 /**
  * Returns YYYY-MM-DD for the configured Indian business timezone (Asia/Kolkata / IST)
@@ -98,6 +111,11 @@ export function addRequestsSSEClient(res, clientInfo) {
 }
 
 export function broadcastRequestEvent(eventData) {
+  // Fail closed: request events carry names, reasons and locations, so an event with no explicit audience
+  // goes to Admin/HR reviewers only — never to every connected employee.
+  if (!eventData.targetUserId && !(Array.isArray(eventData.targetRoles) && eventData.targetRoles.length)) {
+    eventData = { ...eventData, targetRoles: ['Admin', 'HR'] };
+  }
   // 1. Maintain SSE stream compatibility
   const message = `data: ${JSON.stringify(eventData)}\n\n`;
   for (const client of requestSSEClients) {
@@ -110,8 +128,6 @@ export function broadcastRequestEvent(eventData) {
         if (eventData.targetRoles.includes(client.role)) {
           client.res.write(message);
         }
-      } else {
-        client.res.write(message);
       }
     } catch {
       requestSSEClients.delete(client);
@@ -141,8 +157,6 @@ export function broadcastRequestEvent(eventData) {
     }
     if (eventData.targetRoles && Array.isArray(eventData.targetRoles)) {
       emitToRoles(eventData.targetRoles, wsEventName, eventData);
-    } else if (!eventData.targetUserId) {
-      emitToAll(wsEventName, eventData);
     }
   } catch (wsErr) {
     console.error('[WEBSOCKET] Error in broadcastRequestEvent:', wsErr.message);
@@ -162,7 +176,10 @@ const maybeLeaveDoc = (req, res, next) => {
   });
 };
 
-router.post('/leave', authenticateToken, maybeLeaveDoc, async (req, res) => {
+router.post('/leave', authenticateToken, maybeLeaveDoc, safeHandler(async (req, res) => {
+  if (!['reason', 'fromDate', 'toDate', 'reportingTime', 'leaveType'].every((k) => optStr(req.body?.[k]))) {
+    return res.status(400).json({ error: 'Invalid leave request fields.' });
+  }
   const { reason, fromDate, toDate } = req.body;
   const leaveType = ['Emergency', 'Unpaid'].includes(req.body.leaveType) ? req.body.leaveType : 'Regular';
   const reportingTime = (req.body.reportingTime || '').trim() || 'Next working day';
@@ -277,7 +294,7 @@ router.post('/leave', authenticateToken, maybeLeaveDoc, async (req, res) => {
     console.error('Leave submission error:', err);
     res.status(500).json({ error: 'Failed to submit leave request.' });
   }
-});
+}));
 
 // ----------------------------------------------------------------
 // 2. GET /api/requests/my
@@ -417,6 +434,14 @@ router.put('/leave/:id/decision', authenticateToken, requireRoles(['Admin', 'HR'
 
     if (current.user_id === req.user.id) {
       return res.status(403).json({ error: 'You can’t decide your own leave request.' });
+    }
+    // Already-decided requests are rejected before any payroll release/recalculation runs
+    // (decideLeave re-checks this under a row lock, so concurrent decisions still get 409 there)
+    if (current.status !== 'Pending') {
+      return res.status(409).json({ error: `This request is already ${String(current.status).toLowerCase()}.` });
+    }
+    if (reportingTime !== undefined && reportingTime !== null && (typeof reportingTime !== 'string' || reportingTime.length > 50)) {
+      return res.status(400).json({ error: 'Invalid reporting time.' });
     }
     if (finalFromDate && !isValidYmd(String(finalFromDate))) return res.status(400).json({ error: 'Invalid final From date.' });
     if (finalToDate && !isValidYmd(String(finalToDate))) return res.status(400).json({ error: 'Invalid final To date.' });
@@ -742,7 +767,10 @@ function ensureAttendanceRequestLocationColumns() {
 }
 ensureAttendanceRequestLocationColumns().catch((e) => console.error('[requests] attendance request location columns:', e.message));
 
-router.post('/attendance', authenticateToken, async (req, res) => {
+router.post('/attendance', authenticateToken, safeHandler(async (req, res) => {
+  if (!['type', 'date', 'reason', 'requestedTime'].every((k) => optStr(req.body?.[k]))) {
+    return res.status(400).json({ error: 'Invalid attendance request fields.' });
+  }
   const { type, date, reason } = req.body;
   let { requestedTime } = req.body;
   const isLatePunch = type === 'Late Punch-In';
@@ -894,7 +922,7 @@ router.post('/attendance', authenticateToken, async (req, res) => {
     console.error('Attendance request error:', err);
     res.status(500).json({ error: 'Failed to submit attendance request.' });
   }
-});
+}));
 
 // ----------------------------------------------------------------
 // 7. GET /api/requests/attendance/my
@@ -1197,8 +1225,13 @@ router.get('/realtime-stream', async (req, res) => {
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    const userId = decoded.userId || decoded.id;
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+    // Same session rules as authenticateToken: no activation (temp) tokens, token must be the
+    // user's current active session (logged-out / replaced sessions are rejected for every role)
+    if (!decoded?.userId || decoded.isTemp) {
+      return res.status(401).json({ error: 'Invalid or expired authorization token' });
+    }
+    const userId = decoded.userId;
     const [userRows] = await pool.query('SELECT id, role, full_name, status, active_session_token FROM users WHERE id = ?', [userId]);
 
     if (userRows.length === 0) {
@@ -1206,13 +1239,15 @@ router.get('/realtime-stream', async (req, res) => {
     }
 
     const currentUser = userRows[0];
+    if (currentUser.status === 'Terminated') {
+      return res.status(403).json({ error: 'Account has been terminated', code: 'ACCOUNT_TERMINATED' });
+    }
+    if (!currentUser.active_session_token || currentUser.active_session_token !== token) {
+      return res.status(401).json({ error: 'Session invalidated by concurrent login', code: 'CONCURRENT_LOGIN' });
+    }
     if (currentUser.role !== 'Admin') {
       if (currentUser.status === 'Locked' || currentUser.status === 'Suspended') {
         return res.status(423).json({ error: 'Account locked' });
-      }
-
-      if (currentUser.active_session_token && currentUser.active_session_token !== token) {
-        return res.status(401).json({ error: 'Session invalidated by concurrent login', code: 'CONCURRENT_LOGIN' });
       }
     }
 
@@ -1254,7 +1289,10 @@ router.get('/realtime-stream', async (req, res) => {
 // 12. POST /api/requests/field-visit
 // Staff / Intern / Accountant / HR submits a new Field Visit attendance request
 // ----------------------------------------------------------------
-router.post('/field-visit', authenticateToken, requireRoles(['Staff', 'Intern', 'Accountant', 'HR']), async (req, res) => {
+router.post('/field-visit', authenticateToken, requireRoles(['Staff', 'Intern', 'Accountant', 'HR']), safeHandler(async (req, res) => {
+  if (!['clientName', 'clientDetails', 'reason'].every((k) => optStr(req.body?.[k]))) {
+    return res.status(400).json({ error: 'Invalid field visit request fields.' });
+  }
   const { clientName, clientDetails, reason, latitude, longitude, accuracy } = req.body;
 
   if (!clientName || !clientName.trim()) {
@@ -1380,7 +1418,7 @@ router.post('/field-visit', authenticateToken, requireRoles(['Staff', 'Intern', 
         status: 'Pending',
         created_at: new Date().toISOString()
       },
-      targetRoles: ['Admin', 'HR']
+      targetRoles: ['Admin'] // field visits are Admin-only (HR may not see client/location details)
     });
 
     res.status(201).json({
@@ -1393,7 +1431,7 @@ router.post('/field-visit', authenticateToken, requireRoles(['Staff', 'Intern', 
     console.error('Field visit submission error:', err);
     res.status(500).json({ error: 'Failed to submit Field Visit request.' });
   }
-});
+}));
 
 // ----------------------------------------------------------------
 // 13. GET /api/requests/field-visit/today

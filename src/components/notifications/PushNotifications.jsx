@@ -4,7 +4,7 @@ import { BellRing, X, CheckCircle2, AlertTriangle, Info, Loader2, Clock, Calenda
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
 import { buttonClass } from '../ui';
-import { enablePush, syncPushForCurrentUser, syncNativePushForCurrentUser, shouldShowPushPrompt, dismissPushPrompt, RETURN_KEY } from '../../utils/push';
+import { enablePush, syncPushForCurrentUser, syncNativePushForCurrentUser, shouldShowPushPrompt, dismissPushPrompt, RETURN_KEY, isSafeAppPath } from '../../utils/push';
 
 const TOAST_MS = 7000;
 const TONE = {
@@ -110,7 +110,7 @@ export default function PushNotifications() {
     if (!('serviceWorker' in navigator)) return undefined;
     const onMsg = (e) => {
       const d = e.data || {};
-      if (d.type === 'shm-navigate' && typeof d.url === 'string' && d.url.startsWith('/')) navigate(d.url);
+      if (d.type === 'shm-navigate' && isSafeAppPath(d.url)) navigate(d.url);
       else if (d.type === 'shm-push') pushToast(d.payload);
       else if (d.type === 'shm-resubscribe') syncPushForCurrentUser();
     };
@@ -124,7 +124,7 @@ export default function PushNotifications() {
     if (!user?.id) return undefined;
     let back = null;
     try { back = sessionStorage.getItem(RETURN_KEY); sessionStorage.removeItem(RETURN_KEY); } catch { /* storage unavailable */ }
-    if (back) navigate(back, { replace: true });
+    if (isSafeAppPath(back)) navigate(back, { replace: true });
     syncPushForCurrentUser();
     syncNativePushForCurrentUser();
     const t = setTimeout(() => setPrompt(shouldShowPushPrompt(user.id)), 2500);

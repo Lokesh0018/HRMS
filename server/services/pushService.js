@@ -52,6 +52,22 @@ export function ensurePushTable() {
   return tableReady;
 }
 
+// Web Push sends a server-side POST to the subscription endpoint, so only real browser push services
+// are accepted (otherwise any user could make the server call arbitrary https hosts, incl. internal ones).
+const PUSH_HOST_SUFFIXES = [
+  'fcm.googleapis.com', 'android.googleapis.com',        // Chrome / Edge (Chromium) / Android
+  'push.services.mozilla.com',                           // Firefox (updates.push.services.mozilla.com)
+  'notify.windows.com',                                  // legacy Edge / Windows (*.notify.windows.com)
+  'push.apple.com'                                       // Safari (web.push.apple.com)
+];
+export function isAllowedPushEndpoint(endpoint) {
+  let u;
+  try { u = new URL(String(endpoint || '')); } catch { return false; }
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return false;
+  const host = u.hostname.toLowerCase();
+  return PUSH_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+}
+
 const sha256 = async (s) => (await import('crypto')).createHash('sha256').update(s).digest('hex');
 
 /**
@@ -64,7 +80,7 @@ export async function saveSubscription(userId, sub, meta = {}) {
   const endpoint = String(sub?.endpoint || '');
   const p256dh = String(sub?.keys?.p256dh || '');
   const auth = String(sub?.keys?.auth || '');
-  if (!/^https:\/\/\S{10,690}$/.test(endpoint) || !/^[A-Za-z0-9_-]{40,200}$/.test(p256dh) || !/^[A-Za-z0-9_-]{8,80}$/.test(auth)) {
+  if (!/^https:\/\/\S{10,690}$/.test(endpoint) || !isAllowedPushEndpoint(endpoint) || !/^[A-Za-z0-9_-]{40,200}$/.test(p256dh) || !/^[A-Za-z0-9_-]{8,80}$/.test(auth)) {
     return { error: 'Invalid push subscription.' };
   }
   const hash = await sha256(endpoint);
@@ -121,7 +137,7 @@ export function ensureExpoTable() {
   return expoTableReady;
 }
 
-const isExpoToken = (t) => typeof t === 'string' && /^ExponentPushToken\[.+\]$/.test(t.trim());
+const isExpoToken = (t) => typeof t === 'string' && /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,200}\]$/.test(t.trim());
 
 /** Register (or move) an Expo push token to `userId`. One row per token, so a shared
  *  device moves to the latest user and never shows the previous user's alerts. */
@@ -133,7 +149,7 @@ export async function saveExpoDevice(userId, token, meta = {}) {
        VALUES (?, ?, ?, ?, 1)
      ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), platform = COALESCE(VALUES(platform), platform),
        device_name = COALESCE(VALUES(device_name), device_name), is_active = 1`,
-    [userId, token.trim(), meta.platform || null, meta.deviceName || null]
+    [userId, token.trim(), meta.platform ? String(meta.platform).slice(0, 20) : null, meta.deviceName ? String(meta.deviceName).slice(0, 120) : null]
   );
 }
 
@@ -200,6 +216,11 @@ function isDuplicate(userId, tag) {
 }
 
 async function sendToDevice(row, payload, attempt = 1) {
+  if (!isAllowedPushEndpoint(row.endpoint)) {
+    // Stored before the endpoint allow-list existed (or tampered): never POST to it, drop it
+    await pool.query('DELETE FROM push_subscriptions WHERE id = ?', [row.id]).catch(() => {});
+    return;
+  }
   try {
     await webpush.sendNotification(
       { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
@@ -229,7 +250,7 @@ export function notifyUsers(userIds, message, { excludeUserId = null } = {}) {
       const msg = {
         title: String(message.title).slice(0, 80),
         body: String(message.body || '').slice(0, 180),
-        url: typeof message.url === 'string' && message.url.startsWith('/') ? message.url : '/',
+        url: typeof message.url === 'string' && message.url.startsWith('/') && !message.url.startsWith('//') && !message.url.startsWith('/\\') ? message.url : '/',
         tag: message.tag ? String(message.tag).slice(0, 80) : undefined,
         type: message.type || 'info'
       };

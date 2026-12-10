@@ -50,7 +50,7 @@ router.get('/employees', authenticateToken, requireRoles(['Admin', 'HR', 'Accoun
     if (month) {
       const [payslips] = await pool.query(
         'SELECT * FROM monthly_payslips WHERE month_year = ?',
-        [month]
+        [String(month)]
       );
       payslips.forEach(p => {
         payslipsMap[p.user_id] = p;
@@ -93,7 +93,9 @@ router.get('/employees', authenticateToken, requireRoles(['Admin', 'HR', 'Accoun
 // Admin/HR: Update salary structure with dynamic custom components (Accountant prohibited)
 // ----------------------------------------------------------------
 router.post('/structure', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
-  const { userId, basicPay, hra, pf, otherAllowances, customComponents } = req.body;
+  const { basicPay, hra, pf, otherAllowances, customComponents } = req.body;
+  // Plain string only: an array/object would be expanded by the SQL driver and slip past the self/Admin checks
+  const userId = typeof req.body?.userId === 'string' || typeof req.body?.userId === 'number' ? String(req.body.userId) : '';
 
   if (!userId) {
     return res.status(400).json({ error: 'User ID is required' });
@@ -123,6 +125,10 @@ router.post('/structure', authenticateToken, requireRoles(['Admin', 'HR']), asyn
     const p = money(pf);
     const o = money(otherAllowances);
     const customList = Array.isArray(customComponents) ? customComponents : [];
+    const amounts = [basicPay, hra, pf, otherAllowances, ...customList.map((item) => item?.amount)];
+    if (customList.some((item) => !item || typeof item !== 'object') || amounts.some((v) => money(v) < 0)) {
+      return res.status(400).json({ error: 'Salary amounts must be 0 or more.' });
+    }
 
     // Sum custom allowances
     let customAllowancesTotal = 0;
@@ -170,7 +176,8 @@ router.post('/generate-payslip', authenticateToken, requireRoles(['Admin', 'HR']
   // Legacy endpoint, now backed by the monthly payroll engine: working/present days are calculated
   // from attendance, leave and holidays (any workingDays/presentDays sent by the client are ignored).
   // Payslips are published to employees (with email) when the month is finalized.
-  const { userId, monthYear, month } = req.body;
+  const { monthYear, month } = req.body;
+  const userId = typeof req.body?.userId === 'string' || typeof req.body?.userId === 'number' ? String(req.body.userId) : '';
   const targetMonth = monthYear || month;
   if (!userId || !isValidMonth(targetMonth)) return res.status(400).json({ error: 'User ID and Month (YYYY-MM) are required' });
   if (isFutureMonth(targetMonth)) return res.status(400).json({ error: 'Payroll can’t be generated for a future month.' });

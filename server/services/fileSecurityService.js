@@ -467,6 +467,8 @@ export async function verifyFileAccessPermission(user, filename) {
 
   const sanitizedFilename = path.basename(filename);
   const targetUrl = `/uploads/${sanitizedFilename}`;
+  // Escape LIKE wildcards so a requested name like "%" or "_" can't match some other record
+  const likeName = `%${sanitizedFilename.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
   // 1. Avatars: All authenticated users can view employee avatars
   if (sanitizedFilename.startsWith('avatar_') || sanitizedFilename.startsWith('avatar-')) {
@@ -481,7 +483,7 @@ export async function verifyFileAccessPermission(user, filename) {
   // 3. Self-uploaded user documents in `user_documents` table
   const [docRows] = await pool.query(
     'SELECT user_id, file_name, file_type FROM user_documents WHERE file_url LIKE ? OR file_url = ? LIMIT 1',
-    [`%${sanitizedFilename}%`, targetUrl]
+    [likeName, targetUrl]
   );
 
   if (docRows.length > 0) {
@@ -498,7 +500,7 @@ export async function verifyFileAccessPermission(user, filename) {
   // 4. Employee onboarding documents in `users.documents` JSON column
   const [userRows] = await pool.query(
     'SELECT id, full_name, documents FROM users WHERE documents LIKE ? LIMIT 1',
-    [`%${sanitizedFilename}%`]
+    [likeName]
   );
 
   if (userRows.length > 0) {
@@ -526,7 +528,7 @@ export async function verifyFileAccessPermission(user, filename) {
   // 6. Job Applications: Only Admin & HR can view candidate resumes / photos
   const [jobRows] = await pool.query(
     'SELECT id FROM job_applications WHERE resume_url LIKE ? OR photo_url LIKE ? LIMIT 1',
-    [`%${sanitizedFilename}%`, `%${sanitizedFilename}%`]
+    [likeName, likeName]
   );
 
   if (jobRows.length > 0) {

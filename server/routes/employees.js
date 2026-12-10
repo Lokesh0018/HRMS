@@ -280,7 +280,7 @@ router.post('/register', authenticateToken, requireRoles(['Admin', 'HR']), async
 
   } catch (err) {
     console.error('Registration error:', err);
-    res.status(500).json({ error: 'Error registering employee: ' + err.message });
+    res.status(500).json({ error: 'Error registering employee.' });
   }
 });
 
@@ -320,9 +320,14 @@ router.post(
 
       const user = users[0];
 
-      // HR may not onboard (and receive credentials for) an Admin account
-      if (user.role === 'Admin' && req.user.role !== 'Admin') {
-        return res.status(403).json({ error: 'Only Admins can onboard Admin accounts.' });
+      // HR may not onboard (and receive credentials for) an Admin or HR account
+      if ((user.role === 'Admin' || user.role === 'HR') && req.user.role !== 'Admin') {
+        return res.status(403).json({ error: `Only Admins can onboard ${user.role} accounts.` });
+      }
+      // Onboarding resets the password and returns it to the caller: only allowed for accounts that
+      // have not been activated yet (never an active or terminated employee's account)
+      if (!['Pending', 'Registered'].includes(user.status)) {
+        return res.status(409).json({ error: `${user.full_name} is already ${user.status}; only pending employees can be onboarded.` });
       }
 
       // Parse existing documents
@@ -460,7 +465,7 @@ router.post(
       if (err.isUploadRejection) {
         return res.status(400).json({ error: err.message });
       }
-      res.status(500).json({ error: 'Error onboarding employee: ' + err.message });
+      res.status(500).json({ error: 'Error onboarding employee.' });
     }
   }
 );
@@ -497,13 +502,17 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
 
     if (search) {
       query += ` AND (u.full_name LIKE ? OR u.email LIKE ? OR u.username LIKE ? OR u.employee_id LIKE ?)`;
-      const searchPattern = `%${search}%`;
+      const searchPattern = `%${String(search)}%`;
       params.push(searchPattern, searchPattern, searchPattern, searchPattern);
     }
 
     if (role) {
+      const roleStr = String(role);
+      if (roleStr === 'Admin' && req.user.role !== 'Admin') {
+        return res.status(403).json({ error: 'Only Admins can list Admin accounts.' });
+      }
       query += ` AND u.role = ?`;
-      params.push(role);
+      params.push(roleStr);
     } else {
       query += ` AND u.role IN ('Staff', 'Intern', 'Accountant', 'HR')`;
     }
@@ -564,7 +573,7 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
 
   } catch (err) {
     console.error('Fetch employees error:', err);
-    res.status(500).json({ error: 'Error fetching employees: ' + err.message });
+    res.status(500).json({ error: 'Error fetching employees.' });
   }
 });
 
@@ -576,7 +585,7 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
   const userId = req.params.id;
   const { reason } = req.body;
 
-  if (!reason || reason.trim().length < 5) {
+  if (typeof reason !== 'string' || reason.trim().length < 5) {
     return res.status(400).json({ error: 'A specific termination reason (minimum 5 characters) is mandatory.' });
   }
 
@@ -619,7 +628,7 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
 
   } catch (err) {
     console.error('Terminate error:', err);
-    res.status(500).json({ error: 'Error terminating employee: ' + err.message });
+    res.status(500).json({ error: 'Error terminating employee.' });
   }
 });
 
@@ -634,6 +643,9 @@ router.post('/generate-override/:id', authenticateToken, requireRoles(['Admin', 
     const [users] = await pool.query('SELECT full_name, email, employee_id, role, bound_device_fingerprint FROM users WHERE id = ?', [userId]);
     if (users.length === 0) {
       return res.status(404).json({ error: 'User not found' });
+    }
+    if (users[0].role === 'Admin' && req.user.role !== 'Admin') {
+      return res.status(403).json({ error: 'Only Admins can modify Admin accounts' });
     }
 
     // Check if user currently has an active DEVICE_REBINDING request
@@ -710,7 +722,7 @@ router.post('/generate-override/:id', authenticateToken, requireRoles(['Admin', 
 
   } catch (err) {
     console.error('Generate override error:', err);
-    res.status(500).json({ error: 'Error generating override code: ' + err.message });
+    res.status(500).json({ error: 'Error generating override code.' });
   }
 });
 
@@ -928,7 +940,7 @@ router.put('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req,
   } catch (err) {
     if (connection) { try { await connection.rollback(); } catch { /* already closed */ } }
     console.error('Update employee error:', err);
-    res.status(500).json({ error: 'Error updating employee: ' + err.message });
+    res.status(500).json({ error: 'Error updating employee.' });
   } finally {
     if (connection) connection.release();
   }
@@ -950,7 +962,7 @@ router.post('/check-onboarding-reminders', authenticateToken, requireRoles(['Adm
     });
   } catch (err) {
     console.error('Check onboarding reminders error:', err);
-    res.status(500).json({ error: 'Error running onboarding reminders check: ' + err.message });
+    res.status(500).json({ error: 'Error running onboarding reminders check.' });
   }
 });
 
@@ -990,7 +1002,7 @@ router.delete('/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (r
     res.json({ message: `Employee record permanently deleted.` });
   } catch (err) {
     console.error('Delete employee error:', err);
-    res.status(500).json({ error: 'Error deleting employee: ' + err.message });
+    res.status(500).json({ error: 'Error deleting employee.' });
   }
 });
 

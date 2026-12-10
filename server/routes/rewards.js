@@ -67,7 +67,8 @@ router.get('/summary', authenticateToken, async (req, res) => {
 // Admin/HR: Evaluate employee performance points (Option A: Task / Option B: Manual)
 // ----------------------------------------------------------------
 router.post('/award', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
-  const { userId, points, weekNumber, badgeName, reason, taskId } = req.body;
+  const { points, weekNumber, badgeName, reason, taskId } = req.body;
+  let userId = req.body.userId;
 
   if (!userId || !points) {
     return res.status(400).json({ error: 'User ID and Evaluation Points are required.' });
@@ -81,7 +82,17 @@ router.post('/award', authenticateToken, requireRoles(['Admin', 'HR']), async (r
     return res.status(400).json({ error: `A single award cannot exceed ${MAX_POINTS_PER_AWARD} points.` });
   }
 
-  if (userId === req.user.id) {
+  if (typeof userId !== 'string' && typeof userId !== 'number') {
+    return res.status(400).json({ error: 'Invalid user ID.' });
+  }
+  if (reason !== undefined && reason !== null && (typeof reason !== 'string' || reason.length > 2000)) {
+    return res.status(400).json({ error: 'Reason must be text of 2000 characters or fewer.' });
+  }
+  if (badgeName !== undefined && badgeName !== null && (typeof badgeName !== 'string' || badgeName.length > 100)) {
+    return res.status(400).json({ error: 'Badge name must be text of 100 characters or fewer.' });
+  }
+
+  if (String(userId) === String(req.user.id)) {
     return res.status(403).json({ error: 'You cannot award performance points to yourself.' });
   }
 
@@ -91,6 +102,12 @@ router.post('/award', authenticateToken, requireRoles(['Admin', 'HR']), async (r
     const [uRows] = await pool.query('SELECT id FROM users WHERE id = ?', [userId]);
     if (uRows.length === 0) {
       return res.status(404).json({ error: 'Employee not found.' });
+    }
+    // Use the canonical id from the DB: the id column's collation is case/trailing-space insensitive,
+    // so a variant like "<own-id> " or an upper-cased id would otherwise slip past the self-award check.
+    userId = uRows[0].id;
+    if (userId === req.user.id) {
+      return res.status(403).json({ error: 'You cannot award performance points to yourself.' });
     }
 
     let taskContext = '';

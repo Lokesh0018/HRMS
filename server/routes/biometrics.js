@@ -12,14 +12,23 @@ import {
   invalidateBiometricTemplateCache
 } from '../services/nodeFaceRecognitionService.js';
 import { JWT_SECRET } from '../config/index.js';
+import { createRateLimiter } from '../middleware/security.js';
 
 const router = express.Router();
+
+// Face extraction is CPU-heavy and verify-face returns match scores: cap attempts per user
+const biometricLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 30,
+  keyGenerator: (req) => `biometrics:${req.user?.id || req.ip}`,
+  message: 'Too many Face ID attempts. Please wait a few minutes and try again.'
+});
 
 // ----------------------------------------------------------------
 // 1. POST /api/biometrics/enroll
 // Staff / Intern enrolls or re-scans face template via Node.js FaceRecognitionNet 128D
 // ----------------------------------------------------------------
-router.post('/enroll', authenticateToken, async (req, res) => {
+router.post('/enroll', authenticateToken, biometricLimiter, async (req, res) => {
   const { image } = req.body;
   const userId = req.user.id;
 
@@ -85,7 +94,7 @@ router.post('/enroll', authenticateToken, async (req, res) => {
 
   } catch (err) {
     console.error('[BIOMETRICS] Enrollment error:', err);
-    return res.status(500).json({ error: 'Error enrolling face profile: ' + err.message });
+    return res.status(500).json({ error: 'Error enrolling face profile. Please try again.' });
   }
 });
 
@@ -94,7 +103,7 @@ router.post('/enroll', authenticateToken, async (req, res) => {
 // Strict server-authoritative face verification against the authenticated user's template
 // Supports multi-frame verification across 3 fresh camera frames
 // ----------------------------------------------------------------
-router.post('/verify-face', authenticateToken, async (req, res) => {
+router.post('/verify-face', authenticateToken, biometricLimiter, async (req, res) => {
   const userId = req.user.id;
   const { image, images } = req.body;
 
@@ -203,7 +212,7 @@ router.post('/verify-face', authenticateToken, async (req, res) => {
     console.error('[BIOMETRICS] Verification error:', err);
     return res.status(500).json({ 
       verified: false, 
-      error: 'Biometric verification error: ' + err.message 
+      error: 'Biometric verification error. Please try again.' 
     });
   }
 });
@@ -232,7 +241,7 @@ router.get('/status', authenticateToken, async (req, res) => {
       dimension: EMBEDDING_DIMENSION
     });
   } catch (err) {
-    res.status(500).json({ error: 'Error fetching biometric status: ' + err.message });
+    res.status(500).json({ error: 'Error fetching biometric status.' });
   }
 });
 

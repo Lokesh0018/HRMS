@@ -236,11 +236,9 @@ export default function AppWebView() {
         mediaCapturePermissionGrantType="grant"
         geolocationEnabled
         allowFileAccess
-        allowFileAccessFromFileURLs
-        allowUniversalAccessFromFileURLs
         setSupportMultipleWindows={false}
         pullToRefreshEnabled
-        webviewDebuggingEnabled
+        webviewDebuggingEnabled={__DEV__}
         style={styles.web}
         keyboardDisplayRequiresUserAction={false}
       />

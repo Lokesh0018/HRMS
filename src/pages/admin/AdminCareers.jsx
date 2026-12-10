@@ -23,6 +23,19 @@ const TEXTAREA = cn(FIELD.textarea, 'resize-y');
 const SELECT = FIELD.select;
 const INPUT = FIELD.input;
 
+// Candidate-supplied links: only http(s), never javascript:/data:/etc.
+const safeHttpUrl = (raw) => {
+  try {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    // "linkedin.com/in/x" (no scheme) → https://linkedin.com/in/x
+    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s.replace(/^\/+/, '')}`);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+};
+
 /* ------------------------------------------------------------------ */
 /* Job form: experience options + bullet-list textarea                 */
 /* ------------------------------------------------------------------ */
@@ -1050,11 +1063,11 @@ export default function AdminCareers() {
                             </span>
                           )}
 
-                          {app.portfolio_url && (
+                          {safeHttpUrl(app.portfolio_url) && (
                             <a
-                              href={app.portfolio_url}
+                              href={safeHttpUrl(app.portfolio_url)}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className={buttonClass({ variant: 'secondary', size: 'sm' })}
                             >
                               <Globe size={14} aria-hidden="true" /> Portfolio <ExternalLink size={12} aria-hidden="true" />

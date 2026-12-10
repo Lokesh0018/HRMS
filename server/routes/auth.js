@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import pool from '../config/db.js';
 import { authenticateToken, getClientIp, isGeoEventType } from '../middleware/auth.js';
-import { authRateLimiter, forgotPasswordRateLimiter, passwordResetRateLimiter, unlockOverrideRateLimiter } from '../middleware/security.js';
+import { authRateLimiter, forgotPasswordRateLimiter, passwordResetRateLimiter, unlockOverrideRateLimiter, createRateLimiter } from '../middleware/security.js';
 import {
   sendPasswordResetOtpEmail,
   sendDeviceRebindingRequestEmail,
@@ -59,6 +59,17 @@ export const clearSessionCookie = (res) => {
 
 const router = express.Router();
 
+// Used to spend the same bcrypt time when a login identifier does not exist (anti user-enumeration)
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
+
+// Per-user limit on current-password checks (stops a hijacked session from brute-forcing the password)
+const currentPasswordRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  keyGenerator: (req) => `curpw:${req.user?.id || req.ip}`,
+  message: 'Too many password checks. Please try again later.'
+});
+
 // ----------------------------------------------------------------
 // Lockout override-code brute-force protection (persistent, survives restarts / multiple instances)
 //  - users.override_failed_attempts counts wrong guesses for ONE code; users.override_attempts_ref is a keyed
@@ -75,25 +86,33 @@ const NO_CHALLENGE_ERROR = 'No active security challenge was found for this acco
 const overrideAttemptRef = (userId, code) =>
   crypto.createHmac('sha256', JWT_SECRET).update(`override:${userId}:${String(code || '').trim()}`).digest('hex');
 
-const getOverrideAttempts = (user, code) =>
-  (code && user.override_attempts_ref === overrideAttemptRef(user.id, code)) ? (Number(user.override_failed_attempts) || 0) : 0;
-
 const codesMatch = (expected, given) => {
   const a = Buffer.from(String(expected || '').trim());
   const b = Buffer.from(String(given || '').trim());
   return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
-// Atomically records one failed guess against `code`; invalidates the code once the limit is reached
-async function recordOverrideFailure(user, code) {
+// Only accept scalar ids/strings from the request body. mysql2's query() expands an object bound to `?`
+// into `key` = value pairs (e.g. {"id":1} -> WHERE id = `id` = 1, which matches every row).
+const bodyScalar = (v) => ((typeof v === 'string' || typeof v === 'number') ? String(v).trim() : '');
+
+// Atomically reserves one guess against `code` BEFORE it is compared, so parallel requests cannot all
+// read a stale counter and exceed OVERRIDE_MAX_ATTEMPTS. Returns false once the code's budget is used up.
+// A successful unlock resets the counters (RESET_OVERRIDE_COUNTERS_SQL).
+async function reserveOverrideAttempt(user, code) {
   const ref = overrideAttemptRef(user.id, code);
-  await pool.query(
+  const [result] = await pool.query(
     `UPDATE users
-     SET override_failed_attempts = IF(override_attempts_ref = ?, override_failed_attempts + 1, 1),
+     SET override_failed_attempts = IF(override_attempts_ref <=> ?, override_failed_attempts + 1, 1),
          override_attempts_ref = ?
-     WHERE id = ?`,
-    [ref, ref, user.id]
+     WHERE id = ? AND (NOT (override_attempts_ref <=> ?) OR override_failed_attempts < ?)`,
+    [ref, ref, user.id, ref, OVERRIDE_MAX_ATTEMPTS]
   );
+  return result.affectedRows > 0;
+}
+
+// Called after a reserved guess turned out wrong; invalidates the code once the limit is reached
+async function recordOverrideFailure(user, code) {
   const [rows] = await pool.query('SELECT override_failed_attempts FROM users WHERE id = ?', [user.id]);
   const attempts = Number(rows[0]?.override_failed_attempts) || 0;
   const exhausted = attempts >= OVERRIDE_MAX_ATTEMPTS;
@@ -251,7 +270,7 @@ router.post('/login', authRateLimiter, async (req, res) => {
   const clientIp = getClientIp(req);
   const clientDevice = getClientDeviceFingerprint(req);
 
-  if (!identifier || !password) {
+  if (!identifier || !password || typeof identifier !== 'string' || typeof password !== 'string') {
     return res.status(400).json({ error: 'Username/Email and Password are required.' });
   }
 
@@ -275,6 +294,8 @@ router.post('/login', authRateLimiter, async (req, res) => {
           reason: 'User not found in database'
         });
       }
+      // Equalize response time with the "wrong password" path so valid usernames can't be found by timing
+      await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
@@ -340,7 +361,6 @@ router.post('/login', authRateLimiter, async (req, res) => {
         requiresRebinding: isDeviceMismatch,
         hasActiveRebindingRequest: rebindRows.length > 0,
         isPendingApproval: rebindRows.length > 0,
-        currentDevice: user.bound_device_fingerprint,
         newDevice: clientDevice,
         isFaceEnrolled: Boolean(user.is_face_enrolled),
         reason: latestAlert?.reason || 'Security Challenge Active'
@@ -508,7 +528,6 @@ router.post('/login', authRateLimiter, async (req, res) => {
         isPendingApproval: hasActiveRequest,
         userId: user.id,
         fullName: user.full_name,
-        currentDevice: user.bound_device_fingerprint,
         newDevice: clientDevice,
         isDeviceMismatch: true,
         isFaceEnrolled: Boolean(user.is_face_enrolled),
@@ -564,7 +583,7 @@ router.post('/login', authRateLimiter, async (req, res) => {
 
   } catch (err) {
     console.error('Login error:', err);
-    return res.status(500).json({ error: 'Internal server error during authentication: ' + err.message });
+    return res.status(500).json({ error: 'Internal server error during authentication. Please try again later.' });
   }
 });
 
@@ -583,9 +602,9 @@ function activationPasswordFingerprint(passwordHash) {
 // ----------------------------------------------------------------
 router.post('/activate', authRateLimiter, async (req, res) => {
   const { tempToken, newPassword, deviceFingerprint } = req.body;
-  const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
+  const clientDevice = bodyScalar(deviceFingerprint) || bodyScalar(req.headers['x-device-fingerprint']) || 'unknown-device';
 
-  if (!tempToken || !newPassword) {
+  if (!tempToken || !newPassword || typeof tempToken !== 'string' || typeof newPassword !== 'string') {
     return res.status(400).json({ error: 'Temporary activation token and new password are required.' });
   }
 
@@ -671,7 +690,7 @@ router.post('/activate', authRateLimiter, async (req, res) => {
 
   } catch (err) {
     console.error('Activation error:', err);
-    return res.status(500).json({ error: 'Error activating account: ' + err.message });
+    return res.status(500).json({ error: 'Error activating account. Please try again later.' });
   }
 });
 
@@ -687,10 +706,11 @@ router.post('/activate', authRateLimiter, async (req, res) => {
 //  - Dispatches Email & Telegram alert under "Concurrent Login Security Challenge"
 //  - DOES NOT create any Device Rebinding Request
 // ----------------------------------------------------------------
-router.post('/verify-concurrent-face', async (req, res) => {
-  const { userId, image, deviceFingerprint } = req.body;
+router.post('/verify-concurrent-face', unlockOverrideRateLimiter, async (req, res) => {
+  const userId = bodyScalar(req.body?.userId);
+  const { image, deviceFingerprint } = req.body;
   const clientIp = getClientIp(req);
-  const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
+  const clientDevice = bodyScalar(deviceFingerprint) || bodyScalar(req.headers['x-device-fingerprint']) || 'unknown-device';
 
   if (!userId) {
     return res.status(400).json({ verified: false, error: 'User ID is required.' });
@@ -933,7 +953,7 @@ router.post('/verify-concurrent-face', async (req, res) => {
 
   } catch (err) {
     console.error('Verify concurrent face error:', err);
-    return res.status(500).json({ verified: false, error: 'Biometric verification error: ' + err.message });
+    return res.status(500).json({ verified: false, error: 'Biometric verification error. Please try again later.' });
   }
 });
 
@@ -943,9 +963,10 @@ router.post('/verify-concurrent-face', async (req, res) => {
 // If active: resends existing active code. If expired: generates fresh code with 30m TTL atomically.
 // ----------------------------------------------------------------
 router.post('/resend-security-code', unlockOverrideRateLimiter, async (req, res) => {
-  const { userId, deviceFingerprint } = req.body;
+  const userId = bodyScalar(req.body?.userId);
+  const { deviceFingerprint } = req.body;
   const clientIp = getClientIp(req);
-  const clientDevice = deviceFingerprint || req.headers['x-device-fingerprint'] || 'unknown-device';
+  const clientDevice = bodyScalar(deviceFingerprint) || bodyScalar(req.headers['x-device-fingerprint']) || 'unknown-device';
 
   if (!userId) {
     return res.status(400).json({ error: 'User ID is required.' });
@@ -1147,7 +1168,7 @@ router.post('/resend-security-code', unlockOverrideRateLimiter, async (req, res)
       connection.release();
     }
     console.error('Resend security code error:', err);
-    return res.status(500).json({ error: 'Error resending security code: ' + err.message });
+    return res.status(500).json({ error: 'Error resending security code. Please try again later.' });
   }
 });
 
@@ -1159,8 +1180,9 @@ router.post('/resend-security-code', unlockOverrideRateLimiter, async (req, res)
 // 4A. POST /api/auth/verify-rebinding-face
 // Strict 1:1 Live Face Biometrics Gate for New Device Binding
 // ----------------------------------------------------------------
-router.post('/verify-rebinding-face', async (req, res) => {
-  const { userId, image, reason } = req.body;
+router.post('/verify-rebinding-face', unlockOverrideRateLimiter, async (req, res) => {
+  const userId = bodyScalar(req.body?.userId);
+  const { image, reason } = req.body;
   const clientIp = getClientIp(req);
   const clientDevice = getClientDeviceFingerprint(req);
 
@@ -1222,7 +1244,7 @@ router.post('/verify-rebinding-face', async (req, res) => {
     const activeCodeMs = user.override_code_expires_at ? new Date(user.override_code_expires_at).getTime() : 0;
     const reuseActiveCode = Boolean(user.override_code && activeCodeMs > Date.now());
     const overrideCode = reuseActiveCode ? String(user.override_code).trim() : crypto.randomInt(1000, 10000).toString();
-    const reqReason = (reason && String(reason).trim()) || 'Hardware Migration / Replacement Laptop';
+    const reqReason = (typeof reason === 'string' && reason.trim().slice(0, 500)) || 'Hardware Migration / Replacement Laptop';
 
     // Invalidate any previous pending requests for this user
     await pool.query(
@@ -1344,7 +1366,7 @@ router.post('/verify-rebinding-face', async (req, res) => {
 
   } catch (err) {
     console.error('Verify rebinding face error:', err);
-    return res.status(500).json({ verified: false, error: 'Biometric verification error: ' + err.message });
+    return res.status(500).json({ verified: false, error: 'Biometric verification error. Please try again later.' });
   }
 });
 
@@ -1353,7 +1375,7 @@ router.post('/verify-rebinding-face', async (req, res) => {
 // Secure Resend with 30s Cooldown Rate Limiting (New Device)
 // ----------------------------------------------------------------
 router.post('/resend-rebinding-code', unlockOverrideRateLimiter, async (req, res) => {
-  const { userId } = req.body;
+  const userId = bodyScalar(req.body?.userId);
   const clientIp = getClientIp(req);
   const clientDevice = getClientDeviceFingerprint(req);
 
@@ -1519,7 +1541,7 @@ router.post('/resend-rebinding-code', unlockOverrideRateLimiter, async (req, res
 
   } catch (err) {
     console.error('Resend rebinding code error:', err);
-    return res.status(500).json({ error: 'Error resending rebinding code: ' + err.message });
+    return res.status(500).json({ error: 'Error resending rebinding code. Please try again later.' });
   }
 });
 
@@ -1529,7 +1551,9 @@ router.post('/resend-rebinding-code', unlockOverrideRateLimiter, async (req, res
 // Server validates: Request ID, User ID, Device Match, Code Hash/Value, Server-Time Expiry
 // ----------------------------------------------------------------
 router.post('/confirm-rebinding', unlockOverrideRateLimiter, async (req, res) => {
-  const { userId, code, requestId } = req.body;
+  const userId = bodyScalar(req.body?.userId);
+  const { code } = req.body;
+  const requestId = bodyScalar(req.body?.requestId);
   const clientIp = getClientIp(req);
   const clientDevice = getClientDeviceFingerprint(req);
 
@@ -1586,7 +1610,7 @@ router.post('/confirm-rebinding', unlockOverrideRateLimiter, async (req, res) =>
     if (!refCode) {
       return res.status(403).json({ error: 'No active binding code found or it was already used. Please click Resend Code.' });
     }
-    if (getOverrideAttempts(user, refCode) >= OVERRIDE_MAX_ATTEMPTS) {
+    if (!(await reserveOverrideAttempt(user, refCode))) {
       await invalidateOverrideCode(user.id, refCode);
       return res.status(403).json({
         error: `Maximum verification attempts exceeded (${OVERRIDE_MAX_ATTEMPTS} failed attempts). Code invalidated. Please click Resend Code for a fresh code.`,
@@ -1724,7 +1748,7 @@ router.post('/confirm-rebinding', unlockOverrideRateLimiter, async (req, res) =>
 
   } catch (err) {
     console.error('Confirm rebinding error:', err);
-    return res.status(500).json({ error: 'Error confirming device rebinding: ' + err.message });
+    return res.status(500).json({ error: 'Error confirming device rebinding. Please try again later.' });
   }
 });
 
@@ -1732,19 +1756,16 @@ router.post('/confirm-rebinding', unlockOverrideRateLimiter, async (req, res) =>
 // 6. POST /api/auth/request-rebinding
 // Staff/Intern submits device transfer request description
 // ----------------------------------------------------------------
-router.post('/request-rebinding', async (req, res) => {
-  const { userId, reason } = req.body;
+router.post('/request-rebinding', unlockOverrideRateLimiter, async (req, res) => {
+  const userId = bodyScalar(req.body?.userId);
+  const { reason } = req.body;
 
-  if (!userId || !reason || !reason.trim()) {
+  if (!userId || typeof reason !== 'string' || !reason.trim()) {
     return res.status(400).json({ error: 'User ID and reason for device rebinding are required.' });
   }
 
   try {
-    const [uRows] = await pool.query('SELECT * FROM users WHERE id = ?', [userId]);
-    if (uRows.length === 0) {
-      return res.status(404).json({ error: 'User not found.' });
-    }
-
+    // Same answer for every account id (no lookup), so this unauthenticated route cannot enumerate users
     res.json({
       success: true,
       message: 'Rebinding details received. Please proceed with live biometric Face ID verification.'
@@ -1752,7 +1773,7 @@ router.post('/request-rebinding', async (req, res) => {
 
   } catch (err) {
     console.error('Rebinding request error:', err);
-    res.status(500).json({ error: 'Error requesting device rebinding: ' + err.message });
+    res.status(500).json({ error: 'Error requesting device rebinding. Please try again later.' });
   }
 });
 
@@ -1761,7 +1782,8 @@ router.post('/request-rebinding', async (req, res) => {
 // Single-use 4-digit code unlock on recognized machine (60s validity, max 5 attempts)
 // ----------------------------------------------------------------
 router.post('/unlock-override', unlockOverrideRateLimiter, async (req, res) => {
-  const { userId, code } = req.body;
+  const userId = bodyScalar(req.body?.userId);
+  const { code } = req.body;
   const clientDevice = getClientDeviceFingerprint(req);
 
   if (!userId || !code) {
@@ -1796,7 +1818,7 @@ router.post('/unlock-override', unlockOverrideRateLimiter, async (req, res) => {
     const activeCode = String(user.override_code).trim();
 
     // 4. Persistent attempt limit for this code (stored in the DB, not reset by resend)
-    if (getOverrideAttempts(user, activeCode) >= OVERRIDE_MAX_ATTEMPTS) {
+    if (!(await reserveOverrideAttempt(user, activeCode))) {
       await invalidateOverrideCode(user.id, activeCode);
       return res.status(423).json({
         error: `Maximum verification attempts exceeded (${OVERRIDE_MAX_ATTEMPTS} failed attempts). Code invalidated. Please click Resend Code for a fresh security code.`,
@@ -1881,7 +1903,8 @@ router.post('/unlock-override', unlockOverrideRateLimiter, async (req, res) => {
     });
 
   } catch (err) {
-    res.status(500).json({ error: 'Error unlocking override: ' + err.message });
+    console.error('Unlock override error:', err);
+    res.status(500).json({ error: 'Error unlocking override. Please try again later.' });
   }
 });
 
@@ -2029,18 +2052,29 @@ router.post('/verify-reset-otp', passwordResetRateLimiter, async (req, res) => {
       return res.status(400).json({ error: invalidMsg });
     }
 
+    // Atomically reserve one attempt BEFORE comparing, so parallel guesses cannot exceed the limit
+    const [reserve] = await pool.query(
+      'UPDATE password_reset_otps SET attempts = attempts + 1 WHERE id = ? AND used = 0 AND attempts < ?',
+      [record.id, RESET_OTP_MAX_ATTEMPTS]
+    );
+    if (reserve.affectedRows === 0) {
+      await pool.query('UPDATE password_reset_otps SET used = 1 WHERE id = ?', [record.id]);
+      return res.status(400).json({
+        error: 'Too many incorrect attempts. Request a new code to continue.',
+        codeExpired: true
+      });
+    }
+
     const expected = Buffer.from(record.otp_hash, 'hex');
     const actual = Buffer.from(hashResetOtp(user.id, String(otp)), 'hex');
     const isMatch = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 
     if (!isMatch) {
-      const attempts = record.attempts + 1;
+      const [[fresh]] = await pool.query('SELECT attempts FROM password_reset_otps WHERE id = ?', [record.id]);
+      const attempts = Number(fresh?.attempts) || RESET_OTP_MAX_ATTEMPTS;
       const exhausted = attempts >= RESET_OTP_MAX_ATTEMPTS;
-      await pool.query(
-        'UPDATE password_reset_otps SET attempts = ?, used = ? WHERE id = ?',
-        [attempts, exhausted ? 1 : 0, record.id]
-      );
       if (exhausted) {
+        await pool.query('UPDATE password_reset_otps SET used = 1 WHERE id = ?', [record.id]);
         return res.status(400).json({
           error: 'Too many incorrect attempts. Request a new code to continue.',
           codeExpired: true
@@ -2111,7 +2145,7 @@ router.get('/verify-reset-token/:token', async (req, res) => {
 router.post('/reset-password', passwordResetRateLimiter, async (req, res) => {
   const { token, newPassword } = req.body;
 
-  if (!token || !newPassword) {
+  if (!token || !newPassword || typeof token !== 'string' || typeof newPassword !== 'string') {
     return res.status(400).json({ error: 'Reset token and new password are required.' });
   }
 
@@ -2140,7 +2174,19 @@ router.post('/reset-password', passwordResetRateLimiter, async (req, res) => {
     const tokenId = tokenRows[0].id;
     const userId = tokenRows[0].user_id;
 
-    // 2. Hash new password
+    // 2. Atomically claim the single-use token (two concurrent submissions cannot both reset)
+    const [claim] = await pool.query(
+      'UPDATE password_reset_tokens SET used = 1 WHERE id = ? AND used = 0 AND expires_at > NOW()',
+      [tokenId]
+    );
+    if (claim.affectedRows === 0) {
+      return res.status(400).json({
+        error: 'Your verification has expired or was already used. Please request a new code.',
+        resetExpired: true
+      });
+    }
+
+    // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
     // 3. Update user password in database & invalidate previous active sessions
@@ -2159,6 +2205,9 @@ router.post('/reset-password', passwordResetRateLimiter, async (req, res) => {
     // 5. Invalidate any other outstanding tokens for this user
     await pool.query('UPDATE password_reset_tokens SET used = 1 WHERE user_id = ?', [userId]);
 
+    // Disconnect any live WebSocket of the old session (its token was just revoked above)
+    try { closeUserSessionsOnLogout(userId); } catch { /* best-effort; failure is non-fatal */ }
+
     res.json({
       success: true,
       message: 'Your password has been successfully reset. You may now log in with your new password.'
@@ -2166,14 +2215,14 @@ router.post('/reset-password', passwordResetRateLimiter, async (req, res) => {
 
   } catch (err) {
     console.error('Reset password error:', err);
-    res.status(500).json({ error: 'Error resetting password: ' + err.message });
+    res.status(500).json({ error: 'Error resetting password. Please try again later.' });
   }
 });
 
 // ----------------------------------------------------------------
 // 11. POST /api/auth/verify-current-password (Live validation of current password)
 // ----------------------------------------------------------------
-router.post('/verify-current-password', authenticateToken, async (req, res) => {
+router.post('/verify-current-password', authenticateToken, currentPasswordRateLimiter, async (req, res) => {
   const { currentPassword } = req.body;
   if (!currentPassword) {
     return res.status(400).json({ valid: false, error: 'Current password is required.' });
@@ -2193,14 +2242,14 @@ router.post('/verify-current-password', authenticateToken, async (req, res) => {
     return res.json({ valid: true, message: 'Current password is correct' });
   } catch (err) {
     console.error('Verify current password error:', err);
-    res.status(500).json({ valid: false, error: 'Error verifying current password: ' + err.message });
+    res.status(500).json({ valid: false, error: 'Error verifying current password. Please try again later.' });
   }
 });
 
 // ----------------------------------------------------------------
 // 12. POST /api/auth/change-password (Authenticated in-app password update)
 // ----------------------------------------------------------------
-router.post('/change-password', authenticateToken, async (req, res) => {
+router.post('/change-password', authenticateToken, currentPasswordRateLimiter, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (!currentPassword || !newPassword) {
     return res.status(400).json({ success: false, error: 'Current password and new password are required.' });
@@ -2251,7 +2300,7 @@ router.post('/change-password', authenticateToken, async (req, res) => {
     res.json({ success: true, message: 'Password changed successfully!' });
   } catch (err) {
     console.error('Change password error:', err);
-    res.status(500).json({ success: false, error: 'Error changing password: ' + err.message });
+    res.status(500).json({ success: false, error: 'Error changing password. Please try again later.' });
   }
 });
 
@@ -2277,7 +2326,7 @@ router.get('/me', authenticateToken, async (req, res) => {
     res.json({ user: rows[0] });
   } catch (err) {
     console.error('Error in /api/auth/me:', err);
-    res.status(500).json({ error: 'Error retrieving user profile: ' + err.message });
+    res.status(500).json({ error: 'Error retrieving user profile. Please try again later.' });
   }
 });
 

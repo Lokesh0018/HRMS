@@ -3,6 +3,12 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
+// Only same-origin app paths: '/x' is fine, but '//evil.com' or '/\evil.com' would resolve to
+// another origin (open redirect from a notification click).
+function safeAppPath(u) {
+  return typeof u === 'string' && /^\/(?![/\\])/.test(u) ? u : '/';
+}
+
 // Push received — works when the app is open, minimised, in the background or closed
 // (subject to browser/OS support). The payload only carries a short title/body/link.
 self.addEventListener('push', (event) => {
@@ -16,7 +22,7 @@ self.addEventListener('push', (event) => {
     tag: data.tag || undefined,           // same tag replaces an older notification instead of stacking
     renotify: Boolean(data.tag),
     timestamp: data.ts || Date.now(),
-    data: { url: typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/' }
+    data: { url: safeAppPath(data.url) }
   };
   event.waitUntil((async () => {
     // If an HRMS tab is focused, the app shows its own toast; still show the system notification
@@ -35,13 +41,14 @@ self.addEventListener('push', (event) => {
 // the app sends the user to sign in and returns them to this page afterwards.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  const path = safeAppPath(event.notification.data?.url);
+  const target = new URL(path, self.location.origin).href;
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const sameOrigin = wins.find((c) => new URL(c.url).origin === self.location.origin);
     if (sameOrigin) {
       await sameOrigin.focus();
-      sameOrigin.postMessage({ type: 'shm-navigate', url: event.notification.data?.url || '/' });
+      sameOrigin.postMessage({ type: 'shm-navigate', url: path });
       return;
     }
     await self.clients.openWindow(target);
