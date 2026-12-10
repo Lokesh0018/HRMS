@@ -14,12 +14,12 @@ import {
 
 // Presentation-only helpers
 const pwInputBase =
-  'h-9 w-full rounded-control border bg-surface pl-3 pr-10 text-sm text-ink shadow-card outline-none ' +
+  'h-9 w-full max-sm:h-11 max-sm:pr-11 rounded-control border bg-surface pl-3 pr-10 text-sm text-ink shadow-card outline-none ' +
   'transition-[border-color,box-shadow] duration-150 placeholder:text-ink-4 focus:ring-4';
 const pwNeutral = 'border-line-strong hover:border-ink-4 focus:border-brand-400 focus:ring-brand-500/12';
 const pwValid = 'border-success-600 focus:border-success-600 focus:ring-success-600/12';
 const pwInvalid = 'border-danger-600 focus:border-danger-600 focus:ring-danger-600/12';
-const eyeBtn = 'absolute right-1 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500';
+const eyeBtn = 'absolute right-1 top-1/2 inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500';
 
 function Requirement({ met, children }) {
   return (
@@ -349,7 +349,7 @@ export default function Settings() {
               </CardBody>
 
               {/* Save bar: stays pinned to the bottom of the viewport while the form is on screen */}
-              <div className="sticky bottom-0 z-10 flex flex-col-reverse gap-2 rounded-b-card border-t border-line bg-surface/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
+              <div className="sticky bottom-0 z-10 flex flex-col-reverse gap-2 rounded-b-card border-t border-line bg-surface/95 px-5 py-3 max-sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[13px] text-ink-3">You’ll stay signed in on this device.</p>
                 <Button
                   type="submit"

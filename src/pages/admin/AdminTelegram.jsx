@@ -70,7 +70,7 @@ function CodeCell({ code, revealed, onToggle, copied, onCopy }) {
       <span className="min-w-[3.5rem] font-mono text-[13px] font-semibold tracking-wider text-ink tabular-nums">{revealed ? code : '••••'}</span>
       <IconButton icon={revealed ? EyeOff : Eye} label={revealed ? 'Hide code' : 'Reveal code'} size="sm" onClick={onToggle} className="h-7 w-7" />
       {onCopy && (
-        <button type="button" onClick={onCopy} aria-label="Copy code" className="flex h-7 cursor-pointer items-center justify-center gap-1 rounded-[6px] px-1.5 text-ink-3 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
+        <button type="button" onClick={onCopy} aria-label="Copy code" className="flex h-7 max-sm:h-9 max-sm:min-w-9 cursor-pointer items-center justify-center gap-1 rounded-[6px] px-1.5 text-ink-3 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
           {copied ? <><Check size={15} className="text-success-600" aria-hidden="true" /><span className="text-[11px] font-semibold text-success-700">Copied</span></> : <Copy size={15} aria-hidden="true" />}
         </button>
       )}
@@ -113,7 +113,7 @@ function SecurityNote() {
   );
 }
 
-const ENV = 'rounded-[4px] border border-line bg-subtle px-1 font-mono text-xs text-ink-2';
+const ENV = 'break-all rounded-[4px] border border-line bg-subtle px-1 font-mono text-xs text-ink-2';
 
 function sendsCodePill(v) {
   if (v === true) return <Pill tone="success">Sends override code</Pill>;
@@ -341,7 +341,7 @@ export default function AdminTelegram() {
                 >
                   <div className="min-w-0 rounded-control border border-line bg-subtle px-4 py-3">
                     <p className={FIELD.label}>Bot</p>
-                    <p className="text-sm font-medium text-ink">{config.botUsername ? <span className="font-mono text-[13px]">@{config.botUsername}</span> : '—'}</p>
+                    <p className="text-sm font-medium text-ink">{config.botUsername ? <span className="break-all font-mono text-[13px]">@{config.botUsername}</span> : '—'}</p>
                     <p className={FIELD.hint}>The Telegram account that sends alerts and codes.</p>
                   </div>
                   <div className="min-w-0 rounded-control border border-line bg-subtle px-4 py-3">
@@ -471,7 +471,7 @@ export default function AdminTelegram() {
                             const k = `h${h.id}`;
                             return (
                               <li key={k} className="space-y-2 px-5 py-3">
-                                <div className="flex items-start justify-between gap-3"><Employee name={h.full_name} code={h.employee_id} sub={h.role} /><span className="shrink-0 text-xs text-ink-3">{formatISTDateTime(h.created_at)}</span></div>
+                                <div className="flex items-start justify-between gap-3 max-[420px]:flex-col max-[420px]:gap-1"><Employee name={h.full_name} code={h.employee_id} sub={h.role} /><span className="shrink-0 text-xs text-ink-3">{formatISTDateTime(h.created_at)}</span></div>
                                 <CodeCell code={h.generated_code} revealed={revealed[k]} onToggle={() => toggleReveal(k)} />
                                 {h.reason && <p className="line-clamp-2 text-[13px] text-ink-2" title={h.reason}>{h.reason}</p>}
                               </li>
@@ -526,7 +526,7 @@ export default function AdminTelegram() {
                             return (
                               <li key={k} className="space-y-2.5 px-5 py-3">
                                 <div className="flex flex-wrap items-center gap-1.5"><Badge tone="brand">{eventLabels[d.event_type] || d.event_type || '—'}</Badge>{d.is_test ? <Badge tone="neutral">Test</Badge> : null}{deliveryPill(d)}</div>
-                                <div className="flex items-start justify-between gap-3"><Employee name={d.employee_name} code={d.employee_code} sub={d.employee_email} /><span className="shrink-0 text-xs text-ink-3">{formatISTDateTime(d.created_at)}</span></div>
+                                <div className="flex items-start justify-between gap-3 max-[420px]:flex-col max-[420px]:gap-1"><Employee name={d.employee_name} code={d.employee_code} sub={d.employee_email} /><span className="shrink-0 text-xs text-ink-3">{formatISTDateTime(d.created_at)}</span></div>
                                 {d.reason && <p className="line-clamp-2 text-[13px] text-ink-2" title={d.reason}>{d.reason}</p>}
                                 {d.override_code && <CodeCell code={d.override_code} revealed={revealed[k]} onToggle={() => toggleReveal(k)} />}
                               </li>
@@ -543,13 +543,13 @@ export default function AdminTelegram() {
                   features.length === 0 ? (
                     <EmptyState icon={Bot} title="No bot features listed" />
                   ) : (
-                    <div className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="grid gap-4 p-4 sm:p-5 sm:grid-cols-2 xl:grid-cols-3">
                       {features.map((f) => (
                         <article key={f.event} className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
                           <div className="flex items-start gap-3">
                             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500"><Send size={15} aria-hidden="true" /></span>
                             <div className="min-w-0">
-                              <h3 className="font-display text-sm font-semibold text-ink">{f.title}</h3>
+                              <h3 className="break-words font-display text-sm font-semibold text-ink">{f.title}</h3>
                               <div className="mt-1"><Chip mono>{f.event}</Chip></div>
                             </div>
                           </div>

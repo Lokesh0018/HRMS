@@ -324,7 +324,7 @@ export default function Rewards() {
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium text-ink">{r.reason}</span>
+                    <span className="break-anywhere min-w-0 text-sm font-medium text-ink">{r.reason}</span>
                     <Badge tone="brand" dot size="xs">{r.badge_name || 'Performance Assessment'}</Badge>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-ink-4">

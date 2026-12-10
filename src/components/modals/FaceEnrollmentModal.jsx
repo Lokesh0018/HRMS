@@ -137,7 +137,7 @@ export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
         <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
 
         {/* Header */}
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 max-sm:px-4 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500" aria-hidden="true">
               <ScanFace size={18} />
@@ -161,7 +161,7 @@ export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 max-sm:px-4 py-4">
           <ol className="grid grid-cols-1 gap-2 text-[13px] leading-5 text-ink-2 sm:grid-cols-3">
             <li className="flex items-start gap-2">
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[11px] font-semibold text-brand-600" aria-hidden="true">1</span>
@@ -185,7 +185,7 @@ export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
           )}
 
           {/* Video & Scanner Container */}
-          <div className="relative flex aspect-4/3 items-center justify-center overflow-hidden rounded-card border border-line bg-brand-950">
+          <div className="relative flex aspect-4/3 max-sm:max-h-[45dvh] items-center justify-center overflow-hidden rounded-card border border-line bg-brand-950">
             <video
               ref={videoRef}
               autoPlay
@@ -215,7 +215,7 @@ export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
 
             {/* Alignment Label */}
             {!success && (
-              <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-brand-950/80 px-3 py-1 text-[11px] font-medium text-white">
+              <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full max-sm:w-max max-sm:max-w-[calc(100%-1.5rem)] max-sm:whitespace-normal max-sm:rounded-2xl max-sm:text-center bg-brand-950/80 px-3 py-1 text-[11px] font-medium text-white">
                 <span className="h-1.5 w-1.5 rounded-full bg-brand-200" aria-hidden="true"></span>
                 <span>Center your face inside the dashed oval</span>
               </div>
@@ -231,7 +231,7 @@ export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
         </div>
 
         {/* Action Controls */}
-        <div className="flex shrink-0 items-center gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex shrink-0 items-center gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <IconButton
             icon={RefreshCw}
             label="Restart Camera"
@@ -247,7 +247,7 @@ export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
             loading={capturing}
             onClick={handleCaptureAndEnroll}
             disabled={capturing || success || !scanning}
-            className="h-11 flex-1 sm:h-10"
+            className="h-11 flex-1 sm:h-10 max-sm:min-w-0 max-sm:shrink max-sm:whitespace-normal max-sm:leading-tight"
           >
             {capturing ? 'Extracting Biometrics...' : 'Capture & Register Face ID'}
           </Button>

@@ -170,7 +170,7 @@ function ProfileMenu({ user, renderAvatar, onLogout, compact = false }) {
           role="menu"
           aria-label="Account"
           onKeyDown={onMenuKeyDown}
-          className="shm-menu glass-strong absolute right-0 top-[calc(100%+8px)] z-50 w-64 overflow-hidden rounded-card p-1.5"
+          className="shm-menu glass-strong absolute right-0 top-[calc(100%+8px)] z-50 w-64 max-sm:max-w-[calc(100vw-2rem)] overflow-hidden rounded-card p-1.5"
         >
           <div className="flex items-center gap-3 px-2.5 pb-3 pt-2">
             {renderAvatar('h-10 w-10', 'rounded-full')}
@@ -432,7 +432,7 @@ export function DesktopHeader({ user, title, section, pathname, renderAvatar, on
 export function MobileHeader({ user, title, pathname, renderAvatar, onLogout, onOpenNav }) {
   const icon = iconFor(pathname);
   return (
-    <div className="shm-topbar sticky top-0 z-40 select-none md:hidden">
+    <div className="shm-topbar sticky top-0 z-40 select-none pt-[env(safe-area-inset-top)] md:hidden">
       <div className="flex h-16 items-center justify-between gap-3 px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <button

@@ -477,7 +477,7 @@ export default function PerformancePointsManager() {
         />
 
         {loading ? (
-          <div className="space-y-4 p-5" aria-busy="true">
+          <div className="space-y-4 p-4 sm:p-5" aria-busy="true">
             <span className="sr-only">Loading performance data…</span>
             <Skeleton className="h-[260px] rounded-lg" />
             <div className="flex flex-wrap gap-2">
@@ -492,7 +492,7 @@ export default function PerformancePointsManager() {
             description="Staff and interns will appear here once they are on the roster."
           />
         ) : (
-          <div className="space-y-6 p-5">
+          <div className="space-y-6 p-4 sm:p-5">
 
             {/* Plot area */}
             <div ref={plotContainerRef} className="relative w-full overflow-hidden">
@@ -881,7 +881,7 @@ export default function PerformancePointsManager() {
           />
 
           <form onSubmit={handleEvaluationSubmit} className="flex flex-1 flex-col">
-            <div className="flex-1 space-y-5 p-5">
+            <div className="flex-1 space-y-5 p-4 sm:p-5">
 
               {/* Employee */}
               <Field label="Employee or intern" required htmlFor="ppm-user">
@@ -995,7 +995,7 @@ export default function PerformancePointsManager() {
                         <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-md', on ? 'bg-brand-500 text-white' : 'bg-muted text-ink-3')}>
                           <Icon size={14} aria-hidden="true" />
                         </span>
-                        <span className="truncate text-[13px] font-medium">{b.name}</span>
+                        <span className="truncate text-[13px] font-medium max-sm:whitespace-normal">{b.name}</span>
                       </button>
                     );
                   })}
@@ -1019,7 +1019,7 @@ export default function PerformancePointsManager() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-subtle px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-subtle px-4 py-3 sm:px-5">
               <p className="text-[13px] text-ink-3">Points are added to the member's lifetime total.</p>
               <Button
                 type="submit"

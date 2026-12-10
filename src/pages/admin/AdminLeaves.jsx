@@ -220,7 +220,7 @@ function LeaveDetails({ leave, onClose, onReview }) {
                 {h.pay_status && <span>Pay: {h.pay_status}</span>}
                 {h.balance_before != null && <span>Balance {fmtNum(h.balance_before)} to {fmtNum(h.balance_after)}</span>}
               </div>
-              {h.remark && <p className="mt-1 text-[13px] text-ink-2">{h.remark}</p>}
+              {h.remark && <p className="mt-1 break-anywhere text-[13px] text-ink-2">{h.remark}</p>}
             </li>
           ))}
         </ol>
@@ -299,7 +299,7 @@ function EmployeeLeaveDrawer({ emp, onClose, onOpenLeave }) {
                 <li key={l.id}>
                   <button type="button" onClick={() => onOpenLeave({ ...l, employee_name: emp.full_name, employee_id: emp.employee_id, employee_role: emp.role, designation: emp.designation, avatar_url: emp.avatar_url, from_date: l.from_date || l.final_from_date || l.requested_from_date, to_date: l.to_date || l.final_to_date || l.requested_to_date })}
                     className={`flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[13px] transition-colors hover:bg-subtle focus-visible:outline-offset-[-2px] ${FOCUS}`}>
-                    <span className="flex items-center gap-2"><TypePill type={l.leave_type} /><span className="text-ink-2">{fmtDate(l.from_date || l.final_from_date || l.requested_from_date)} - {fmtDate(l.to_date || l.final_to_date || l.requested_to_date)} · {fmtNum(l.leave_days)} d</span></span>
+                    <span className="flex min-w-0 flex-wrap items-center gap-2"><TypePill type={l.leave_type} /><span className="text-ink-2">{fmtDate(l.from_date || l.final_from_date || l.requested_from_date)} - {fmtDate(l.to_date || l.final_to_date || l.requested_to_date)} · {fmtNum(l.leave_days)} d</span></span>
                     <span className="flex gap-1.5"><Pill value={l.status} /><PayPill value={l.pay_status} /></span>
                   </button>
                 </li>
@@ -683,8 +683,8 @@ export default function AdminLeaves() {
           />
           {notice && (
             <div role="status" className="mx-5 mt-4 flex items-center justify-between gap-2 rounded-lg border border-success-200 bg-success-50 px-4 py-2.5 text-[13px] font-medium text-success-700">
-              <span className="inline-flex items-center gap-2"><CheckCircle2 size={15} aria-hidden="true" />{notice}</span>
-              <button type="button" onClick={() => setNotice('')} aria-label="Dismiss" className={`cursor-pointer rounded p-1 hover:bg-success-200/40 ${FOCUS}`}><X size={14} aria-hidden="true" /></button>
+              <span className="inline-flex min-w-0 items-center gap-2"><CheckCircle2 size={15} className="shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{notice}</span></span>
+              <button type="button" onClick={() => setNotice('')} aria-label="Dismiss" className={`shrink-0 cursor-pointer rounded p-1 max-sm:p-2.5 hover:bg-success-200/40 ${FOCUS}`}><X size={14} aria-hidden="true" /></button>
             </div>
           )}
           <Toolbar className={notice ? 'mt-4 border-t' : ''}>

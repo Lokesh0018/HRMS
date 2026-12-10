@@ -589,7 +589,7 @@ export default function AttendanceLog() {
           />
 
           {loadingTodayPunchIns ? (
-            <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" aria-hidden="true">
+            <div className="grid grid-cols-2 gap-4 p-5 max-sm:gap-3 max-sm:p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" aria-hidden="true">
               {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="aspect-[4/5] rounded-lg" />)}
             </div>
           ) : todayPunchIns.length === 0 ? (
@@ -600,7 +600,7 @@ export default function AttendanceLog() {
             />
           ) : (
             <>
-              <ul className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+              <ul className="grid grid-cols-2 gap-4 p-5 max-sm:gap-3 max-sm:p-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
                 {visiblePunches.map((item) => {
                   const late = isLateRow(item);
                   return (
@@ -659,6 +659,7 @@ export default function AttendanceLog() {
           <Card>
             <CardHeader
               icon={CalendarIcon}
+              className="max-sm:[&>div:last-child]:w-full"
               title={selectedEmployeeId ? `${selectedMember?.full_name || 'Employee'} · ${monthLabel}` : monthLabel}
               description={selectedEmployeeId ? 'Individual calendar' : 'Team overview · check-ins per day'}
               actions={
@@ -754,16 +755,20 @@ export default function AttendanceLog() {
                           aria-pressed={isSelected}
                           aria-label={`${item.dayNumber}: ${label || 'No record'}${dayData?.check_in_time ? `, in at ${formatToIST12h(dayData.check_in_time)}` : ''}`}
                           className={cn(
-                            'relative flex h-16 cursor-pointer flex-col justify-between rounded-lg border p-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 sm:h-20 sm:p-2',
+                            'relative flex h-16 min-w-0 cursor-pointer flex-col justify-between rounded-lg border p-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 max-sm:overflow-hidden max-sm:p-1 sm:h-20 sm:p-2',
                             tone,
                             isSelected ? 'ring-2 ring-brand-900 ring-offset-1' : isToday ? 'ring-2 ring-brand-500/70' : ''
                           )}
                         >
-                          <span className="flex items-center justify-between">
+                          <span className="flex min-w-0 items-center justify-between gap-0.5">
                             <span className={cn('text-xs font-semibold tabular-nums', isToday && 'text-brand-600')}>{item.dayNumber}</span>
-                            {codeBadge ? <span className={cn('rounded border px-1 text-[10px] font-bold leading-[14px]', codeBadge.cls)} aria-hidden="true">{codeBadge.text}</span> : hol ? <Flag size={11} className="text-brand-500" aria-hidden="true" /> : dot ? <span className={cn('h-1.5 w-1.5 rounded-full', dot)} aria-hidden="true" /> : null}
+                            {codeBadge ? <span className={cn('rounded border px-1 text-[10px] font-bold leading-[14px] max-sm:hidden', codeBadge.cls)} aria-hidden="true">{codeBadge.text}</span> : hol ? <Flag size={11} className="text-brand-500" aria-hidden="true" /> : dot ? <span className={cn('h-1.5 w-1.5 rounded-full', dot)} aria-hidden="true" /> : null}
                           </span>
-                          {label && <span className="truncate text-[10px] font-semibold leading-tight sm:text-[11px]">{label}</span>}
+                          {label && (
+                            <span className="truncate text-[10px] font-semibold leading-tight sm:text-[11px]">
+                              {codeBadge ? <><span className="max-sm:hidden">{label}</span><span className="sm:hidden">{codeBadge.text}</span></> : label}
+                            </span>
+                          )}
                           {(state === 'present' || state === 'late') && dayData?.check_in_time && (
                             <span className="hidden truncate font-mono text-[10px] opacity-80 sm:block">{formatToIST12h(dayData.check_in_time)}</span>
                           )}
@@ -785,7 +790,7 @@ export default function AttendanceLog() {
                         aria-pressed={isSelected}
                         aria-label={`${item.dayNumber}: ${holiday ? holiday.name : isWeekend ? 'Sunday, weekly off' : `${presentCount} checked in`}`}
                         className={cn(
-                          'relative flex h-16 cursor-pointer flex-col justify-between rounded-lg border p-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 sm:h-20 sm:p-2',
+                          'relative flex h-16 min-w-0 cursor-pointer flex-col justify-between rounded-lg border p-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 max-sm:overflow-hidden max-sm:p-1 sm:h-20 sm:p-2',
                           isSelected
                             ? 'border-brand-900 bg-brand-900 text-white'
                             : holiday
@@ -804,7 +809,7 @@ export default function AttendanceLog() {
                           <span className={cn('truncate text-[10px] font-semibold leading-tight sm:text-[11px]', isSelected ? 'text-brand-200' : 'text-brand-700')}>{holiday.name}</span>
                         ) : presentCount > 0 ? (
                           <span className="space-y-1">
-                            <span className={cn('block text-right text-[11px] font-semibold tabular-nums', isSelected ? 'text-white' : 'text-ink')}>{presentCount}<span className={cn('ml-0.5 font-normal', isSelected ? 'text-brand-200' : 'text-ink-3')}> in</span></span>
+                            <span className={cn('block text-right text-[11px] font-semibold tabular-nums', isSelected ? 'text-white' : 'text-ink')}>{presentCount}<span className={cn('ml-0.5 font-normal max-sm:hidden', isSelected ? 'text-brand-200' : 'text-ink-3')}> in</span></span>
                             <span className={cn('block h-1 overflow-hidden rounded-full', isSelected ? 'bg-white/20' : 'bg-muted')}>
                               <span className={cn('block h-full rounded-full', isSelected ? 'bg-white' : 'bg-brand-500')} style={{ width: `${Math.max(8, share)}%` }} />
                             </span>
@@ -825,7 +830,7 @@ export default function AttendanceLog() {
           {/* ---------- Selected employee: month totals ---------- */}
           {selectedEmployeeId && (
             <Card className="overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 max-sm:px-4">
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-50 text-sm font-semibold text-brand-600 ring-1 ring-inset ring-brand-100">
                     <ProtectedAvatar src={selectedMember?.avatar_url} alt={selectedMember?.full_name} fallback={selectedMember?.full_name?.charAt(0) || 'U'} className="h-full w-full rounded-full object-cover" />
@@ -856,7 +861,7 @@ export default function AttendanceLog() {
                   const wd = userCalendarData?.totalWorkingDays || 0;
                   const pctOf = m.label !== 'Working days' && wd ? Math.round((m.value / wd) * 100) : null;
                   return (
-                    <div key={m.label} className="border-b border-line px-5 py-4 sm:border-b-0">
+                    <div key={m.label} className="min-w-0 border-b border-line px-5 py-4 max-sm:px-4 sm:border-b-0">
                       <dt className="text-[13px] font-medium text-ink-3">{m.label}</dt>
                       <dd className="mt-1 flex items-baseline gap-1.5">
                         <span className={cn('font-serif text-[26px] font-normal leading-none tabular-nums', m.color)}>{loadingUserCalendar ? '–' : m.value}</span>
@@ -886,7 +891,7 @@ export default function AttendanceLog() {
         {/* ---------- Day roster ---------- */}
         {/* Sticky on desktop, but never taller than the visible scroll area (a taller sticky box 'bounces' while scrolling) */}
         <Card className="lg:sticky lg:top-6 lg:col-span-5 lg:max-h-[calc(100dvh-8rem)] lg:overflow-hidden xl:col-span-4">
-          <div className="shrink-0 border-b border-line px-5 py-4">
+          <div className="shrink-0 border-b border-line px-5 py-4 max-sm:px-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><Users size={16} /></span>
@@ -912,7 +917,7 @@ export default function AttendanceLog() {
                     <span><strong className="font-semibold">{selectedHoliday.name}</strong> — company holiday. Punch-in is closed.</span>
                   </p>
                   {isPrivileged && !selectedIsPast && (
-                    <Button variant="secondary" size="xs" icon={X} onClick={removeHoliday} disabled={holidayForm.saving} loading={holidayForm.saving}>
+                    <Button variant="secondary" size="xs" icon={X} onClick={removeHoliday} disabled={holidayForm.saving} loading={holidayForm.saving} className="max-sm:h-9">
                       Remove
                     </Button>
                   )}
@@ -923,7 +928,7 @@ export default function AttendanceLog() {
               holidayForm.open && holidayForm.date === selectedDate ? (
                 <form onSubmit={saveHoliday} className="mt-4 rounded-lg border border-line bg-subtle p-3">
                   <label htmlFor="holiday-name" className={FIELD.label}>Holiday name for {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</label>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 max-sm:flex-wrap">
                     <Input
                       id="holiday-name"
                       autoFocus
@@ -932,12 +937,12 @@ export default function AttendanceLog() {
                       onChange={(e) => setHolidayForm((f) => ({ ...f, name: e.target.value, error: '' }))}
                       onKeyDown={(e) => { if (e.key === 'Escape') setHolidayForm({ open: false, name: '', saving: false, error: '' }); }}
                       placeholder="e.g. Diwali, Office maintenance"
-                      className="min-w-0 flex-1"
+                      className="min-w-0 flex-1 max-sm:basis-full"
                     />
-                    <Button type="submit" icon={Check} disabled={holidayForm.saving} loading={holidayForm.saving}>
+                    <Button type="submit" icon={Check} disabled={holidayForm.saving} loading={holidayForm.saving} className="max-sm:h-11 max-sm:flex-1">
                       Save
                     </Button>
-                    <IconButton icon={X} label="Cancel" variant="secondary" onClick={() => setHolidayForm({ open: false, name: '', saving: false, error: '' })} />
+                    <IconButton icon={X} label="Cancel" variant="secondary" className="max-sm:h-11 max-sm:w-11" onClick={() => setHolidayForm({ open: false, name: '', saving: false, error: '' })} />
                   </div>
                   <p className={FIELD.hint}>No one will be able to punch in on this day.</p>
                   {holidayForm.error && <p role="alert" className={FIELD.error}>{holidayForm.error}</p>}
@@ -1000,7 +1005,7 @@ export default function AttendanceLog() {
                   const late = isLateRow(p);
                   return (
                     <li key={p.id || empUserId} className={cn('transition-colors', on ? 'bg-brand-50/70' : 'hover:bg-subtle')}>
-                      <div className="flex items-center gap-3 px-5 py-3">
+                      <div className="flex items-center gap-3 px-5 py-3 max-sm:px-4">
                         {p.daily_punch_in_photo_url ? (
                           <button type="button" onClick={() => openPreview(p, p.daily_punch_in_photo_url)} aria-label={`View check-in photo of ${p.full_name}`} className="relative h-9 w-9 shrink-0 cursor-pointer overflow-hidden rounded-lg ring-1 ring-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
                             <ProtectedImage src={p.daily_punch_in_photo_url} alt="" className="h-full w-full object-cover" fallback={<span className="flex h-full w-full items-center justify-center bg-brand-50 text-xs font-semibold text-brand-600">{p.full_name?.charAt(0) || 'U'}</span>} />
@@ -1024,7 +1029,7 @@ export default function AttendanceLog() {
                                 {p.status_detail === 'OutOfTime' ? 'Out of time' : late ? 'Late' : 'Present'}
                               </Badge>
                             )}
-                            <span className="whitespace-nowrap text-[11px] tabular-nums text-ink-3">
+                            <span className="whitespace-nowrap text-[11px] tabular-nums text-ink-3 max-sm:max-w-[8.5rem] max-sm:whitespace-normal">
                               {formatToIST12h(p.check_in_time)} – {formatToIST12h(p.check_out_time)}{p.working_hours ? ` · ${p.working_hours} h` : ''}
                             </span>
                           </span>
@@ -1038,7 +1043,7 @@ export default function AttendanceLog() {
                   const on = selectedEmployeeId === ab.id;
                   return (
                     <li key={ab.id} className={cn('transition-colors', on ? 'bg-brand-50/70' : 'hover:bg-subtle')}>
-                      <button type="button" onClick={() => handleSelectEmployee(ab.id)} aria-pressed={on} className="flex w-full cursor-pointer items-center gap-3 px-5 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500">
+                      <button type="button" onClick={() => handleSelectEmployee(ab.id)} aria-pressed={on} className="flex w-full cursor-pointer items-center gap-3 px-5 py-3 max-sm:px-4 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500">
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-xs font-semibold text-ink-3 ring-1 ring-inset ring-line grayscale">
                           <ProtectedAvatar src={ab.avatar_url} alt={ab.full_name} fallback={ab.full_name?.charAt(0)} className="h-full w-full object-cover" />
                         </span>

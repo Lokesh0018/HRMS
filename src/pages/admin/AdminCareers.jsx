@@ -198,7 +198,7 @@ function JobStatusToggle({ job, onToggle }) {
       onClick={onToggle}
       title="Click to toggle status"
       aria-label={`Status ${job.status}. Click to toggle.`}
-      className={cn('inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium transition-colors', TOGGLE_TONE[tone], FOCUS)}
+      className={cn('inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium transition-colors max-sm:min-h-8 max-sm:px-2.5', TOGGLE_TONE[tone], FOCUS)}
     >
       <span className={cn('h-1.5 w-1.5 rounded-full', TOGGLE_DOT[tone])} aria-hidden="true" />
       {job.status}
@@ -847,7 +847,7 @@ export default function AdminCareers() {
                           title="Click to toggle Required/Optional"
                           aria-pressed={Boolean(field.required)}
                           className={cn(
-                            'mr-1 inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors',
+                            'mr-1 inline-flex h-7 max-sm:h-9 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors',
                             FOCUS,
                             field.required ? 'border-brand-100 bg-brand-50 text-brand-600 hover:bg-brand-100' : 'border-line bg-subtle text-ink-3 hover:bg-muted'
                           )}

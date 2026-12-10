@@ -157,7 +157,7 @@ function CardTop({ id, title, caption, to, linkLabel, right, dark = false }) {
       {right}
       {to && (
         <Link to={to} aria-label={linkLabel}
-          className={cn('shm-arrow flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
+          className={cn('shm-arrow flex h-8 w-8 shrink-0 max-sm:h-9 max-sm:w-9 items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
             dark ? 'border-white/20 text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-white' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink focus-visible:outline-brand-500')}>
           <ArrowRight size={15} aria-hidden="true" />
         </Link>
@@ -560,7 +560,7 @@ export default function AdminOverview() {
   const cardTitle = 'text-base font-medium tracking-[-0.01em] text-ink';
 
   return (
-    <div className="flex flex-col gap-6 pb-4">
+    <div className="flex flex-col gap-6 pb-4 max-sm:gap-4">
 
       {/* ================= Greeting row (reference: serif greeting + tools) ================= */}
       <section className="shm-rise relative z-20 flex flex-col gap-4 md:flex-row md:items-start md:justify-between" aria-labelledby="ov-hero-title">
@@ -594,11 +594,11 @@ export default function AdminOverview() {
       </section>
 
       {/* ================= Reference grid: 2 analytic columns + feature column ================= */}
-      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(280px,0.78fr)]">
-        <div className="shm-stagger grid grid-cols-1 gap-6 md:grid-cols-2 xl:col-span-2">
+      <section className="grid grid-cols-1 gap-6 max-sm:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(280px,0.78fr)]">
+        <div className="shm-stagger grid grid-cols-1 gap-6 max-sm:gap-4 md:grid-cols-2 xl:col-span-2">
 
           {/* Attendance rate — tick meter */}
-          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-rate">
+          <Card as="section" className="shm-hover p-6 max-sm:p-4" aria-labelledby="ov-rate">
             <CardTop id="ov-rate" title="Attendance rate" caption={todayHoliday ? 'Holiday today' : 'Today'} to="/admin/attendance" linkLabel="Open attendance log" />
             {errors.attendance ? <ErrorState title="Couldn’t load attendance" onRetry={refresh} className="py-4" /> : (
               <>
@@ -615,7 +615,7 @@ export default function AdminOverview() {
           </Card>
 
           {/* Pending approvals — tick meter by type */}
-          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-appr">
+          <Card as="section" className="shm-hover p-6 max-sm:p-4" aria-labelledby="ov-appr">
             <CardTop id="ov-appr" title="Pending approvals" caption="Awaiting a decision" to="/admin/requests" linkLabel="Open requests" />
             {queueErrors && !initialLoad ? <ErrorState title="Some requests couldn’t be loaded" onRetry={refresh} className="py-4" /> : (
               <>
@@ -636,7 +636,7 @@ export default function AdminOverview() {
           </Card>
 
           {/* Today's attendance — ring + legend (linked hover) */}
-          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-today">
+          <Card as="section" className="shm-hover p-6 max-sm:p-4" aria-labelledby="ov-today">
             <CardTop id="ov-today" title="Today’s attendance" caption={`${activeEmployeesCount} active employees`}
               right={<span className="flex items-center gap-1.5 text-xs text-ink-3"><span className={cn('h-1.5 w-1.5 rounded-full', isConnected ? 'bg-success-600' : 'bg-ink-4')} aria-hidden="true" />{isConnected ? 'Live' : 'Paused'}</span>} />
             {errors.attendance ? <ErrorState title="Couldn’t load attendance" onRetry={refresh} className="py-4" />
@@ -649,7 +649,7 @@ export default function AdminOverview() {
           </Card>
 
           {/* Workforce by role — ring + legend (linked hover) */}
-          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-dist">
+          <Card as="section" className="shm-hover p-6 max-sm:p-4" aria-labelledby="ov-dist">
             <CardTop id="ov-dist" title="Workforce by role" caption={joinedThisMonth > 0 ? `${totalEmployeesCount} people · +${joinedThisMonth} in ${monthName}` : `${totalEmployeesCount} people`} to="/admin/employees" linkLabel="Open employee directory" />
             {errors.employees ? <ErrorState title="Couldn’t load employees" onRetry={refresh} className="py-4" />
               : initialLoad ? <Skeleton className="mt-5 h-40 w-full" />
@@ -661,7 +661,7 @@ export default function AdminOverview() {
           </Card>
 
           {/* Attendance by day — columns, tooltip on hover */}
-          <Card as="section" className="shm-hover p-6 md:col-span-2" aria-labelledby="ov-trend">
+          <Card as="section" className="shm-hover p-6 max-sm:p-4 md:col-span-2" aria-labelledby="ov-trend">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 id="ov-trend" className={cardTitle}>Attendance by day</h2>
@@ -679,9 +679,9 @@ export default function AdminOverview() {
         </div>
 
         {/* Feature column */}
-        <div className="shm-stagger grid grid-cols-1 gap-6 md:grid-cols-2 xl:flex xl:flex-col">
+        <div className="shm-stagger grid grid-cols-1 gap-6 max-sm:gap-4 md:grid-cols-2 xl:flex xl:flex-col">
           {/* Blue gradient feature card */}
-          <section className="shm-sheen shm-hover relative flex min-h-[300px] flex-col overflow-hidden rounded-card bg-[linear-gradient(165deg,#0B2C5E_0%,#071F44_55%,#04132C_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(7,31,68,0.75)] md:row-span-2 xl:flex-1" aria-labelledby="ov-head">
+          <section className="shm-sheen shm-hover relative flex min-h-[300px] flex-col overflow-hidden rounded-card bg-[linear-gradient(165deg,#0B2C5E_0%,#071F44_55%,#04132C_100%)] p-6 max-sm:p-4 text-white shadow-[0_18px_36px_-18px_rgba(7,31,68,0.75)] md:row-span-2 xl:flex-1" aria-labelledby="ov-head">
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_55%_at_100%_0%,rgba(15,119,210,0.45),rgba(15,119,210,0)_65%),radial-gradient(80%_45%_at_0%_100%,rgba(12,98,180,0.35),rgba(12,98,180,0)_70%)]" aria-hidden="true" />
             {/* Logo swoosh arc */}
             <svg className="pointer-events-none absolute -right-10 top-24 h-40 w-[130%] opacity-60" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
@@ -712,7 +712,7 @@ export default function AdminOverview() {
           </section>
 
           {/* Payroll */}
-          <Card as="section" className="shm-hover p-6" aria-labelledby="ov-pay">
+          <Card as="section" className="shm-hover p-6 max-sm:p-4" aria-labelledby="ov-pay">
             <CardTop id="ov-pay" title="Monthly payroll" caption={`${monthName} · gross`} />
             <div className="mt-4 flex items-center justify-between gap-3">
               <p className="font-serif text-[30px] leading-none tabular-nums text-ink">{errors.employees || initialLoad ? '—' : <CountUp value={monthlyGross} duration={1100} format={(n) => inr.format(n)} />}</p>
@@ -730,7 +730,7 @@ export default function AdminOverview() {
           </Card>
 
           {/* Dark analytics card */}
-          <section className="shm-hover relative overflow-hidden rounded-card bg-[linear-gradient(160deg,#1A72CC_0%,#0C62B4_50%,#0A4E92_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(12,98,180,0.75)]" aria-labelledby="ov-dark">
+          <section className="shm-hover relative overflow-hidden rounded-card bg-[linear-gradient(160deg,#1A72CC_0%,#0C62B4_50%,#0A4E92_100%)] p-6 max-sm:p-4 text-white shadow-[0_18px_36px_-18px_rgba(12,98,180,0.75)]" aria-labelledby="ov-dark">
             <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,0.18),rgba(255,255,255,0))]" aria-hidden="true" />
             <CardTop dark id="ov-dark" title="Check-ins" caption={`Attendance rate · ${RANGE_LABELS[range]}`} />
             <p className="relative mt-4 font-serif text-[38px] leading-none tabular-nums text-white">{errors.attendance || initialLoad ? '—' : <CountUp value={presentCount} />}</p>
@@ -746,7 +746,7 @@ export default function AdminOverview() {
       </section>
 
       {/* ================= KPI cards ================= */}
-      <section aria-label="Key metrics" className="shm-stagger grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Key metrics" className="shm-stagger grid grid-cols-1 gap-6 max-sm:gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard to="/admin/employees" icon={Users} tone="brand" label="Total workforce" value={<CountUp value={totalEmployeesCount} />}
           hint={joinedThisMonth > 0 ? `${activeEmployeesCount} active · +${joinedThisMonth} this month` : `${activeEmployeesCount} active`}
           loading={initialLoad} error={errors.employees} />
@@ -770,11 +770,12 @@ export default function AdminOverview() {
       </section>
 
       {/* ================= Approvals + recent activity ================= */}
-      <section className="shm-stagger grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <section className="shm-stagger grid grid-cols-1 gap-6 max-sm:gap-4 lg:grid-cols-12">
         <Card className="lg:col-span-7">
           <CardHeader
             icon={Inbox}
             title="Pending approvals"
+            className="max-sm:[&>div:last-child]:w-full"
             badge={totalPendingApprovals > 0 && <Badge tone="warning">{totalPendingApprovals} waiting</Badge>}
             actions={
               <Segmented size="sm" label="Filter requests" value={queueFilter} onChange={setQueueFilter}
@@ -859,8 +860,8 @@ export default function AdminOverview() {
       </section>
 
       {/* ================= Security · geofence & shifts · celebrations ================= */}
-      <section className="shm-stagger grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="flex flex-col gap-6 lg:col-span-7">
+      <section className="shm-stagger grid grid-cols-1 gap-6 max-sm:gap-4 lg:grid-cols-12">
+        <div className="flex flex-col gap-6 max-sm:gap-4 lg:col-span-7">
         <Card>
           <CardHeader icon={BarChart3} title="Employee performance" description="Completed tasks per person" />
           {errors.tasks ? <ErrorState title="Couldn’t load tasks" onRetry={refresh} />
@@ -904,10 +905,10 @@ export default function AdminOverview() {
                       <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-danger-50 text-danger-600" aria-hidden="true"><AlertTriangle size={16} /></span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-3">
-                          <p className="text-sm font-semibold text-ink">{humanize(a.event_type || 'Security event')}</p>
+                          <p className="min-w-0 break-words text-sm font-semibold text-ink">{humanize(a.event_type || 'Security event')}</p>
                           {a.created_at && <span className="shrink-0 text-xs text-ink-3">{timeAgo(new Date(a.created_at), now)}</span>}
                         </div>
-                        <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+                        <p className="mt-0.5 break-words text-[13px] leading-5 text-ink-2">
                           {a.full_name || a.user_name || 'Unknown user'}{a.employee_id ? ` (${a.employee_id})` : ''}
                           {a.description || a.details || a.message ? ` — ${a.description || a.details || a.message}` : ''}
                         </p>
@@ -925,7 +926,7 @@ export default function AdminOverview() {
         </Card>
         </div>
 
-        <div className="flex flex-col gap-6 lg:col-span-5">
+        <div className="flex flex-col gap-6 max-sm:gap-4 lg:col-span-5">
           <Card>
             <CardHeader icon={Radar} title="Geofence & shifts"
               badge={geo ? <Badge tone={Number(geo.is_active) ? 'success' : 'neutral'} dot>{Number(geo.is_active) ? 'Fence active' : 'Fence off'}</Badge> : null} />

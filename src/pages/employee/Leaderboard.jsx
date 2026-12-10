@@ -67,7 +67,7 @@ function PodiumCard({ member, rank, leaderPoints, runnerUpPoints, totalPoints, i
     <article
       aria-label={`Rank ${rank}: ${member.full_name}, ${fmt(member.reward_points)} points`}
       className={cn(
-        'relative flex h-full flex-col overflow-hidden rounded-card p-5',
+        'relative flex h-full flex-col overflow-hidden rounded-card p-5 max-sm:p-4',
         first
           ? 'bg-brand-900 text-white shadow-raised'
           : 'glass'
@@ -384,7 +384,7 @@ export default function Leaderboard() {
         />
 
         {isAdminOrHr && (
-          <div className="border-b border-line px-5 py-3">
+          <div className="border-b border-line px-5 py-3 max-sm:px-4">
             <Callout tone="info" icon={ShieldCheck}>
               View only: admins and HR award merit points but don’t earn leaderboard points themselves.
             </Callout>
@@ -394,7 +394,7 @@ export default function Leaderboard() {
         {loading ? (
           <div className="divide-y divide-line" aria-hidden="true">
             {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-3 px-5 py-3">
+              <div key={i} className="flex items-center gap-3 px-5 py-3 max-sm:px-4">
                 <Skeleton className="h-7 w-7 rounded-lg" />
                 <Skeleton className="h-9 w-9 rounded-full" />
                 <Skeleton className="h-3 flex-1" />
@@ -409,7 +409,7 @@ export default function Leaderboard() {
             description={`Points appear here as soon as merit awards are given to ${cohortLabel}.`}
           />
         ) : podium.length === 3 && rankings.length === 3 ? (
-          <p className="px-5 py-6 text-center text-[13px] text-ink-3">Everyone on this board is on the podium above.</p>
+          <p className="px-5 py-6 text-center text-[13px] text-ink-3 max-sm:px-4">Everyone on this board is on the podium above.</p>
         ) : (
           <ol className="divide-y divide-line" start={podium.length === 3 ? 4 : 1}>
             {rankings.map((m, idx) => {
@@ -422,7 +422,7 @@ export default function Leaderboard() {
                   key={m.id}
                   aria-current={isYou ? 'true' : undefined}
                   className={cn(
-                    'flex items-center gap-3 px-5 py-3 transition-colors duration-100 sm:gap-4',
+                    'flex items-center gap-3 px-5 py-3 transition-colors duration-100 max-sm:px-4 sm:gap-4',
                     isYou ? 'bg-brand-50/60 shadow-[inset_3px_0_0_var(--color-brand-500)]' : 'hover:bg-brand-50/40'
                   )}
                 >
@@ -453,7 +453,7 @@ export default function Leaderboard() {
                     />
                     <span className="w-9 shrink-0 text-right text-xs tabular-nums text-ink-3">{share}%</span>
                   </div>
-                  <span className="w-20 shrink-0 text-right font-serif text-base tabular-nums text-ink">
+                  <span className="w-20 shrink-0 text-right font-serif max-sm:whitespace-nowrap text-base tabular-nums text-ink max-sm:w-auto">
                     {fmt(m.reward_points)} <span className="font-sans text-xs text-ink-4">pts</span>
                   </span>
                 </li>

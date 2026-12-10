@@ -49,7 +49,7 @@ const COLUMNS = [
 
 function Toggle({ id, checked, onChange, disabled, label }) {
   return (
-    <label htmlFor={id} className={`flex items-center justify-between gap-3 ${disabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
+    <label htmlFor={id} className={`flex items-center justify-between gap-3 max-sm:min-h-9 ${disabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
       <span className="text-[13px] font-medium text-ink-2">{label}</span>
       <span className="relative inline-flex">
         <input id={id} type="checkbox" role="switch" className="peer sr-only" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
@@ -91,7 +91,7 @@ function PolicyCard({ policy, isAdmin, onSaved }) {
 
   return (
     <section className={cn(CARD, 'min-w-0')}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full cursor-pointer items-start justify-between gap-3 rounded-card px-5 py-4 text-left transition-colors duration-150 hover:bg-subtle/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full cursor-pointer items-start justify-between gap-3 rounded-card px-5 py-4 max-sm:px-4 text-left transition-colors duration-150 hover:bg-subtle/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
         <span className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><Settings2 size={16} /></span>
           <span className="min-w-0">
@@ -105,8 +105,8 @@ function PolicyCard({ policy, isAdmin, onSaved }) {
         <span className="mt-1.5 shrink-0 text-ink-3">{open ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}</span>
       </button>
       {open && (
-        <div className="space-y-5 border-t border-line p-5">
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className="space-y-5 border-t border-line p-5 max-sm:p-4">
+          <div className="grid grid-cols-1 gap-6 max-sm:gap-4 md:grid-cols-2">
             <div className="space-y-4 rounded-lg border border-line bg-subtle p-4">
               <p className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-3">Late arrivals</p>
               <Toggle id="pol-late" label="Late penalty enabled" checked={Boolean(draft.lateEnabled)} disabled={ro} onChange={(v) => set('lateEnabled', v)} />
@@ -119,7 +119,7 @@ function PolicyCard({ policy, isAdmin, onSaved }) {
                 <legend className={UI_FIELD.label}>Apply to categories <span className="font-normal text-ink-3">(none = all)</span></legend>
                 <div className="flex flex-wrap gap-3">
                   {CATEGORIES.map((c) => (
-                    <label key={c} className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
+                    <label key={c} className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2 max-sm:min-h-9">
                       <input type="checkbox" disabled={ro} checked={roles.includes(c)} onChange={(e) => set('lateRoles', e.target.checked ? [...roles, c] : roles.filter((x) => x !== c))} className="h-4 w-4 accent-brand-500" />
                       {c}
                     </label>
@@ -131,7 +131,7 @@ function PolicyCard({ policy, isAdmin, onSaved }) {
               <legend className="sr-only">Daily rate divisor</legend>
               <p className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-3" aria-hidden="true">Daily rate divisor</p>
               {[['fixed', 'Fixed number of days'], ['calendar', 'Calendar days in month'], ['working', 'Working days in month']].map(([v, l]) => (
-                <label key={v} className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2">
+                <label key={v} className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-2 max-sm:min-h-9">
                   <input type="radio" name="pol-divisor" value={v} disabled={ro} checked={draft.divisorMode === v} onChange={() => set('divisorMode', v)} className="h-4 w-4 accent-brand-500" />
                   {l}
                 </label>
@@ -381,16 +381,17 @@ export default function PayrollRunPanel({ month }) {
             ? <>Last generated {new Date(run.generated_at).toLocaleString('en-IN')} · payslips are sent to employees on generate, and stay editable.</>
             : 'Generate to calculate salaries from attendance and send payslips to employees.'}
           divider={Boolean(msg || (data.error && !loading))}
+          className="max-sm:[&>div:last-child]:w-full"
           actions={(
             <>
               {run && (
-                <button type="button" onClick={downloadMonth} disabled={Boolean(busy)} className={GHOST_BTN}>
+                <button type="button" onClick={downloadMonth} disabled={Boolean(busy)} className={cn(GHOST_BTN, 'max-sm:w-full')}>
                   {busy === 'excel' ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}Download Excel
                 </button>
               )}
               {canOperate && (!run || EDITABLE.includes(status)) && (
                 <>
-                  <button type="button" onClick={() => askGenerate(null)} disabled={Boolean(busy)} className={PRIMARY_BTN}>
+                  <button type="button" onClick={() => askGenerate(null)} disabled={Boolean(busy)} className={cn(PRIMARY_BTN, 'max-sm:w-full')}>
                     <PlayCircle size={16} aria-hidden="true" />{data.items.length ? 'Regenerate payroll (all)' : 'Generate payroll (all)'}
                   </button>
                 </>
@@ -537,7 +538,7 @@ export default function PayrollRunPanel({ month }) {
                       </div>
                     </div>
                     <RowFlags it={it} status={rowStatus} />
-                    <dl className="grid grid-cols-3 gap-x-3 gap-y-2.5 rounded-lg border border-line bg-subtle p-3 sm:grid-cols-4 md:grid-cols-7">
+                    <dl className="grid grid-cols-3 gap-x-3 gap-y-2.5 rounded-lg border border-line bg-subtle p-3 max-[399px]:grid-cols-2 sm:grid-cols-4 md:grid-cols-7">
                       {[
                         ['Present', num(it.attendance?.presentDays)], ['Absent', num(it.attendance?.absentDays)], ['Late', num(it.attendance?.lateArrivals)],
                         ['Paid leave', `${num(approvedLeave(it))}${used > 0 ? ` +${num(used)}` : ''}`], ['Unpaid', num(unpaid(it))], ['Gross', inr(gross(it))],

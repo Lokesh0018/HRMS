@@ -711,7 +711,7 @@ export default function AdminShifts() {
                           <span className="block truncate text-xs text-ink-3">{[emp.employee_id, emp.role, emp.designation].filter(Boolean).join(' · ')}</span>
                         </span>
                         {on && !wasHere && other ? (
-                          <Badge tone="warning" size="xs" dot>Moves from {other.name}</Badge>
+                          <Badge tone="warning" size="xs" dot className="max-sm:max-w-[45%]"><span className="truncate">Moves from {other.name}</span></Badge>
                         ) : !on && wasHere ? (
                           <Badge tone="danger" size="xs" dot>Will be removed</Badge>
                         ) : on && !wasHere ? (

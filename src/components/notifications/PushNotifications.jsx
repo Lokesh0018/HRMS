@@ -25,7 +25,7 @@ function Toast({ t, onClose, onOpen }) {
         <p className="text-sm font-semibold leading-5 text-ink">{t.title}</p>
         {t.body && <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{t.body}</p>}
       </button>
-      <button type="button" onClick={onClose} aria-label="Dismiss notification" className="-mt-0.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-control text-ink-3 transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
+      <button type="button" onClick={onClose} aria-label="Dismiss notification" className="-mt-0.5 flex h-7 w-7 max-sm:-my-1 max-sm:h-9 max-sm:w-9 shrink-0 cursor-pointer items-center justify-center rounded-control text-ink-3 transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
         <X size={15} aria-hidden="true" />
       </button>
     </div>
@@ -40,7 +40,7 @@ function PermissionPrompt({ onEnable, onLater, busy, error }) {
     [Megaphone, 'Important HR updates']
   ];
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[9998] flex justify-center p-3 sm:bottom-4 sm:right-4 sm:left-auto sm:p-0">
+    <div className="fixed inset-x-0 bottom-0 z-[9998] flex justify-center p-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:bottom-4 sm:right-4 sm:left-auto sm:p-0">
       <div role="dialog" aria-labelledby="push-prompt-title" className="shm-menu w-full max-w-sm overflow-hidden rounded-card border border-line bg-surface shadow-pop">
         <div className="flex items-start gap-3 px-4 pt-4">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500"><BellRing size={18} aria-hidden="true" /></span>
@@ -58,8 +58,8 @@ function PermissionPrompt({ onEnable, onLater, busy, error }) {
         </ul>
         {error && <p role="alert" className="mx-4 mb-3 rounded-control border border-danger-200 bg-danger-50 px-3 py-2 text-xs font-medium text-danger-700">{error}</p>}
         <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-4 py-3 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onLater} disabled={busy} className={buttonClass({ variant: 'ghost', size: 'sm' })}>Maybe later</button>
-          <button type="button" onClick={onEnable} disabled={busy} className={buttonClass({ variant: 'primary', size: 'sm' })}>
+          <button type="button" onClick={onLater} disabled={busy} className={buttonClass({ variant: 'ghost', size: 'sm', className: 'max-sm:min-h-11' })}>Maybe later</button>
+          <button type="button" onClick={onEnable} disabled={busy} className={buttonClass({ variant: 'primary', size: 'sm', className: 'max-sm:min-h-11' })}>
             {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <BellRing size={14} aria-hidden="true" />}Enable notifications
           </button>
         </div>
@@ -148,7 +148,7 @@ export default function PushNotifications() {
 
   return (
     <>
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-3 z-[9999] mx-auto flex w-full max-w-sm flex-col gap-2 px-3 sm:inset-x-auto sm:right-4 sm:top-4 sm:px-0">
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-3 max-sm:top-[max(0.75rem,env(safe-area-inset-top))] z-[9999] mx-auto flex w-full max-w-sm flex-col gap-2 px-3 sm:inset-x-auto sm:right-4 sm:top-4 sm:px-0">
         {toasts.map((t) => (
           <Toast key={t.id} t={t}
             onClose={() => setToasts((l) => l.filter((x) => x.id !== t.id))}

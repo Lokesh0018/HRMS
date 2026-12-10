@@ -90,9 +90,9 @@ const STATUS_TONE = {
 const REQUEST_TONE = { Approved: 'success', Completed: 'brand', Pending: 'warning', Rejected: 'danger' };
 const READONLY = 'read-only:cursor-not-allowed read-only:bg-subtle read-only:text-ink-3';
 const OVERLAY = 'fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4';
-const PANEL = 'shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card';
-const MODAL_HEADER = 'flex items-start justify-between gap-4 border-b border-line px-5 py-4';
-const MODAL_FOOTER = 'flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end';
+const PANEL = 'shm-menu flex max-h-[92dvh] w-full sm:max-h-[94vh] flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card';
+const MODAL_HEADER = 'flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4';
+const MODAL_FOOTER = 'flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end';
 
 export default function Attendance() {
   const { user } = useAuth();
@@ -1261,6 +1261,7 @@ export default function Attendance() {
             {user?.role !== 'Admin' && (
               <div className="space-y-4">
                 <SectionLabel
+                  className="max-sm:flex-wrap max-sm:gap-y-1.5"
                   action={
                     <span className="flex items-center gap-2 text-[13px] font-medium tabular-nums text-ink-2">
                       {myShift?.is_overnight && <Badge tone="navy" size="xs">Overnight</Badge>}
@@ -1341,7 +1342,7 @@ export default function Attendance() {
                   }`}>
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-[13px] font-medium">Calculated distance</span>
-                    <span className="font-display text-base font-bold tabular-nums">{distanceToOffice} meters</span>
+                    <span className="shrink-0 font-display text-base font-bold tabular-nums">{distanceToOffice} meters</span>
                   </div>
                   <p className="mt-1 flex items-center gap-1.5 text-xs leading-5">
                     {insideGeofence
@@ -1558,7 +1559,7 @@ export default function Attendance() {
                       </span>
                     </span>
                     {!requestModal.locating && (
-                      <Button variant="secondary" size="xs" icon={RefreshCw} onClick={captureRequestLocation} className="self-start sm:self-auto">
+                      <Button variant="secondary" size="xs" icon={RefreshCw} onClick={captureRequestLocation} className="self-start max-sm:h-9 sm:self-auto">
                         {requestModal.coords ? 'Refresh' : 'Try again'}
                       </Button>
                     )}
@@ -1658,7 +1659,7 @@ export default function Attendance() {
                         type="button"
                         onClick={handleRecaptureFieldVisitLocation}
                         disabled={fieldVisitModal.locating}
-                        className={buttonClass({ variant: 'ghost', size: 'xs', className: 'text-brand-500 hover:text-brand-600' })}
+                        className={buttonClass({ variant: 'ghost', size: 'xs', className: 'text-brand-500 hover:text-brand-600 max-sm:h-9' })}
                       >
                         <RefreshCw size={12} className={fieldVisitModal.locating ? 'animate-spin' : ''} aria-hidden="true" />
                         <span>{fieldVisitModal.locating ? 'Locating...' : 'Refresh GPS'}</span>
@@ -1682,16 +1683,16 @@ export default function Attendance() {
                   ) : fieldVisitModal.coords ? (
                     <div className="space-y-2">
                       <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-lg border border-line bg-surface p-3">
+                        <div className="min-w-0 rounded-lg border border-line bg-surface p-3">
                           <span className="block text-xs font-medium text-ink-3">Latitude</span>
-                          <strong className="mt-0.5 block text-sm font-semibold tabular-nums text-ink">{fieldVisitModal.coords.latitude.toFixed(6)}</strong>
+                          <strong className="mt-0.5 block break-all text-sm font-semibold tabular-nums text-ink">{fieldVisitModal.coords.latitude.toFixed(6)}</strong>
                         </div>
-                        <div className="rounded-lg border border-line bg-surface p-3">
+                        <div className="min-w-0 rounded-lg border border-line bg-surface p-3">
                           <span className="block text-xs font-medium text-ink-3">Longitude</span>
-                          <strong className="mt-0.5 block text-sm font-semibold tabular-nums text-ink">{fieldVisitModal.coords.longitude.toFixed(6)}</strong>
+                          <strong className="mt-0.5 block break-all text-sm font-semibold tabular-nums text-ink">{fieldVisitModal.coords.longitude.toFixed(6)}</strong>
                         </div>
                       </div>
-                      <div className="flex items-center justify-between gap-3 text-xs text-ink-3">
+                      <div className="flex items-center justify-between gap-3 text-xs text-ink-3 max-sm:flex-wrap max-sm:gap-y-1.5">
                         <Badge tone="success" icon={CheckCircle2} size="xs">Device GPS locked</Badge>
                         <span className="tabular-nums">Accuracy: ±{Math.round(fieldVisitModal.coords.accuracy || 10)}m</span>
                       </div>

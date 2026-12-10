@@ -338,8 +338,8 @@ export default function TaskManager() {
   );
 
   const VIEW_TABS = [
-    { value: 'assign', label: 'Assign and queue', icon: Plus },
-    { value: 'reports', label: 'Submitted reports', icon: FileText, count: reports.length }
+    { value: 'assign', label: 'Assign and queue', short: 'Assign', icon: Plus },
+    { value: 'reports', label: 'Submitted reports', short: 'Reports', icon: FileText, count: reports.length }
   ];
 
   return (
@@ -369,7 +369,9 @@ export default function TaskManager() {
                   )}
                 >
                   <TabIcon size={14} aria-hidden="true" />
-                  {t.label}
+                  {/* Full labels don't fit two-up on narrow phones */}
+                  <span className="max-[479px]:hidden">{t.label}</span>
+                  <span className="hidden max-[479px]:inline">{t.short}</span>
                   {t.count !== undefined && (
                     <span className={cn('rounded-full px-1.5 text-[11px] font-semibold tabular-nums', on ? 'bg-brand-50 text-brand-600' : 'bg-surface/70 text-ink-3')}>{t.count}</span>
                   )}
@@ -511,6 +513,7 @@ export default function TaskManager() {
             <CardHeader
               icon={ListTodo}
               title="Assigned tasks"
+              className="max-sm:[&>div:last-child]:w-full"
               description="Live status of every staff and intern task. Change a status inline."
               badge={!loading ? <Badge tone="neutral" size="xs">{filteredTasks.length}</Badge> : null}
               actions={
@@ -600,10 +603,10 @@ export default function TaskManager() {
                 {/* Mobile / tablet rows */}
                 <ul className="divide-y divide-line lg:hidden">
                   {filteredTasks.map(task => (
-                    <li key={task.id} className="space-y-2.5 px-5 py-4">
+                    <li key={task.id} className="space-y-2.5 px-5 py-4 max-sm:px-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <span className="block text-sm font-medium text-ink">{task.title}</span>
+                          <span className="block break-words text-sm font-medium text-ink">{task.title}</span>
                           {task.description && (
                             <p className="mt-0.5 line-clamp-2 text-xs text-ink-3">{task.description}</p>
                           )}
@@ -638,6 +641,7 @@ export default function TaskManager() {
           <CardHeader
             icon={FileText}
             title="Submitted reports"
+            className="max-sm:[&>div:last-child]:w-full"
             description="Review deliverables, open uploaded documents, and leave a remark."
             badge={<Badge tone="neutral" size="xs">{filteredReports.length}</Badge>}
             actions={
@@ -665,13 +669,13 @@ export default function TaskManager() {
                 const isApproved = rep.status === 'Approved' || rep.task_status === 'Approved' || rep.task_status === 'Completed';
 
                 return (
-                  <article key={rep.id} className="space-y-4 px-5 py-5">
+                  <article key={rep.id} className="space-y-4 px-5 py-5 max-sm:px-4 max-sm:py-4">
 
                     {/* Header */}
                     <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-display text-[15px] font-semibold text-ink">{rep.task_title || 'General Task Report'}</h3>
+                          <h3 className="min-w-0 break-words font-display text-[15px] font-semibold text-ink">{rep.task_title || 'General Task Report'}</h3>
                           {renderStatusBadge(rep.status || rep.task_status || 'Under Review')}
                         </div>
                         <span className="mt-0.5 block text-[13px] text-ink-3">
@@ -685,7 +689,7 @@ export default function TaskManager() {
                     </div>
 
                     {/* Report text */}
-                    <p className="whitespace-pre-wrap rounded-lg border border-line bg-subtle px-4 py-3 text-sm leading-6 text-ink-2">{rep.report_text}</p>
+                    <p className="whitespace-pre-wrap break-words rounded-lg border border-line bg-subtle px-4 py-3 text-sm leading-6 text-ink-2">{rep.report_text}</p>
 
                     {/* Remark: display vs edit */}
                     {hasExistingRemark && !isEditingThisRemark ? (
@@ -695,7 +699,7 @@ export default function TaskManager() {
                             <MessageSquare size={13} aria-hidden="true" />
                             <span>Remark by {rep.remarked_by_name || 'HR/Admin'}</span>
                           </div>
-                          <p className="text-[13px] leading-5 text-ink-2">{rep.admin_remarks}</p>
+                          <p className="break-words text-[13px] leading-5 text-ink-2">{rep.admin_remarks}</p>
                         </div>
                         <Button
                           variant="secondary"
@@ -741,6 +745,7 @@ export default function TaskManager() {
                               <Button
                                 variant="ghost"
                                 onClick={() => setEditingRemarkId(null)}
+                                className="max-sm:h-11"
                               >
                                 Cancel
                               </Button>
@@ -759,7 +764,7 @@ export default function TaskManager() {
 
                       <div className="flex w-full items-center gap-2 sm:w-auto">
                         {rep.status === 'Rejected' && !isApproved ? (
-                          <Badge tone="neutral">Closed — no longer pending review</Badge>
+                          <Badge tone="neutral" className="max-sm:whitespace-normal">Closed — no longer pending review</Badge>
                         ) : !isApproved ? (
                           <Button
                             variant="success"

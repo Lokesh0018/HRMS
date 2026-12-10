@@ -78,8 +78,8 @@ function DetailRows({ rows }) {
     <dl className="divide-y divide-line">
       {rows.filter(Boolean).map((r) => (
         <div key={r.label} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
-          <dt className="text-ink-3">{r.label}</dt>
-          <dd className="font-medium tabular-nums text-ink">{r.value}</dd>
+          <dt className="shrink-0 text-ink-3">{r.label}</dt>
+          <dd className="min-w-0 break-anywhere font-medium tabular-nums text-ink">{r.value}</dd>
         </div>
       ))}
     </dl>
@@ -192,7 +192,7 @@ export default function Pay() {
 
           {/* Latest payslip feature card + stat cards */}
           <section className="shm-stagger grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-12" aria-label="Pay summary">
-            <section className="shm-hover relative flex flex-col overflow-hidden rounded-card bg-[linear-gradient(160deg,#1A72CC_0%,#0C62B4_50%,#0A4E92_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(12,98,180,0.75)] sm:col-span-2 lg:col-span-6" aria-labelledby="pay-net">
+            <section className="shm-hover relative flex flex-col overflow-hidden rounded-card bg-[linear-gradient(160deg,#1A72CC_0%,#0C62B4_50%,#0A4E92_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(12,98,180,0.75)] max-sm:p-5 sm:col-span-2 lg:col-span-6" aria-labelledby="pay-net">
               <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,0.18),rgba(255,255,255,0))]" aria-hidden="true" />
               <div className="relative flex items-start justify-between gap-3">
                 <div className="min-w-0">

@@ -208,7 +208,7 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
       >
         <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
         {/* Header */}
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 max-sm:px-4 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <span
               className={cn(
@@ -230,7 +230,7 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 max-sm:px-4 py-4">
           <div className="flex items-start gap-3">
             <ScanFace size={16} className="mt-0.5 shrink-0 text-brand-500" aria-hidden="true" />
             <div className="min-w-0">
@@ -245,7 +245,7 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
           </div>
 
           {/* Video & Scanner HUD Viewport */}
-          <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-card border border-line bg-brand-950">
+          <div className="relative flex aspect-[4/3] w-full max-sm:max-h-[45dvh] items-center justify-center overflow-hidden rounded-card border border-line bg-brand-950">
 
             <video
               ref={videoRef}
@@ -310,7 +310,7 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:h-11 [&>*]:w-full sm:[&>*]:h-9 sm:[&>*]:w-auto">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:h-11 [&>*]:w-full sm:[&>*]:h-9 sm:[&>*]:w-auto">
           <Button variant="secondary" onClick={handleClose}>
             Cancel
           </Button>

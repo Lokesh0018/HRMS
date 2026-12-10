@@ -1062,7 +1062,7 @@ export default function AdminRequests() {
   );
 
   const rowClass = 'flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-subtle/60 lg:flex-row lg:items-center lg:justify-between lg:gap-6';
-  const actionRow = 'grid shrink-0 grid-cols-2 gap-2 pl-0 sm:flex sm:items-center sm:justify-end sm:pl-[52px] lg:pl-0 [&>.shm-full]:col-span-2';
+  const actionRow = 'grid shrink-0 grid-cols-1 min-[420px]:grid-cols-2 gap-2 pl-0 sm:flex sm:items-center sm:justify-end sm:pl-[52px] lg:pl-0 [&>.shm-full]:col-span-2';
 
   // Leave management: client-side filters over loaded rows
   const lf = leaveFilters;
@@ -1295,7 +1295,7 @@ export default function AdminRequests() {
                           <span>{formatISTDate(req.date)} <span className="font-mono text-ink-3">({req.requested_time})</span></span>
                         </div>
                         <p className="break-anywhere text-[13px] text-ink-3">&ldquo;{req.reason}&rdquo;</p>
-                        <p className="text-xs text-ink-3"><span className="font-medium text-ink-2">Note:</span> {req.admin_remarks || '—'}</p>
+                        <p className="break-anywhere text-xs text-ink-3"><span className="font-medium text-ink-2">Note:</span> {req.admin_remarks || '—'}</p>
                       </li>
                     ))}
                   </ul>
@@ -1508,8 +1508,8 @@ export default function AdminRequests() {
                           <StatusPill status={req.status} />
                         </div>
                         <div className="text-[13px] text-ink-2">
-                          <p className="font-semibold text-ink">{req.client_name} <span className="font-normal text-ink-3">· {formatISTDate(req.date)}</span></p>
-                          {req.client_details && <p className="text-xs text-ink-3">{req.client_details}</p>}
+                          <p className="break-anywhere font-semibold text-ink">{req.client_name} <span className="font-normal text-ink-3">· {formatISTDate(req.date)}</span></p>
+                          {req.client_details && <p className="break-anywhere text-xs text-ink-3">{req.client_details}</p>}
                         </div>
                         <p className="break-anywhere text-[13px] text-ink-3">&ldquo;{req.reason}&rdquo;</p>
                         <a
@@ -1523,7 +1523,7 @@ export default function AdminRequests() {
                           <ExternalLink size={11} aria-hidden="true" />
                           <span className="sr-only">(opens in a new tab)</span>
                         </a>
-                        <p className="text-xs text-ink-3"><span className="font-medium text-ink-2">Remarks:</span> {req.admin_remarks || '—'}</p>
+                        <p className="break-anywhere text-xs text-ink-3"><span className="font-medium text-ink-2">Remarks:</span> {req.admin_remarks || '—'}</p>
                       </li>
                     ))}
                   </ul>
@@ -1734,7 +1734,7 @@ export default function AdminRequests() {
             <RemarkField id="leave-cancel-remark" label="Remark (optional)" value={cancelDialog.remark} onChange={(e) => setCancelDialog((d) => ({ ...d, remark: e.target.value }))} placeholder="Reason for cancelling" />
             {cancelDialog.error && <ErrorNote>{cancelDialog.error}</ErrorNote>}
           </div>
-          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
             <Button variant="secondary" onClick={() => setCancelDialog({ isOpen: false, request: null, remark: '', error: '' })} disabled={modalBusy} className={ACTION_BTN}>Keep leave</Button>
             <Button variant="danger" icon={Ban} onClick={handleCancelLeave} disabled={modalBusy} loading={modalSpinning} className={ACTION_BTN}>
               Cancel leave

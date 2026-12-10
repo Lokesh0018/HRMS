@@ -75,8 +75,10 @@ export async function getAdminHrNotificationRecipients({ roles = ['Admin', 'HR']
 export function getSmtpConfig() {
   const host = process.env.SMTP_HOST || process.env.MAIL_HOST || process.env.EMAIL_HOST || 'smtp.gmail.com';
   const port = parseInt(process.env.SMTP_PORT || process.env.MAIL_PORT || process.env.EMAIL_PORT || '587', 10);
-  const user = process.env.SMTP_USER || process.env.MAIL_USER || process.env.EMAIL_USER || process.env.SMTP_USERNAME || '';
-  const pass = (process.env.SMTP_PASS || process.env.SMTP_PASSWORD || process.env.MAIL_PASS || process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD || '').replace(/\s+/g, '');
+  // Values pasted into a hosting panel often keep their quotes ("abcd efgh ..."), which Gmail rejects as bad credentials
+  const unquote = (v) => String(v || '').trim().replace(/^"(.*)"$|^'(.*)'$/, '$1$2');
+  const user = unquote(process.env.SMTP_USER || process.env.MAIL_USER || process.env.EMAIL_USER || process.env.SMTP_USERNAME || '').trim();
+  const pass = unquote(process.env.SMTP_PASS || process.env.SMTP_PASSWORD || process.env.MAIL_PASS || process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD || '').replace(/\s+/g, '');
   const secure = process.env.SMTP_SECURE === 'true' || port === 465;
   const fromName = process.env.SMTP_FROM_NAME || process.env.MAIL_FROM_NAME || 'Shm Technologies LLP';
   let fromHeader = process.env.MAIL_FROM || process.env.SMTP_FROM || process.env.EMAIL_FROM;

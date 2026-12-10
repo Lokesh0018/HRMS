@@ -39,6 +39,10 @@ export function CountUp({ value, format = defaultFormat, duration = 900 }) {
 /* ------------------------------------------------------------------ */
 /* Hover tooltip shared by every chart (only rendered while hovering)   */
 /* ------------------------------------------------------------------ */
+// Phones: tooltips on the first / last column hug that edge instead of centring, so they
+// aren't clipped by the card or pushed past the screen edge (desktop keeps the centred tip).
+const edgeTip = (i, n) => (n < 2 ? '' : i === 0 ? 'max-sm:left-0! max-sm:translate-x-0' : i === n - 1 ? 'max-sm:left-auto! max-sm:right-0 max-sm:translate-x-0' : '');
+
 function ChartTip({ title, rows = [], light = false, style, className }) {
   return (
     <span
@@ -143,7 +147,7 @@ export function ColumnChart({ data, max, highlightKey, height = 220, caption, va
                 style={{ height: `${Math.max(vh, d.value > 0 ? 3 : 0)}%`, background: strong ? CHART.blue : CHART.light, opacity: dim ? 0.5 : 1, animationDelay: `${i * 35}ms` }}
               />
               {isHover && d.tip && (
-                <ChartTip title={d.tip.title} rows={d.tip.lines}
+                <ChartTip title={d.tip.title} rows={d.tip.lines} className={edgeTip(i, data.length)}
                   style={{ left: '50%', bottom: `calc(${Math.min(70, vh)}% + 10px)` }} />
               )}
             </button>
@@ -337,8 +341,8 @@ export function LineArea({ values, labels = [], pointLabels = [], format = (v) =
         )}
       </div>
       {labels.length > 0 && (
-        <div className={cn('mt-2 flex justify-between text-[11px] tabular-nums', dark ? 'text-white/60' : 'text-ink-4')} aria-hidden="true">
-          {labels.map((l, i) => <span key={`${l}-${i}`}>{l}</span>)}
+        <div className={cn('mt-2 flex justify-between text-[11px] tabular-nums max-sm:gap-1', dark ? 'text-white/60' : 'text-ink-4')} aria-hidden="true">
+          {labels.map((l, i) => <span key={`${l}-${i}`} className="max-sm:min-w-0 max-sm:truncate">{l}</span>)}
         </div>
       )}
       {caption && (
@@ -369,7 +373,7 @@ export function MiniBars({ data, height = 140, label, highlightLast = true, valu
               <span className={cn('shm-grow-y w-full max-w-[26px] rounded-full transition-opacity duration-200', last ? 'shm-hatch-white' : 'bg-white')}
                 style={{ height: `${h}%`, opacity: dim ? 0.45 : 1, animationDelay: `${i * 40}ms` }} />
               {hover === i && (
-                <ChartTip light title={d.label} rows={[{ label: valueLabel, value: d.value }, ...(d.extra ? [{ label: d.extra.label, value: d.extra.value }] : [])]}
+                <ChartTip light title={d.label} rows={[{ label: valueLabel, value: d.value }, ...(d.extra ? [{ label: d.extra.label, value: d.extra.value }] : [])]} className={edgeTip(i, data.length)}
                   style={{ left: '50%', bottom: `calc(${h}% + 10px)` }} />
               )}
             </span>

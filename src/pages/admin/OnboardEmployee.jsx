@@ -61,7 +61,7 @@ function CopyField({ label, value, mono = true, secret = false }) {
           {shown ? value : '•'.repeat(Math.min(12, String(value || '').length || 8))}
         </span>
         {secret && (
-          <button type="button" onClick={() => setShown((s) => !s)} aria-label={shown ? `Hide ${label}` : `Show ${label}`} className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
+          <button type="button" onClick={() => setShown((s) => !s)} aria-label={shown ? `Hide ${label}` : `Show ${label}`} className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-3 max-sm:h-9 max-sm:w-9 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
             {shown ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
           </button>
         )}
@@ -69,7 +69,7 @@ function CopyField({ label, value, mono = true, secret = false }) {
           type="button"
           onClick={() => { navigator.clipboard?.writeText(String(value)); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
           aria-label={copied ? `${label} copied` : `Copy ${label}`}
-          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500"
+          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-3 max-sm:h-9 max-sm:w-9 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500"
         >
           {copied ? <Check size={14} className="text-success-600" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
         </button>
@@ -97,13 +97,13 @@ function DocSlot({ slot, onRename, onFile, onRemove, removable }) {
           value={slot.name}
           onChange={(e) => onRename(slot.id, e.target.value)}
           placeholder="Document title"
-          className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-sm font-semibold text-ink outline-none transition-colors placeholder:font-normal placeholder:text-ink-4 hover:border-line focus:border-brand-400 focus:bg-surface focus:ring-4 focus:ring-brand-500/12"
+          className="h-8 min-w-0 flex-1 rounded-md border border-transparent max-sm:h-10 bg-transparent px-1.5 text-sm font-semibold text-ink outline-none transition-colors placeholder:font-normal placeholder:text-ink-4 hover:border-line focus:border-brand-400 focus:bg-surface focus:ring-4 focus:ring-brand-500/12"
         />
         <Badge tone={slot.optional ? 'neutral' : 'danger'} size="xs">
           {slot.optional ? 'Optional' : 'Required'}
         </Badge>
         {removable && (
-          <button type="button" onClick={() => onRemove(slot.id)} aria-label={`Remove ${slot.name || 'document'} slot`} title="Remove slot" className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-danger-50 hover:text-danger-600 focus-visible:outline-2 focus-visible:outline-brand-500">
+          <button type="button" onClick={() => onRemove(slot.id)} aria-label={`Remove ${slot.name || 'document'} slot`} title="Remove slot" className="flex h-8 w-8 shrink-0 max-sm:h-10 max-sm:w-10 cursor-pointer items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-danger-50 hover:text-danger-600 focus-visible:outline-2 focus-visible:outline-brand-500">
             <Trash2 size={14} aria-hidden="true" />
           </button>
         )}
@@ -118,8 +118,8 @@ function DocSlot({ slot, onRename, onFile, onRemove, removable }) {
             <p className="truncate text-[13px] font-medium text-ink" title={slot.file.name}>{slot.file.name}</p>
             <p className="text-xs text-ink-3">{fmtSize(slot.file.size)} · {extOf(slot.file.name).slice(1).toUpperCase()}</p>
           </div>
-          <button type="button" onClick={() => inputRef.current?.click()} className="h-8 shrink-0 cursor-pointer rounded-md px-2 text-xs font-semibold text-brand-600 transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-brand-500">Replace</button>
-          <button type="button" onClick={() => onFile(slot.id, null)} aria-label="Remove file" className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface hover:text-danger-600 focus-visible:outline-2 focus-visible:outline-brand-500"><X size={14} aria-hidden="true" /></button>
+          <button type="button" onClick={() => inputRef.current?.click()} className="h-8 shrink-0 cursor-pointer rounded-md px-2 text-xs font-semibold text-brand-600 max-sm:h-9 max-sm:px-2.5 transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-brand-500">Replace</button>
+          <button type="button" onClick={() => onFile(slot.id, null)} aria-label="Remove file" className="flex h-8 w-8 shrink-0 max-sm:h-9 max-sm:w-9 cursor-pointer items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface hover:text-danger-600 focus-visible:outline-2 focus-visible:outline-brand-500"><X size={14} aria-hidden="true" /></button>
         </div>
       ) : (
         <button
@@ -270,7 +270,7 @@ export default function OnboardEmployee() {
     { value: 'onboarded', label: 'Onboarded', count: onboardedEmployees.length, icon: CheckCircle2 }
   ];
 
-  const searchInput = 'h-9 w-full rounded-control border border-line-strong bg-surface pl-8 pr-3 text-sm text-ink shadow-card outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-4 hover:border-ink-4 focus:border-brand-400 focus:ring-4 focus:ring-brand-500/12';
+  const searchInput = 'h-9 max-sm:h-11 w-full rounded-control border border-line-strong bg-surface pl-8 pr-3 text-sm text-ink shadow-card outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-4 hover:border-ink-4 focus:border-brand-400 focus:ring-4 focus:ring-brand-500/12';
 
   return (
     <div className="flex flex-col gap-6">
@@ -343,12 +343,12 @@ export default function OnboardEmployee() {
       {/* ================= Success: credentials ================= */}
       {onboardResult && (
         <Card as="section" aria-live="polite">
-          <div className="flex items-start justify-between gap-3 px-5 pt-4">
+          <div className="flex items-start justify-between gap-3 px-5 pt-4 max-sm:px-4">
             <div className="flex min-w-0 items-start gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success-50 text-success-700" aria-hidden="true"><ShieldCheck size={18} /></span>
               <div className="min-w-0">
                 <h2 className="font-display text-[15px] font-semibold leading-6 text-ink">{onboardResult.fullName || 'Employee'} is onboarded</h2>
-                <p className="mt-0.5 flex items-center gap-1.5 text-[13px] leading-5 text-ink-3">
+                <p className="mt-0.5 flex items-center gap-1.5 break-words text-[13px] leading-5 text-ink-3 max-sm:items-start">
                   <Mail size={13} className="shrink-0 text-success-600" aria-hidden="true" />
                   {onboardResult.message || 'Login details were emailed'}{onboardResult.email ? ` to ${onboardResult.email}` : ''}.
                 </p>
@@ -356,12 +356,12 @@ export default function OnboardEmployee() {
             </div>
             <IconButton icon={X} label="Dismiss" size="sm" onClick={() => setOnboardResult(null)} />
           </div>
-          <div className="grid grid-cols-1 gap-3 px-5 pt-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 px-5 pt-4 max-sm:px-4 sm:grid-cols-3">
             {onboardResult.employeeId && <CopyField label="Employee ID" value={onboardResult.employeeId} />}
             {onboardResult.username && <CopyField label="Username" value={onboardResult.username} />}
             {onboardResult.tempPassword && <CopyField label="Temporary password" value={onboardResult.tempPassword} secret />}
           </div>
-          <p className="flex items-start gap-1.5 px-5 pb-4 pt-3 text-xs leading-5 text-ink-3">
+          <p className="flex items-start gap-1.5 px-5 pb-4 pt-3 text-xs leading-5 text-ink-3 max-sm:px-4">
             <KeyRound size={12} className="mt-1 shrink-0" aria-hidden="true" /> They’ll be asked to set a new password on first sign-in. This password isn’t shown again after you leave the page.
           </p>
         </Card>
@@ -370,7 +370,7 @@ export default function OnboardEmployee() {
       {feedback.text && (
         <div role="alert" className={cn('flex items-start gap-2.5 rounded-card border px-4 py-3 text-[13px] font-medium leading-5', feedback.type === 'error' ? 'border-danger-200 bg-danger-50 text-danger-700' : 'border-success-200 bg-success-50 text-success-700')}>
           {feedback.type === 'error' ? <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> : <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />}
-          <span>{feedback.text}</span>
+          <span className="min-w-0 break-words">{feedback.text}</span>
         </div>
       )}
 
@@ -446,7 +446,7 @@ export default function OnboardEmployee() {
             {/* ---- Document package ---- */}
             <Card className="lg:col-span-8">
               {/* Selected candidate header */}
-              <div className="border-b border-line px-5 py-4">
+              <div className="border-b border-line px-5 py-4 max-sm:px-4">
                 {selected ? (
                   <div className="flex flex-wrap items-center gap-3">
                     <Avatar emp={selected} size="h-11 w-11" />
@@ -474,7 +474,7 @@ export default function OnboardEmployee() {
               </div>
 
               {/* Slots */}
-              <div className="p-5">
+              <div className="p-5 max-sm:p-4">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold text-ink">
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><Paperclip size={16} /></span>
@@ -488,7 +488,7 @@ export default function OnboardEmployee() {
                     icon={AlertTriangle}
                     className="mb-4"
                     action={
-                      <button type="button" onClick={handleRestoreSlots} className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[13px] font-semibold text-warning-700 transition-colors hover:bg-warning-200/50 focus-visible:outline-2 focus-visible:outline-brand-500">
+                      <button type="button" onClick={handleRestoreSlots} className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[13px] font-semibold text-warning-700 max-sm:min-h-9 transition-colors hover:bg-warning-200/50 focus-visible:outline-2 focus-visible:outline-brand-500">
                         <RotateCcw size={12} aria-hidden="true" /> Restore
                       </button>
                     }
@@ -567,7 +567,7 @@ export default function OnboardEmployee() {
           ) : (
             <ul className="divide-y divide-line">
               {visibleOnboarded.map((emp) => (
-                <li key={emp.id} className="flex flex-wrap items-center gap-3 px-5 py-3 transition-colors hover:bg-subtle/70 sm:flex-nowrap">
+                <li key={emp.id} className="flex flex-wrap items-center gap-3 px-5 py-3 max-sm:px-4 transition-colors hover:bg-subtle/70 sm:flex-nowrap">
                   <Avatar emp={emp} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-ink">{emp.full_name}</p>

@@ -55,7 +55,7 @@ function CardTop({ id, title, caption, to, linkLabel, dark = false }) {
       </div>
       {to && (
         <Link to={to} aria-label={linkLabel}
-          className={cn('shm-arrow flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
+          className={cn('shm-arrow flex h-8 w-8 shrink-0 max-sm:h-10 max-sm:w-10 items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
             dark ? 'border-white/20 text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-white' : 'border-line text-ink-3 hover:border-line-strong hover:text-ink focus-visible:outline-brand-500')}>
           <ArrowRight size={15} aria-hidden="true" />
         </Link>
@@ -221,7 +221,7 @@ export default function Home() {
       <section className="shm-stagger grid grid-cols-1 gap-6 lg:grid-cols-12">
 
         {/* ---------- Feature card: today's attendance ---------- */}
-        <section className="shm-sheen shm-hover relative flex min-h-[300px] flex-col overflow-hidden rounded-card bg-[linear-gradient(165deg,#0B2C5E_0%,#071F44_55%,#04132C_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(7,31,68,0.75)] lg:col-span-7" aria-labelledby="home-att">
+        <section className="shm-sheen shm-hover relative flex min-h-[300px] flex-col overflow-hidden rounded-card bg-[linear-gradient(165deg,#0B2C5E_0%,#071F44_55%,#04132C_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(7,31,68,0.75)] max-sm:p-5 lg:col-span-7" aria-labelledby="home-att">
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_55%_at_100%_0%,rgba(15,119,210,0.45),rgba(15,119,210,0)_65%),radial-gradient(80%_45%_at_0%_100%,rgba(12,98,180,0.35),rgba(12,98,180,0)_70%)]" aria-hidden="true" />
           <svg className="pointer-events-none absolute -right-10 top-24 h-40 w-[130%] opacity-50" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
             <defs>
@@ -279,7 +279,7 @@ export default function Home() {
         </section>
 
         {/* ---------- Pay card ---------- */}
-        <section className="shm-hover relative flex flex-col overflow-hidden rounded-card bg-[linear-gradient(160deg,#1A72CC_0%,#0C62B4_50%,#0A4E92_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(12,98,180,0.75)] lg:col-span-5" aria-labelledby="home-pay">
+        <section className="shm-hover relative flex flex-col overflow-hidden rounded-card bg-[linear-gradient(160deg,#1A72CC_0%,#0C62B4_50%,#0A4E92_100%)] p-6 text-white shadow-[0_18px_36px_-18px_rgba(12,98,180,0.75)] max-sm:p-5 lg:col-span-5" aria-labelledby="home-pay">
           <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,0.18),rgba(255,255,255,0))]" aria-hidden="true" />
           <CardTop dark id="home-pay" title="Latest pay" caption={payMonth ? `${formatMonthLabel(payMonth)} · net take-home` : 'Net take-home'} to="/pay" linkLabel="Open pay and payslips" />
           {loading ? (
@@ -320,7 +320,7 @@ export default function Home() {
         </section>
 
         {/* ---------- Leave balance ---------- */}
-        <Card as="section" className="shm-hover p-6 lg:col-span-5" aria-labelledby="home-leave">
+        <Card as="section" className="shm-hover p-6 max-sm:p-5 lg:col-span-5" aria-labelledby="home-leave">
           <CardTop id="home-leave" title="Leave balance" caption={summary?.month ? `As of ${formatMonthLabel(summary.month)}` : 'Paid leave'} to="/requests" linkLabel="Open leave requests" />
           {errors.balance ? <ErrorState title="Couldn’t load your leave balance" onRetry={fetchLeave} className="py-6" />
             : loading ? <Skeleton className="mt-6 h-44 w-full" />
@@ -334,11 +334,11 @@ export default function Home() {
 
         {/* ---------- Recent leave requests ---------- */}
         <Card as="section" className="flex flex-col lg:col-span-7" aria-labelledby="home-req">
-          <div className="p-6 pb-4">
+          <div className="p-6 pb-4 max-sm:px-5 max-sm:pt-5">
             <CardTop id="home-req" title="Recent leave requests" caption={requests.active.length > 0 ? `${requests.active.length} awaiting a decision` : 'Newest first'} to="/requests" linkLabel="Open leave requests" />
           </div>
           {errors.requests ? <ErrorState title="Couldn’t load your requests" onRetry={fetchLeave} className="py-6" />
-            : loading ? <SkeletonRows rows={3} className="px-6 pb-6" />
+            : loading ? <SkeletonRows rows={3} className="px-6 pb-6 max-sm:px-5" />
             : recentRequests.length === 0 ? (
               <EmptyState compact icon={CalendarDays} title="No leave requests yet"
                 action={<Link to="/requests" className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-brand-500 hover:text-brand-600">Apply for leave <ArrowRight size={14} aria-hidden="true" /></Link>} />
@@ -349,7 +349,7 @@ export default function Home() {
                   const to = r.final_to_date || r.requested_to_date;
                   return (
                     <li key={r.id}>
-                      <Link to="/requests" className="flex min-h-[56px] items-center gap-3 px-6 py-3 transition-colors hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500">
+                      <Link to="/requests" className="flex min-h-[56px] items-center gap-3 px-6 py-3 max-sm:px-5 transition-colors hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500">
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium text-ink">
                             {r.leave_type === 'Regular' ? 'Paid leave' : `${r.leave_type || 'Leave'} leave`}

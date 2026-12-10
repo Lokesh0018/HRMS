@@ -69,7 +69,7 @@ function MonthStatus({ p }) {
 
 function ModalHeader({ id, icon, title, subtitle, onClose, disabled, children }) {
   return (
-    <div className="shrink-0 border-b border-line px-5 py-4">
+    <div className="shrink-0 border-b border-line px-5 py-4 max-sm:px-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
@@ -369,10 +369,12 @@ Generate anyway?`)) return;
         )}
         tabs={(
           <div className="flex w-full rounded-control bg-muted p-0.5 sm:inline-flex sm:w-auto sm:self-start" role="tablist" aria-label="Payroll views">
-            {[['monthly', 'Monthly payroll'], ['structures', 'Salary structures']].map(([k, l]) => (
+            {[['monthly', 'Monthly payroll', 'Monthly'], ['structures', 'Salary structures', 'Structures']].map(([k, l, short]) => (
               <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] sm:h-8 px-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500 sm:flex-none ${view === k ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'}`}>
                 {k === 'monthly' ? <Wallet size={14} aria-hidden="true" /> : <Layers size={14} aria-hidden="true" />}
-                {l}
+                {/* Full labels don't fit two-up on narrow phones */}
+                <span className="max-[459px]:hidden">{l}</span>
+                <span className="hidden max-[459px]:inline">{short}</span>
               </button>
             ))}
           </div>
@@ -726,7 +728,7 @@ Generate anyway?`)) return;
                             type="button"
                             onClick={() => handleRemoveCustomComponent(c.id)}
                             aria-label={`Remove ${c.name || 'component'}`}
-                            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control text-danger-600 transition-colors hover:bg-danger-50 hover:text-danger-700 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500"
+                            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control text-danger-600 max-sm:h-11 max-sm:w-11 transition-colors hover:bg-danger-50 hover:text-danger-700 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500"
                           >
                             <Trash2 size={15} aria-hidden="true" />
                           </button>
@@ -915,7 +917,7 @@ Generate anyway?`)) return;
                   </div>
                 </ModalHeader>
 
-                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4">
+                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4 max-sm:px-4">
                   {/* Status callout */}
                   {p ? (
                     <Callout tone="success" icon={CheckCircle2} title={`Monthly statement generated for ${selectedMonth}`}>
@@ -1035,7 +1037,7 @@ Generate anyway?`)) return;
                 </div>
 
                 {/* Footer */}
-                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:px-4 sm:flex-row sm:items-center sm:justify-between [&>*]:max-sm:h-11">
                   <button type="button" onClick={closeView} className={GHOST_BTN}>
                     Close
                   </button>

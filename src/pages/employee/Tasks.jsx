@@ -479,8 +479,8 @@ export default function Tasks() {
                       <StatusPill status={task.status} />
                     </div>
 
-                    <h3 className="text-base font-medium leading-6 tracking-[-0.01em] text-ink">{task.title}</h3>
-                    <p className="mt-1 line-clamp-3 text-[13px] leading-5 text-ink-3">
+                    <h3 className="break-anywhere text-base font-medium leading-6 tracking-[-0.01em] text-ink">{task.title}</h3>
+                    <p className="break-anywhere mt-1 line-clamp-3 text-[13px] leading-5 text-ink-3">
                       {task.description || 'No description provided.'}
                     </p>
 
@@ -541,7 +541,7 @@ export default function Tasks() {
                   <div className="flex flex-col gap-2 border-b border-line px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-medium leading-6 tracking-[-0.01em] text-ink">{rep.task_title || 'General Standup / Report'}</h3>
+                        <h3 className="break-anywhere min-w-0 text-base font-medium leading-6 tracking-[-0.01em] text-ink">{rep.task_title || 'General Standup / Report'}</h3>
                         <StatusPill status={displayStatus} />
                       </div>
                       <p className="mt-0.5 text-[13px] text-ink-4">Submission #{rep.id}</p>
@@ -552,7 +552,7 @@ export default function Tasks() {
                   </div>
 
                   <div className="space-y-3 p-5">
-                    <p className="whitespace-pre-wrap text-sm leading-6 text-ink-2">{rep.report_text}</p>
+                    <p className="break-anywhere whitespace-pre-wrap text-sm leading-6 text-ink-2">{rep.report_text}</p>
 
                     {rep.admin_remarks ? (
                       <Callout
@@ -616,7 +616,7 @@ export default function Tasks() {
                 )}
 
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 max-sm:flex-wrap">
                     <label htmlFor="task-report-text" className="text-[13px] font-medium text-ink-2">
                       Work done summary <span className="text-danger-600" aria-hidden="true">*</span>
                     </label>

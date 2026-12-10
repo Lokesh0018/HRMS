@@ -379,7 +379,7 @@ export default function Layout() {
           {/* Phones: close the drawer */}
           <button
             type="button"
-            className="shm-icon-btn shm-close-mobile h-9 w-9 shrink-0 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
+            className="shm-icon-btn shm-close-mobile h-9 w-9 max-sm:h-10 max-sm:w-10 shrink-0 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
             onClick={() => setIsMobileMenuOpen(false)}
             aria-label="Close navigation menu"
           >
@@ -438,7 +438,7 @@ export default function Layout() {
         </nav>
 
         {/* User */}
-        <div className="shrink-0 border-t border-white/[0.18] p-3">
+        <div className="shrink-0 border-t border-white/[0.18] p-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className={`shm-user-card flex items-center gap-3 rounded-lg p-1.5 ${isCollapsed ? 'md:flex-col md:gap-2' : ''}`}>
             <button type="button" onClick={goProfile} className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left cursor-pointer ${isCollapsed ? 'md:flex-none md:justify-center md:gap-0' : ''}`} title="View my profile">
               <span className="shrink-0">{avatar(isCollapsed ? 'h-10 w-10' : 'h-8 w-8', 'rounded-full ring-2 ring-white/10')}</span>
@@ -452,7 +452,7 @@ export default function Layout() {
               onClick={(e) => { e.stopPropagation(); logout(); }}
               aria-label="Sign out"
               title="Sign out"
-              className="shm-icon-btn h-8 w-8 shrink-0 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
+              className="shm-icon-btn h-8 w-8 max-sm:h-10 max-sm:w-10 shrink-0 text-white/75 hover:bg-white/10 hover:text-white cursor-pointer"
             >
               <LogOut size={17} />
             </button>

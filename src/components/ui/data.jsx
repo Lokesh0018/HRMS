@@ -66,7 +66,7 @@ export function StatCard({ label, value, icon, tone = 'brand', hint, delta, foot
   );
   const cls = cn(
     CARD,
-    'group relative flex min-w-0 flex-col overflow-hidden p-5',
+    'group relative flex min-w-0 flex-col overflow-hidden p-4 sm:p-5',
     className
   );
   if (to) {
@@ -176,7 +176,7 @@ export function Modal({ open, onClose, title, description, icon, size = 'md', fo
       >
         <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
         {(title || Icon) && (
-          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-5">
             <div className="flex min-w-0 items-start gap-3">
               {Icon && (
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><Icon size={18} /></span>
@@ -189,8 +189,8 @@ export function Modal({ open, onClose, title, description, icon, size = 'md', fo
             {dismissible && <IconButton icon={X} label="Close" size="sm" onClick={onClose} data-modal-close />}
           </div>
         )}
-        <div className={cn('min-h-0 flex-1 overflow-y-auto px-5 py-4', bodyClassName)}>{children}</div>
-        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">{footer}</div>}
+        <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5', bodyClassName)}>{children}</div>
+        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-4 py-3 sm:px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">{footer}</div>}
       </div>
     </div>,
     document.body
@@ -201,7 +201,7 @@ export function Modal({ open, onClose, title, description, icon, size = 'md', fo
 /* Toolbar (filters row above tables)                                  */
 /* ------------------------------------------------------------------ */
 export function Toolbar({ className, children }) {
-  return <div className={cn('flex flex-wrap items-center gap-2 border-b border-line px-5 py-3', className)}>{children}</div>;
+  return <div className={cn('flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 sm:px-5 [&>*]:max-sm:min-w-0', className)}>{children}</div>;
 }
 
 /* ------------------------------------------------------------------ */

@@ -425,10 +425,10 @@ export default function SecurityAlerts() {
           {loading && lockedUsers.length === 0 ? <ListSkeleton /> : lockedUsers.length === 0 ? (
             <EmptyState icon={ShieldCheck} title="No locked accounts" description="All accounts are working normally." />
           ) : (
-            <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 md:grid-cols-2 xl:grid-cols-3">
               {lockedUsers.map((usr) => (
                 <article key={usr.id} className="flex flex-col rounded-lg border border-line bg-surface p-4">
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3 max-sm:flex-wrap">
                     <div className="flex min-w-0 items-center gap-3">
                       <Avatar size="md">{usr.full_name?.charAt(0) || 'U'}</Avatar>
                       <div className="min-w-0">
@@ -525,9 +525,9 @@ export default function SecurityAlerts() {
                   <li key={al.id} className="space-y-2.5 px-5 py-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="flex items-center gap-2 truncate text-sm font-medium text-ink">
+                        <p className="flex min-w-0 items-center gap-2 truncate text-sm font-medium text-ink">
                           <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', al.is_resolved ? 'bg-success-600' : 'bg-danger-600')} aria-hidden="true" />
-                          {al.user_name || al.full_name || 'Unknown'}
+                          <span className="min-w-0 truncate">{al.user_name || al.full_name || 'Unknown'}</span>
                         </p>
                         <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-ink-3"><Clock size={12} aria-hidden="true" />{fmtAlertTime(al.created_at)}</p>
                       </div>

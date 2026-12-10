@@ -279,7 +279,7 @@ export default function GeoConfig() {
               <CardBody>
                 <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <ConfigTile icon={Building2} label="Office name" className="sm:col-span-2">
-                    <span className="text-base font-medium text-ink">{activeConfig.name}</span>
+                    <span className="break-words text-base font-medium text-ink">{activeConfig.name}</span>
                   </ConfigTile>
                   <ConfigTile icon={Globe} label="Latitude">
                     <span className="break-all font-mono text-[15px] font-semibold tabular-nums text-ink">{activeConfig.latitude}° N</span>
@@ -309,7 +309,7 @@ export default function GeoConfig() {
               />
 
               <form onSubmit={handleSave}>
-                <div className="p-5">
+                <div className="p-4 sm:p-5">
                   <FormSection title="Office" description="Shown to employees when they check in." icon={Building2} columns={1} className="lg:grid-cols-1! lg:gap-5!">
                     <Field label="Office name" required htmlFor="geo-name">
                       <Input
@@ -377,10 +377,10 @@ export default function GeoConfig() {
                         onChange={(e) => setForm({ ...form, radiusMeters: parseInt(e.target.value) })}
                         className="mt-3 h-6 w-full cursor-pointer accent-brand-500"
                       />
-                      <div className="mt-1 flex justify-between text-[11px] text-ink-3">
+                      <div className="mt-1 flex justify-between gap-2 text-[11px] text-ink-3">
                         <span>50m (Strict)</span>
-                        <span>500m (Standard)</span>
-                        <span>2000m (Wide campus)</span>
+                        <span className="text-center">500m (Standard)</span>
+                        <span className="text-right">2000m (Wide campus)</span>
                       </div>
                     </div>
 
@@ -400,7 +400,7 @@ export default function GeoConfig() {
                   </FormSection>
                 </div>
 
-                <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
+                <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-4 py-3 sm:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
                   {activeConfig && (
                     <Button variant="secondary" onClick={() => setIsEditing(false)}>Cancel</Button>
                   )}

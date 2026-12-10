@@ -93,7 +93,7 @@ function RowIconButton({ icon, label, title, tone = 'neutral', size = 'sm', clas
       title={title || label}
       className={cn(
         'flex shrink-0 cursor-pointer items-center justify-center rounded-control transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
-        size === 'lg' ? 'h-10 w-10' : 'h-8 w-8',
+        size === 'lg' ? 'h-10 w-10' : 'h-8 w-8 max-sm:h-10 max-sm:w-10',
         ROW_ICON_TONES[tone],
         className
       )}
@@ -366,7 +366,7 @@ export default function EmployeeDirectory() {
           {feedback.type === 'error'
             ? <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
             : <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />}
-          <span>{feedback.text}</span>
+          <span className="min-w-0 break-words">{feedback.text}</span>
         </div>
       )}
 
@@ -406,10 +406,10 @@ export default function EmployeeDirectory() {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search name, ID, email, title…"
-              className={cn(FIELD.input, 'pl-9 pr-8')}
+              className={cn(FIELD.input, 'pl-9 pr-8 max-sm:pr-11')}
             />
             {searchTerm && (
-              <button type="button" onClick={() => setSearchTerm('')} aria-label="Clear search" className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
+              <button type="button" onClick={() => setSearchTerm('')} aria-label="Clear search" className="absolute right-1.5 top-1/2 flex h-6 w-6 max-sm:right-1 max-sm:h-9 max-sm:w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500">
                 <X size={13} aria-hidden="true" />
               </button>
             )}
@@ -479,9 +479,9 @@ export default function EmployeeDirectory() {
                       </dl>
 
                       {isPendingEmp(emp) && (
-                        <Link to={`/admin/onboard-employee?empId=${emp.id}`} className="mt-3 flex h-10 items-center justify-between rounded-lg border border-warning-200 bg-warning-50 px-3 text-[13px] font-medium text-warning-700 transition-colors hover:border-warning-600/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500">
-                          <span>Pending onboarding — add documents</span>
-                          <span className="inline-flex items-center gap-1 font-semibold text-brand-600">Onboard <ArrowRight size={13} aria-hidden="true" /></span>
+                        <Link to={`/admin/onboard-employee?empId=${emp.id}`} className="mt-3 flex h-10 items-center justify-between rounded-lg border border-warning-200 bg-warning-50 px-3 text-[13px] font-medium text-warning-700 transition-colors hover:border-warning-600/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 max-sm:h-auto max-sm:min-h-11 max-sm:gap-2 max-sm:py-2">
+                          <span className="min-w-0">Pending onboarding — add documents</span>
+                          <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-brand-600">Onboard <ArrowRight size={13} aria-hidden="true" /></span>
                         </Link>
                       )}
                       <div className="mt-3 flex items-center gap-2">
@@ -492,17 +492,18 @@ export default function EmployeeDirectory() {
                           Uploads <span className="tabular-nums text-ink-3">{selfDocs.length}</span>
                         </Button>
                       </div>
-                      <div className="mt-2 flex items-center gap-2">
+                      {/* Below ~380px the four actions can't share one row: Edit + Unlock on top, danger actions below */}
+                      <div className="mt-2 flex items-center gap-2 max-[379px]:grid max-[379px]:grid-cols-2">
                         <Button size="lg" icon={Edit2} onClick={() => openEditModal(emp)} className="flex-1 max-sm:h-11">
                           Edit
                         </Button>
-                        <Button variant="secondary" size="lg" icon={KeyRound} onClick={() => handleGenerateOverride(emp)} className="flex-1 max-sm:h-11">
+                        <Button variant="secondary" size="lg" icon={KeyRound} onClick={() => handleGenerateOverride(emp)} className="flex-1 max-sm:h-11 max-[379px]:px-2.5">
                           Unlock code
                         </Button>
                         {activeTab === 'active' && (
-                          <IconButton size="lg" variant="danger-soft" icon={UserX} onClick={() => openTerminateModal(emp)} label={`Terminate ${emp.full_name}`} title="Terminate access" className="max-sm:h-11 max-sm:w-11" />
+                          <IconButton size="lg" variant="danger-soft" icon={UserX} onClick={() => openTerminateModal(emp)} label={`Terminate ${emp.full_name}`} title="Terminate access" className="max-sm:h-11 max-sm:w-11 max-[379px]:w-full" />
                         )}
-                        <RowIconButton size="lg" tone="danger-outline" icon={Trash2} onClick={() => openDeleteModal(emp)} label={`Delete ${emp.full_name}`} title="Delete permanently" className="max-sm:h-11 max-sm:w-11" />
+                        <RowIconButton size="lg" tone="danger-outline" icon={Trash2} onClick={() => openDeleteModal(emp)} label={`Delete ${emp.full_name}`} title="Delete permanently" className="max-sm:h-11 max-sm:w-11 max-[379px]:w-full" />
                       </div>
                     </li>
                   );
@@ -689,7 +690,7 @@ export default function EmployeeDirectory() {
 
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-subtle px-4 py-3">
-                <span className="font-mono text-2xl font-bold tracking-[0.2em] text-ink tabular-nums">{generatedOverrideCode}</span>
+                <span className="min-w-0 break-all font-mono text-2xl font-bold tracking-[0.2em] text-ink tabular-nums max-sm:text-xl max-sm:tracking-[0.12em]">{generatedOverrideCode}</span>
                 <Button
                   variant="secondary"
                   size="sm"

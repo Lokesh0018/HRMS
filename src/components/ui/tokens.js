@@ -20,10 +20,10 @@ export const BUTTON_VARIANTS = {
 };
 
 export const BUTTON_SIZES = {
-  xs: 'h-7 px-2.5 text-xs',
-  sm: 'h-8 px-3 text-[13px]',
-  md: 'h-9 px-3.5 text-sm',
-  lg: 'h-10 px-4 text-sm',
+  xs: 'h-7 px-2.5 text-xs max-sm:h-8',
+  sm: 'h-8 px-3 text-[13px] max-sm:h-9',
+  md: 'h-9 px-3.5 text-sm max-sm:h-10',
+  lg: 'h-10 px-4 text-sm max-sm:h-11',
   // Touch-first sizes for primary mobile actions (e.g. punch in/out). Comfortable 48–56px
   // targets on phones, stepping down to a desktop-friendly height from `sm` up.
   touch: 'h-12 px-4 text-[15px] sm:h-11 sm:text-sm',
@@ -75,10 +75,10 @@ export const CONTROL =
   'disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-3 aria-[invalid=true]:border-danger-600 aria-[invalid=true]:focus:ring-danger-600/12';
 
 export const FIELD = {
-  input: cn(CONTROL, 'h-9 px-3'),
-  select: cn(CONTROL, 'h-9 cursor-pointer px-3 pr-8'),
+  input: cn(CONTROL, 'h-9 px-3 max-sm:h-11'),
+  select: cn(CONTROL, 'h-9 cursor-pointer px-3 pr-8 max-sm:h-11'),
   textarea: cn(CONTROL, 'min-h-[88px] px-3 py-2 leading-6'),
-  label: 'mb-1.5 block text-[13px] font-medium text-ink-2',
+  label: 'mb-1.5 block text-[13px] font-medium text-ink-2 max-sm:text-sm',
   hint: 'mt-1.5 text-xs leading-5 text-ink-3',
   error: 'mt-1.5 text-xs font-medium leading-5 text-danger-700',
 };

@@ -35,7 +35,7 @@ const INITIAL_FORM = {
 };
 
 // Base look only (no padding) so per-field padding never fights the shared control style
-const fieldBase = cn(CONTROL, 'h-9');
+const fieldBase = cn(CONTROL, 'h-9 max-sm:h-11');
 const input = `${fieldBase} w-full px-3`;
 
 // Label above the control (shared design-system Field), keeping this form's id/text/required/hint API
@@ -181,7 +181,7 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
       >
         <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
         {/* Header */}
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 max-sm:px-4 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
               <UserPlus size={18} />
@@ -195,7 +195,7 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 max-sm:px-4 py-5">
             {error && (
               <div role="alert" className="mb-5 flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
                 <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -219,7 +219,7 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
                 <input id="ae-email" type="email" autoComplete="off" value={form.email} onChange={(e) => handleEmailChange(e.target.value)} placeholder="e.g. priya@shmtech.com" className={input} />
               </Field>
               <Field id="ae-phone" text="Phone" required>
-                <div className="flex h-9 w-full min-w-0 items-stretch overflow-hidden rounded-control border border-line-strong bg-surface shadow-card transition-[border-color,box-shadow] duration-150 hover:border-ink-4 focus-within:border-brand-400 focus-within:ring-4 focus-within:ring-brand-500/12">
+                <div className="flex h-9 max-sm:h-11 w-full min-w-0 items-stretch overflow-hidden rounded-control border border-line-strong bg-surface shadow-card transition-[border-color,box-shadow] duration-150 hover:border-ink-4 focus-within:border-brand-400 focus-within:ring-4 focus-within:ring-brand-500/12">
                   <select
                     aria-label="Country code"
                     value={form.countryCode}
@@ -315,7 +315,7 @@ export default function AddEmployeeModal({ open, onClose, onCreated }) {
           </div>
 
           {/* Footer (sticky: outside the scrolling body) */}
-          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
             <Button variant="secondary" onClick={onClose} disabled={submitting} className="max-sm:h-11">
               Cancel
             </Button>

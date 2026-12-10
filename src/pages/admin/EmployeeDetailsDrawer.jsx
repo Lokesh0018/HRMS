@@ -109,7 +109,7 @@ function BankAccount({ value }) {
         onClick={() => setShown((x) => !x)}
         aria-pressed={shown}
         aria-label={shown ? 'Hide account number' : 'Show account number'}
-        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-brand-600 transition-colors hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-brand-500"
+        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs font-semibold text-brand-600 max-sm:h-9 max-sm:px-2.5 transition-colors hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-brand-500"
       >
         {shown ? <EyeOff size={12} aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />}
         {shown ? 'Hide' : 'Show'}
@@ -128,7 +128,7 @@ function CopyButton({ value, label }) {
       onClick={() => { navigator.clipboard?.writeText(String(value)); setDone(true); setTimeout(() => setDone(false), 1800); }}
       aria-label={done ? `${label} copied` : `Copy ${label}`}
       title={done ? 'Copied' : `Copy ${label}`}
-      className="ml-1.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md align-middle text-ink-4 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500"
+      className="ml-1.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md align-middle max-sm:-my-1.5 max-sm:h-9 max-sm:w-9 text-ink-4 transition-colors hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-500"
     >
       {done ? <Check size={12} className="text-success-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
     </button>
@@ -198,13 +198,13 @@ export default function EmployeeDetailsDrawer({
         className="shm-drawer-in absolute inset-y-0 right-0 flex w-full max-w-[520px] flex-col border-l border-line bg-canvas shadow-pop"
       >
         {/* Header — light identity card */}
-        <div className="sticky top-0 z-10 shrink-0 border-b border-line bg-surface px-5 pb-5 pt-4">
+        <div className="sticky top-0 z-10 shrink-0 border-b border-line bg-surface px-5 pb-5 pt-4 max-sm:px-4 max-sm:pb-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-[0.08em] text-brand-500">Employee details</span>
             <IconButton ref={closeRef} icon={X} label="Close details" onClick={onClose} />
           </div>
 
-          <div className="mt-2 flex items-center gap-4">
+          <div className="mt-2 flex items-center gap-4 max-sm:gap-3">
             <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-50 text-lg font-semibold text-brand-600 ring-1 ring-inset ring-brand-100">
               <ProtectedAvatar src={e.avatar_url} alt={e.full_name} fallback={(e.full_name || 'E').charAt(0).toUpperCase()} className="h-full w-full rounded-full object-cover" />
             </span>
@@ -349,11 +349,11 @@ export default function EmployeeDetailsDrawer({
 
           <Section title="Documents" icon={Paperclip}>
             <div className="grid grid-cols-2 gap-2 p-3">
-              <button type="button" onClick={() => onViewDocs('hr')} className="flex cursor-pointer items-center justify-between rounded-lg border border-line bg-surface px-3 py-2.5 text-left text-[13px] transition-colors hover:border-brand-200 hover:bg-brand-50/50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
+              <button type="button" onClick={() => onViewDocs('hr')} className="flex cursor-pointer items-center justify-between rounded-lg border border-line bg-surface px-3 py-2.5 text-left text-[13px] max-sm:min-h-11 max-sm:gap-2 transition-colors hover:border-brand-200 hover:bg-brand-50/50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
                 <span className="flex items-center gap-2 text-ink-2"><Paperclip size={14} className="text-brand-500" aria-hidden="true" /> HR documents</span>
                 <span className="font-semibold tabular-nums text-ink">{hrDocsCount}</span>
               </button>
-              <button type="button" onClick={() => onViewDocs('employee')} className="flex cursor-pointer items-center justify-between rounded-lg border border-line bg-surface px-3 py-2.5 text-left text-[13px] transition-colors hover:border-brand-200 hover:bg-brand-50/50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
+              <button type="button" onClick={() => onViewDocs('employee')} className="flex cursor-pointer items-center justify-between rounded-lg border border-line bg-surface px-3 py-2.5 text-left text-[13px] max-sm:min-h-11 max-sm:gap-2 transition-colors hover:border-brand-200 hover:bg-brand-50/50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
                 <span className="flex items-center gap-2 text-ink-2"><FileText size={14} className="text-brand-500" aria-hidden="true" /> Uploads</span>
                 <span className="font-semibold tabular-nums text-ink">{selfDocs.length}</span>
               </button>
@@ -373,10 +373,10 @@ export default function EmployeeDetailsDrawer({
         {/* Footer actions */}
         <div className="shrink-0 border-t border-line bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
           <div className="flex items-center gap-2">
-            <Button size="lg" icon={Edit2} onClick={onEdit} className="flex-1">
-              Edit profile
+            <Button size="lg" icon={Edit2} onClick={onEdit} className="flex-1 max-sm:px-3">
+              Edit<span className="max-[399px]:hidden"> profile</span>
             </Button>
-            <Button size="lg" variant="secondary" icon={KeyRound} onClick={onUnlock} className="flex-1">
+            <Button size="lg" variant="secondary" icon={KeyRound} onClick={onUnlock} className="flex-1 max-sm:px-3">
               Unlock code
             </Button>
             {!isPastTab && (

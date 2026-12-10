@@ -43,7 +43,7 @@ export const IconButton = forwardRef(function IconButton(
   ref
 ) {
   const Icon = icon;
-  const dims = { sm: 'h-8 w-8', md: 'h-9 w-9', lg: 'h-10 w-10' }[size];
+  const dims = { sm: 'h-8 w-8 max-sm:h-9 max-sm:w-9', md: 'h-9 w-9 max-sm:h-10 max-sm:w-10', lg: 'h-10 w-10 max-sm:h-11 max-sm:w-11' }[size];
   return (
     <button
       ref={ref}
@@ -75,7 +75,7 @@ export function CardHeader({ icon, title, description, actions, badge, divider =
   const Icon = icon;
   const T = titleAs;
   return (
-    <div className={cn('flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-5 pt-4', divider ? 'border-b border-line pb-4' : 'pb-1', className)}>
+    <div className={cn('flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 pt-4 sm:px-5', divider ? 'border-b border-line pb-4' : 'pb-1', className)}>
       <div className="flex min-w-0 items-start gap-3">
         {Icon && (
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500" aria-hidden="true">
@@ -90,17 +90,17 @@ export function CardHeader({ icon, title, description, actions, badge, divider =
           {description && <p className="mt-0.5 text-[13px] leading-5 text-ink-3">{description}</p>}
         </div>
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex min-w-0 max-w-full shrink-0 flex-wrap max-sm:shrink items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
 export function CardBody({ className, children }) {
-  return <div className={cn('min-w-0 flex-1 p-5', className)}>{children}</div>;
+  return <div className={cn('min-w-0 flex-1 p-4 sm:p-5', className)}>{children}</div>;
 }
 
 export function CardFooter({ className, children }) {
-  return <div className={cn('flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 text-[13px] text-ink-3', className)}>{children}</div>;
+  return <div className={cn('flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-[13px] sm:px-5 text-ink-3', className)}>{children}</div>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -186,7 +186,7 @@ export function Segmented({ options, value, onChange, label, size = 'md', fluid 
             className={cn(
               'inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] font-medium transition-colors duration-150',
               'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
-              size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
+              size === 'sm' ? 'h-7 px-2.5 text-xs max-sm:h-8' : 'h-8 px-3 text-[13px] max-sm:h-9',
               fluid && 'flex-1',
               on ? 'bg-surface text-ink shadow-[0_1px_3px_rgba(7,31,68,0.08)]' : 'text-ink-3 hover:text-ink'
             )}

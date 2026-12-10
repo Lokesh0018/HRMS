@@ -436,7 +436,7 @@ export default function LockoutModal() {
           {/* ========================================================================= */}
           {viewState === 'face_scan' && (
             <div className="space-y-3">
-              <div className="relative flex aspect-4/3 items-center justify-center overflow-hidden rounded-card border border-line bg-brand-950">
+              <div className="relative flex aspect-4/3 max-sm:max-h-[45dvh] items-center justify-center overflow-hidden rounded-card border border-line bg-brand-950">
                 <video
                   ref={videoRef}
                   autoPlay
@@ -463,7 +463,7 @@ export default function LockoutModal() {
                 )}
 
                 {!faceVerified && (
-                  <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-brand-950/80 px-3 py-1 text-[11px] font-medium text-white">
+                  <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full max-sm:w-max max-sm:max-w-[calc(100%-1.5rem)] max-sm:whitespace-normal max-sm:rounded-2xl max-sm:text-center bg-brand-950/80 px-3 py-1 text-[11px] font-medium text-white">
                     <span className="h-1.5 w-1.5 rounded-full bg-brand-200" aria-hidden="true"></span>
                     <span>Align face inside the oval and click Verify</span>
                   </div>
@@ -486,7 +486,7 @@ export default function LockoutModal() {
                   loading={faceCapturing}
                   onClick={handleVerifyFace}
                   disabled={faceCapturing || faceVerified || !faceScanning}
-                  className="h-11 flex-1 sm:h-10"
+                  className="h-11 flex-1 sm:h-10 max-sm:min-w-0 max-sm:shrink max-sm:whitespace-normal max-sm:leading-tight"
                 >
                   {faceCapturing ? 'Verifying Facial Biometrics...' : 'Verify Face Biometrics'}
                 </Button>
@@ -619,7 +619,7 @@ export default function LockoutModal() {
                       type="button"
                       onClick={handleResendSecurityCode}
                       disabled={resendLoading || resendCooldown > 0}
-                      className={buttonClass({ variant: 'link', className: 'gap-1 text-[13px] font-medium' })}
+                      className={buttonClass({ variant: 'link', className: 'gap-1 text-[13px] font-medium max-sm:min-h-10' })}
                     >
                       {resendLoading ? (
                         <Loader2 size={13} className="animate-spin" aria-hidden="true" />
@@ -641,7 +641,7 @@ export default function LockoutModal() {
                       type="button"
                       onClick={handleResendBindingCode}
                       disabled={resendLoading || resendCooldown > 0}
-                      className={buttonClass({ variant: 'link', className: 'gap-1 text-[13px] font-medium' })}
+                      className={buttonClass({ variant: 'link', className: 'gap-1 text-[13px] font-medium max-sm:min-h-10' })}
                     >
                       {resendLoading ? (
                         <Loader2 size={13} className="animate-spin" aria-hidden="true" />

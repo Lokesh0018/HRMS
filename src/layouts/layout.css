@@ -407,3 +407,8 @@
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .shm-bottom-tabs { background: #FFFFFF; }
 }
+
+/* Phones: comfortable 44px rows in header menus (profile dropdown) */
+@media (max-width: 639.98px) {
+  .shm-menu-item { min-height: 44px; font-size: 15px; }
+}

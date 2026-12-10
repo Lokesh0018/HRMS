@@ -62,7 +62,7 @@ export function Modal({ id, icon, title, subtitle, onClose, busy, width = 'max-w
     <div className={OVERLAY} onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby={id} className={`${PANEL} ${width}`}>
         <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
-        <div className="shrink-0 border-b border-line px-5 py-4">
+        <div className="shrink-0 border-b border-line px-5 py-4 max-sm:px-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true">
@@ -77,9 +77,9 @@ export function Modal({ id, icon, title, subtitle, onClose, busy, width = 'max-w
           </div>
           {headerExtra}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 max-sm:px-4">{children}</div>
         {footer && (
-          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full [&>*]:max-sm:h-11 sm:[&>*]:w-auto">{footer}</div>
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:px-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full [&>*]:max-sm:h-11 sm:[&>*]:w-auto">{footer}</div>
         )}
       </div>
     </div>,
@@ -168,7 +168,7 @@ export function AuditList({ month, userId }) {
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-card border border-line">
       {state.audit.map((a, i) => (
-        <li key={i} className="space-y-1.5 px-4 py-3 text-[13px]">
+        <li key={i} className="space-y-1.5 px-4 py-3 text-[13px] max-sm:px-3">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-mono text-xs font-semibold text-ink">{a.field}</span>
             <span className="break-all font-mono text-xs text-ink-3">{String(a.old_value ?? '—')}</span>
@@ -176,7 +176,7 @@ export function AuditList({ month, userId }) {
             <span className="break-all font-mono text-xs font-semibold text-ink">{String(a.new_value ?? '—')}</span>
             {!userId && a.employee_name && <Chip>{a.employee_name}{a.employee_id ? ` · ${a.employee_id}` : ''}</Chip>}
           </div>
-          {a.reason && <p className="text-ink-2">Reason: {a.reason}</p>}
+          {a.reason && <p className="break-words text-ink-2">Reason: {a.reason}</p>}
           <p className="text-xs text-ink-3">{a.actor_name || 'System'}{a.actor_role ? ` (${a.actor_role})` : ''} · {fmtDateTime(a.created_at)}</p>
         </li>
       ))}

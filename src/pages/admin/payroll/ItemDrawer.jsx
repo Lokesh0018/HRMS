@@ -27,8 +27,8 @@ const cleanCustom = (list) => list.map((c) => ({ label: c.label.trim(), amount: 
 function Block({ title, children, className = '' }) {
   return (
     <section className={cn('min-w-0 overflow-hidden rounded-card border border-line bg-surface', className)}>
-      <h3 className="border-b border-line bg-subtle px-4 py-2.5 text-[13px] font-semibold text-ink tabular-nums">{title}</h3>
-      <div className="p-4">{children}</div>
+      <h3 className="border-b border-line bg-subtle px-4 py-2.5 text-[13px] font-semibold text-ink tabular-nums max-sm:px-3">{title}</h3>
+      <div className="p-4 max-sm:p-3">{children}</div>
     </section>
   );
 }
@@ -57,7 +57,7 @@ function EditRow({ field, label, calc, final, overridden, value, editable, onCha
       </label>
       <span className="hidden text-right text-xs tabular-nums text-ink-3 sm:block" title="Calculated">{fmt(calc)}</span>
       {editable ? (
-        <input id={inputId} type="number" step="any" value={value} onChange={(e) => onChange(field, e.target.value)} className={`${FIELD} text-right tabular-nums`} />
+        <input id={inputId} type="number" step="any" value={value} onChange={(e) => onChange(field, e.target.value)} className={`${FIELD} text-right tabular-nums max-sm:w-32`} />
       ) : (
         <span id={inputId} className="text-right text-[13px] font-semibold tabular-nums text-ink">{fmt(final)}</span>
       )}
@@ -87,7 +87,7 @@ function CustomRows({ title, structureItems, rows, setRows, editable, idPrefix }
           <label htmlFor={`${idPrefix}-l-${i}`} className="sr-only">Label</label>
           <input id={`${idPrefix}-l-${i}`} type="text" placeholder="Label" value={c.label} disabled={!editable} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)))} className={`${FIELD} min-w-0 flex-1`} />
           <label htmlFor={`${idPrefix}-a-${i}`} className="sr-only">Amount</label>
-          <input id={`${idPrefix}-a-${i}`} type="number" step="any" value={c.amount} disabled={!editable} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: e.target.value } : r)))} className={`${FIELD} w-28 shrink-0 text-right tabular-nums`} />
+          <input id={`${idPrefix}-a-${i}`} type="number" step="any" value={c.amount} disabled={!editable} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, amount: e.target.value } : r)))} className={`${FIELD} w-28 shrink-0 text-right tabular-nums max-sm:w-24`} />
           {editable && (
             <button type="button" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label="Remove row" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control text-danger-600 transition-colors hover:bg-danger-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
               <Trash2 size={14} aria-hidden="true" />
@@ -279,8 +279,10 @@ export default function ItemDrawer({ item, month, runStatus, editable, startEdit
       footer={(
         <>
           <button type="button" onClick={onClose} className={GHOST_BTN}>Close</button>
-          <button type="button" onClick={onViewAttendance} className={GHOST_BTN}><CalendarDays size={14} aria-hidden="true" /> View attendance</button>
-          {<button type="button" onClick={() => onDownload(item)} className={GHOST_BTN}><Download size={14} aria-hidden="true" /> Paysheet</button>}
+          <div className="flex gap-2 sm:contents [&>*]:max-sm:h-11 [&>*]:max-sm:min-w-0 [&>*]:max-sm:flex-1">
+            <button type="button" onClick={onViewAttendance} className={GHOST_BTN}><CalendarDays size={14} aria-hidden="true" /> <span className="sm:hidden">Attendance</span><span className="max-sm:hidden">View attendance</span></button>
+            <button type="button" onClick={() => onDownload(item)} className={GHOST_BTN}><Download size={14} aria-hidden="true" /> Paysheet</button>
+          </div>
           {editable && tab === 'details' && !editing && <button type="button" onClick={() => setEditing(true)} className={PRIMARY_BTN}>Edit payroll</button>}
           {canEditNow && tab === 'details' && (
             <>
@@ -296,7 +298,7 @@ export default function ItemDrawer({ item, month, runStatus, editable, startEdit
           <Alert type="success">
             <span className="flex items-center gap-1.5"><CheckCircle2 size={14} aria-hidden="true" />{saved.message || 'Payroll updated.'}</span>
             {saved.result && (
-              <span className="mt-1 block font-mono">Gross {inr(saved.result.gross)} · Deductions {inr(saved.result.totalDeductions)} · Net {inr(saved.result.net)}{saved.before ? ` (was ${inr(saved.before.net)})` : ''}</span>
+              <span className="mt-1 block break-words font-mono">Gross {inr(saved.result.gross)} · Deductions {inr(saved.result.totalDeductions)} · Net {inr(saved.result.net)}{saved.before ? ` (was ${inr(saved.before.net)})` : ''}</span>
             )}
           </Alert>
         </div>

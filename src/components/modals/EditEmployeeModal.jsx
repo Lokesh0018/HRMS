@@ -54,7 +54,7 @@ const LABELS = {
 const SALARY = ['basicPay', 'hra', 'pf', 'otherAllowances'];
 
 // Shared control look (design-system CONTROL minus the border colour, which `ring()` supplies)
-const fieldBase = 'h-9 w-full rounded-control border text-sm text-ink shadow-card outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-4 hover:border-ink-4 focus:border-brand-400 focus:ring-4 focus:ring-brand-500/12';
+const fieldBase = 'h-9 max-sm:h-11 w-full rounded-control border text-sm text-ink shadow-card outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-4 hover:border-ink-4 focus:border-brand-400 focus:ring-4 focus:ring-brand-500/12';
 // Same look without w-full, for inputs sized inside a flex row (Tailwind v4: w-full would win)
 const fieldInline = fieldBase.replace('w-full ', '');
 const ring = (dirty) => (dirty ? 'border-brand-400 bg-brand-50/40' : 'border-line-strong');
@@ -207,7 +207,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
   };
 
   const renderUndo = (k) => (d(k) ? (
-    <button type="button" onClick={() => reset(k)} className="mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded text-xs font-medium text-ink-3 hover:text-brand-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
+    <button type="button" onClick={() => reset(k)} className="mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded max-sm:-ml-1 max-sm:min-h-8 max-sm:px-1 text-xs font-medium text-ink-3 hover:text-brand-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
       <RotateCcw size={11} aria-hidden="true" /> Undo
     </button>
   ) : null);
@@ -221,7 +221,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
         <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
 
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 max-sm:px-4 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-50 text-sm font-semibold text-brand-600 ring-1 ring-inset ring-brand-100">
               <ProtectedAvatar src={employee.avatar_url} alt={employee.full_name} fallback={(employee.full_name || 'E').charAt(0).toUpperCase()} className="h-full w-full rounded-full object-cover" />
@@ -237,7 +237,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 max-sm:px-4 py-5">
             {error && (
               <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg border border-danger-200 bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
                 <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{error}</span>
@@ -335,10 +335,10 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
             >
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field id="ee-cur" label="Current address" dirty={d('currentAddress')}>
-                  <textarea id="ee-cur" rows={3} maxLength={500} value={form.currentAddress} onChange={(e) => set({ currentAddress: e.target.value })} className={`${fieldBase.replace('h-9 ', '')} ${ring(d('currentAddress'))} resize-none px-3 py-2 leading-relaxed`} />
+                  <textarea id="ee-cur" rows={3} maxLength={500} value={form.currentAddress} onChange={(e) => set({ currentAddress: e.target.value })} className={`${fieldBase.replace('h-9 max-sm:h-11 ', '')} ${ring(d('currentAddress'))} resize-none px-3 py-2 leading-relaxed`} />
                 </Field>
                 <Field id="ee-perm" label="Permanent address" dirty={d('permanentAddress')}>
-                  <textarea id="ee-perm" rows={3} maxLength={500} value={form.permanentAddress} onChange={(e) => set({ permanentAddress: e.target.value })} className={`${fieldBase.replace('h-9 ', '')} ${ring(d('permanentAddress'))} resize-none px-3 py-2 leading-relaxed`} />
+                  <textarea id="ee-perm" rows={3} maxLength={500} value={form.permanentAddress} onChange={(e) => set({ permanentAddress: e.target.value })} className={`${fieldBase.replace('h-9 max-sm:h-11 ', '')} ${ring(d('permanentAddress'))} resize-none px-3 py-2 leading-relaxed`} />
                 </Field>
               </div>
             </Group>
@@ -385,7 +385,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
           </div>
 
           {/* Footer */}
-          <div className="shrink-0 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="shrink-0 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             {confirmDiscard ? (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" role="alertdialog" aria-label="Discard changes?">
                 <p className="text-[13px] font-medium text-warning-700">Discard {changed.length} unsaved change{changed.length === 1 ? '' : 's'}?</p>

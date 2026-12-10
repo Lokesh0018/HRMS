@@ -40,15 +40,15 @@ import {
 /* ------------------------------------------------------------------ */
 const inputCls = FIELD.input;
 const textareaCls = cn(FIELD.textarea, 'resize-none');
-const readOnlyCls = 'h-9 w-full cursor-not-allowed rounded-control border border-line bg-subtle px-3 text-sm text-ink-3 outline-none';
+const readOnlyCls = 'h-9 max-sm:h-11 w-full cursor-not-allowed rounded-control border border-line bg-subtle px-3 text-sm text-ink-3 outline-none';
 // Control skin without width/padding so layout-specific sizes below never fight FIELD's w-full/px-3.
 const ctrlSkin = 'rounded-control border border-line-strong bg-surface text-sm text-ink shadow-card outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-ink-4 hover:border-ink-4 focus:border-brand-400 focus:ring-4 focus:ring-brand-500/12';
-const selectCls = `h-9 w-[112px] shrink-0 cursor-pointer px-2 ${ctrlSkin}`;
-const phoneCls = `h-9 min-w-0 flex-1 px-3 font-mono ${ctrlSkin}`;
+const selectCls = `h-9 w-[112px] max-sm:h-11 max-sm:w-[100px] shrink-0 cursor-pointer px-2 ${ctrlSkin}`;
+const phoneCls = `h-9 max-sm:h-11 min-w-0 flex-1 px-3 font-mono ${ctrlSkin}`;
 const labelCls = cn(FIELD.label, 'flex items-center gap-1');
 const reqMark = <span className="text-danger-600" aria-hidden="true">*</span>;
-const revealBtn = 'inline-flex cursor-pointer items-center gap-1 rounded text-xs font-medium text-brand-500 transition-colors hover:text-brand-600 focus-visible:outline-2 focus-visible:outline-brand-500';
-const inlineEyeBtn = 'absolute right-1 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-muted hover:text-ink';
+const revealBtn = 'inline-flex cursor-pointer items-center gap-1 rounded max-sm:-my-2 max-sm:min-h-9 max-sm:px-2 text-xs font-medium text-brand-500 transition-colors hover:text-brand-600 focus-visible:outline-2 focus-visible:outline-brand-500';
+const inlineEyeBtn = 'absolute right-1 top-1/2 inline-flex h-7 w-7 max-sm:h-9 max-sm:w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-muted hover:text-ink';
 const docActionBtn = 'inline-flex h-8 w-8 max-sm:h-11 max-sm:w-11 cursor-pointer items-center justify-center rounded-control text-ink-3 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500';
 
 function FeedbackAlert({ message }) {
@@ -731,7 +731,7 @@ export default function Profile() {
             >
               <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
               {/* Header */}
-              <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
+              <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4 max-sm:px-4">
                 <div className="flex min-w-0 items-start gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500" aria-hidden="true">
                     <Edit3 size={18} />
@@ -751,10 +751,10 @@ export default function Profile() {
                   setIsEditModalOpen(false);
                 }
               }} className="flex min-h-0 flex-1 flex-col">
-                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5">
+                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 max-sm:px-4 max-sm:py-4">
 
                   {/* Profile photo */}
-                  <div className="flex items-center gap-4 rounded-control border border-line bg-subtle p-3">
+                  <div className="flex items-center gap-4 rounded-control border border-line bg-subtle p-3 max-sm:gap-3">
                     <div className="relative shrink-0">
                       <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-full bg-brand-50 text-xl font-bold text-brand-600 ring-1 ring-inset ring-brand-100">
                         <ProtectedAvatar
@@ -766,7 +766,7 @@ export default function Profile() {
                       </div>
                       <label
                         htmlFor="pf-modal-avatar"
-                        className="absolute -bottom-1 -right-1 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-surface text-ink-2 shadow-raised transition-colors hover:bg-subtle hover:text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-500"
+                        className="absolute -bottom-1 -right-1 flex h-7 w-7 max-sm:h-9 max-sm:w-9 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-surface text-ink-2 shadow-raised transition-colors hover:bg-subtle hover:text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-500"
                         title="Change Photo"
                       >
                         <Camera size={12} aria-hidden="true" />
@@ -885,7 +885,7 @@ export default function Profile() {
                 </div>
 
                 {/* Footer */}
-                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:w-full max-sm:[&>*]:h-11 sm:[&>*]:w-auto">
+                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:w-full max-sm:[&>*]:h-11 sm:[&>*]:w-auto">
                   <Button variant="secondary" onClick={() => setIsEditModalOpen(false)}>
                     Cancel
                   </Button>
@@ -1146,7 +1146,7 @@ export default function Profile() {
                           onBlur={() => setIsAccountFocused(false)}
                           onChange={(e) => setFormData({ ...formData, bankAccountNo: sanitizeBankAccount(e.target.value) })}
                           placeholder="Account Number"
-                          className={`h-9 w-full pl-3 font-mono ${ctrlSkin} ${formData.bankAccountNo ? 'pr-9' : 'pr-3'}`}
+                          className={`h-9 max-sm:h-11 w-full pl-3 font-mono ${ctrlSkin} ${formData.bankAccountNo ? 'pr-9 max-sm:pr-11' : 'pr-3'}`}
                         />
                         {formData.bankAccountNo && (
                           <button
@@ -1190,7 +1190,7 @@ export default function Profile() {
                           onBlur={() => setIsIfscFocused(false)}
                           onChange={(e) => setFormData({ ...formData, ifscCode: sanitizeIFSC(e.target.value) })}
                           placeholder="e.g. SBIN0001234"
-                          className={`h-9 w-full pl-3 font-mono uppercase ${ctrlSkin} ${formData.ifscCode ? 'pr-9' : 'pr-3'}`}
+                          className={`h-9 max-sm:h-11 w-full pl-3 font-mono uppercase ${ctrlSkin} ${formData.ifscCode ? 'pr-9 max-sm:pr-11' : 'pr-3'}`}
                         />
                         {formData.ifscCode && (
                           <button
@@ -1227,7 +1227,7 @@ export default function Profile() {
               </CardBody>
 
               {/* Submit: pinned to the bottom of the viewport while the form is on screen */}
-              <div className="sticky bottom-0 z-10 flex flex-col-reverse gap-2 rounded-b-card border-t border-line bg-surface/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
+              <div className="sticky bottom-0 z-10 flex flex-col-reverse gap-2 rounded-b-card border-t border-line bg-surface/95 px-5 py-3 max-sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[13px] text-ink-3">Changes update your employee record.</p>
                 <Button
                   type="submit"
@@ -1255,7 +1255,7 @@ export default function Profile() {
               />
 
               {/* Upload form */}
-              <form onSubmit={handleUploadDocuments} className="border-b border-line bg-subtle px-5 py-4">
+              <form onSubmit={handleUploadDocuments} className="border-b border-line bg-subtle px-5 py-4 max-sm:px-4">
                 <div className="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                   <label htmlFor="pf-docs" className="text-[13px] font-medium text-ink-2">
                     Attach new documents (PAN, Aadhaar, Degree, Offer Letter)
@@ -1269,7 +1269,7 @@ export default function Profile() {
                     multiple
                     accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
                     onChange={(e) => setSelectedFiles(e.target.files)}
-                    className="min-w-0 flex-1 cursor-pointer rounded-control border border-dashed border-line-strong bg-surface p-1.5 text-[13px] text-ink-2 file:mr-3 file:h-7 file:cursor-pointer file:rounded-md file:border-0 file:bg-muted file:px-3 file:text-xs file:font-medium file:text-ink-2 hover:file:bg-line focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500"
+                    className="min-w-0 flex-1 cursor-pointer rounded-control border border-dashed border-line-strong bg-surface p-1.5 text-[13px] text-ink-2 file:mr-3 file:h-7 max-sm:file:h-9 file:cursor-pointer file:rounded-md file:border-0 file:bg-muted file:px-3 file:text-xs file:font-medium file:text-ink-2 hover:file:bg-line focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500"
                   />
                   <Button
                     type="submit"
@@ -1297,7 +1297,7 @@ export default function Profile() {
                     const t = docType(doc.file_name);
                     const TypeIcon = t.icon;
                     return (
-                      <li key={doc.id} className="group flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-brand-50/60">
+                      <li key={doc.id} className="group flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-brand-50/60 max-sm:flex-wrap max-sm:gap-y-1 max-sm:px-4">
                         <div className="flex min-w-0 items-center gap-3">
                           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500" aria-hidden="true">
                             <TypeIcon size={16} />
@@ -1314,7 +1314,7 @@ export default function Profile() {
                           </div>
                         </div>
 
-                        <RowActions className="shrink-0 gap-0.5">
+                        <RowActions className="shrink-0 gap-0.5 max-sm:ml-auto">
                           <button
                             type="button"
                             onClick={() => viewProtectedFile(doc.file_url, doc.file_name)}

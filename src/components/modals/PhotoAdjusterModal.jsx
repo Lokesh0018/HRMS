@@ -230,12 +230,12 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
         role="dialog"
         aria-modal="true"
         aria-labelledby="photo-adjuster-title"
-        className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-h-[90vh] sm:max-w-[440px] sm:rounded-card"
+        className="shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflow-hidden max-sm:overflow-y-auto max-sm:overscroll-contain rounded-t-[24px] sm:max-h-[90vh] sm:max-w-[440px] sm:rounded-card"
       >
         <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
 
         {/* Header */}
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 max-sm:px-4 py-4">
           <div className="flex min-w-0 items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500" aria-hidden="true">
               <Move size={18} />
@@ -259,7 +259,7 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className={`relative flex h-64 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden bg-brand-950 sm:h-76 ${
+          className={`relative flex h-64 w-full shrink-0 touch-none cursor-grab items-center justify-center overflow-hidden bg-brand-950 sm:h-76 ${
             isDragging ? 'cursor-grabbing' : ''
           }`}
         >
@@ -312,7 +312,7 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
         </div>
 
         {/* Zoom & Reset Controls */}
-        <div className="shrink-0 px-5 py-4">
+        <div className="shrink-0 px-5 max-sm:px-4 py-4">
           <div className="flex items-center gap-2">
             <IconButton icon={ZoomOut} label="Zoom Out" variant="secondary" size="sm" onClick={() => handleZoomChange(zoom - 0.2)} />
 
@@ -334,7 +334,7 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
         </div>
 
         {/* Action Buttons */}
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-end [&>*]:h-11 [&>*]:w-full sm:[&>*]:h-9 sm:[&>*]:w-auto">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-end [&>*]:h-11 [&>*]:w-full sm:[&>*]:h-9 sm:[&>*]:w-auto">
           <Button variant="secondary" onClick={onCancel}>
             Cancel
           </Button>

@@ -145,11 +145,11 @@ export default function UpdatePassword() {
             </div>
           ) : !tokenValid ? (
             <div className="shm-fade-in mt-7 space-y-6">
-              <div role="alert" className="flex items-start gap-3 rounded-control border border-danger-200 bg-danger-50 p-4">
+              <div role="alert" className="flex items-start gap-3 rounded-control border border-danger-200 bg-danger-50 p-4 max-sm:p-3.5">
                 <ShieldAlert size={18} className="mt-0.5 shrink-0 text-danger-700" aria-hidden="true" />
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <p className="text-sm font-semibold text-danger-700">Invalid or expired link</p>
-                  <p className="text-sm leading-relaxed text-ink-2">
+                  <p className="break-words text-sm leading-relaxed text-ink-2">
                     {message.text || 'This password reset link is invalid, has expired, or has already been used.'}
                   </p>
                 </div>
@@ -168,7 +168,7 @@ export default function UpdatePassword() {
               {targetUser && (
                 <div className="rounded-control border border-line bg-subtle px-4 py-3">
                   <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-4">Target account</span>
-                  <p className="mt-1 text-sm font-semibold text-ink">{targetUser.fullName || targetUser.email}</p>
+                  <p className="mt-1 break-words text-sm font-semibold text-ink">{targetUser.fullName || targetUser.email}</p>
                   <p className="break-all text-[13px] text-ink-3">{targetUser.email}</p>
                 </div>
               )}
@@ -181,7 +181,7 @@ export default function UpdatePassword() {
                   }`}
                 >
                   {message.type === 'error' ? <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" /> : <CheckCircle2 size={17} className="mt-0.5 shrink-0" aria-hidden="true" />}
-                  <span>{message.text}</span>
+                  <span className="min-w-0 break-words">{message.text}</span>
                 </div>
               )}
 

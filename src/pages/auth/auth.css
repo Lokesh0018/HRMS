@@ -81,6 +81,7 @@
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.66);
 }
+@media (max-width: 639.98px) { .shm-brand-sub { font-size: 0.6875rem; color: rgba(255, 255, 255, 0.72); } }
 
 /* Hero */
 .shm-auth-hero { padding-top: clamp(1.5rem, 7vh, 4.5rem); }

@@ -92,8 +92,8 @@ function ConfirmWithdrawDialog({ request, busy, error, onCancel, onConfirm }) {
       className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}
     >
-      <div role="dialog" aria-modal="true" aria-labelledby="withdraw-title" className="shm-menu flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:max-w-[420px] sm:rounded-card">
-        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="withdraw-title" className="shm-menu flex max-h-[92dvh] w-full sm:max-h-[94vh] flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:max-w-[420px] sm:rounded-card">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 max-sm:px-4">
           <div className="flex min-w-0 items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-danger-50 text-danger-600" aria-hidden="true"><Undo2 size={18} /></span>
             <div className="min-w-0">
@@ -103,7 +103,7 @@ function ConfirmWithdrawDialog({ request, busy, error, onCancel, onConfirm }) {
           </div>
           <IconButton icon={X} label="Close" size="sm" disabled={busy} onClick={onCancel} />
         </div>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 py-4 text-sm leading-6 text-ink-2">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 py-4 text-sm leading-6 text-ink-2 max-sm:px-4">
           <p>
             Your pending {request.leave_type === 'Emergency' ? 'emergency' : request.leave_type === 'Unpaid' ? 'unpaid' : 'regular'} leave for{' '}
             <strong className="font-semibold text-ink">{formatISTDate(request.final_from_date || request.requested_from_date)}</strong> to{' '}
@@ -111,7 +111,7 @@ function ConfirmWithdrawDialog({ request, busy, error, onCancel, onConfirm }) {
           </p>
           {error && <Alert type="error">{error}</Alert>}
         </div>
-        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:px-4 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
           <Button variant="secondary" disabled={busy} onClick={onCancel}>Keep request</Button>
           <Button variant="danger" disabled={busy} loading={busy} onClick={onConfirm} icon={Undo2}>
             Withdraw
@@ -458,11 +458,11 @@ export default function LeaveRequests() {
           </Button>
         </Card>
       ) : balanceLoading && !summary ? (
-        <section className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6" aria-label="Loading leave balance">
+        <section className="grid grid-cols-2 gap-4 max-sm:gap-3 md:grid-cols-3 xl:grid-cols-6" aria-label="Loading leave balance">
           {Array.from({ length: 6 }).map((_, i) => <StatSkeleton key={i} />)}
         </section>
       ) : summary ? (
-        <section className="shm-stagger grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6" aria-label="Leave balance">
+        <section className="shm-stagger grid grid-cols-2 gap-4 max-sm:gap-3 md:grid-cols-3 xl:grid-cols-6" aria-label="Leave balance">
           <StatCard label="Available paid leaves" value={summary.available ?? 0} icon={Wallet} tone="navy" className="border-brand-200 ring-1 ring-brand-100" footer={`As of ${formatMonth(summary.month)}`} />
           <StatCard label="This month" value={summary.currentMonthAllocation ?? 0} icon={CalendarPlus} tone="success" footer="Allocated this month" />
           <StatCard label="Carried forward" value={summary.carriedForward ?? 0} icon={History} tone="brand" footer="From earlier months" />
@@ -489,7 +489,7 @@ export default function LeaveRequests() {
                     role="radio"
                     aria-checked={form.leaveType === val}
                     onClick={() => setForm(f => ({ ...f, leaveType: val }))}
-                    className={cn(segBtn(form.leaveType === val), 'h-10 px-2 text-[13px] sm:h-9')}
+                    className={cn(segBtn(form.leaveType === val), 'h-10 px-2 text-[13px] max-sm:min-h-10 max-sm:h-auto max-sm:whitespace-normal max-sm:px-1 max-sm:py-1 max-sm:leading-tight sm:h-9')}
                   >
                     {label}
                   </button>
@@ -536,7 +536,7 @@ export default function LeaveRequests() {
                   value={!previewKey ? '-' : previewReady ? (preview.error ? '-' : String(days)) : 'Calculating...'}
                   className={cn(INPUT_CLS, 'cursor-default bg-subtle font-semibold tabular-nums shadow-none hover:border-line-strong focus:ring-0')}
                 />
-                {previewKey && !previewReady && <Loader2 size={14} className="absolute right-3 top-2.5 animate-spin text-ink-3" aria-hidden="true" />}
+                {previewKey && !previewReady && <Loader2 size={14} className="absolute right-3 top-2.5 animate-spin text-ink-3 max-sm:top-[15px]" aria-hidden="true" />}
               </div>
               <p className={FIELD.hint}>Sundays and company holidays are excluded.</p>
               {previewReady && preview.error && <p className={FIELD.error}>{preview.error}</p>}
@@ -639,10 +639,10 @@ export default function LeaveRequests() {
               }
             />
 
-            {listError && <div className="px-5 pt-4"><Alert type="error">{listError}</Alert></div>}
+            {listError && <div className="px-5 pt-4 max-sm:px-4"><Alert type="error">{listError}</Alert></div>}
 
             {loading ? (
-              <div className="space-y-3 p-5">
+              <div className="space-y-3 p-5 max-sm:p-4">
                 {[0, 1, 2].map(i => <Skeleton key={i} className="h-14 rounded-lg" />)}
               </div>
             ) : rows.length === 0 ? (
@@ -652,7 +652,7 @@ export default function LeaveRequests() {
             ) : (
               <ul className="divide-y divide-line">
                 {rows.map(req => (
-                  <li key={req.id} className="px-5 py-4">
+                  <li key={req.id} className="px-5 py-4 max-sm:px-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -680,7 +680,7 @@ export default function LeaveRequests() {
                     <div className="mt-3">
                       <RowActions req={req} expanded={!!expanded[req.id]} onToggleHistory={() => toggleHistory(req.id)} onWithdraw={() => openWithdraw(req)} />
                     </div>
-                    {expanded[req.id] && <div className="mt-3 rounded-lg border border-line bg-subtle p-4"><HistoryPanel entry={historyMap[req.id]} /></div>}
+                    {expanded[req.id] && <div className="mt-3 rounded-lg border border-line bg-subtle p-4 max-sm:p-3"><HistoryPanel entry={historyMap[req.id]} /></div>}
                   </li>
                 ))}
               </ul>
@@ -693,7 +693,7 @@ export default function LeaveRequests() {
               type="button"
               aria-expanded={allocOpen}
               onClick={() => setAllocOpen(o => !o)}
-              className="flex w-full cursor-pointer items-start justify-between gap-3 rounded-card px-5 py-4 text-left transition-colors duration-150 hover:bg-subtle/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+              className="flex w-full cursor-pointer items-start justify-between gap-3 rounded-card px-5 py-4 text-left max-sm:px-4 transition-colors duration-150 hover:bg-subtle/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
             >
               <span className="flex min-w-0 items-start gap-3">
                 <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><FileText size={16} /></span>

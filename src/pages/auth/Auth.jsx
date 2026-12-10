@@ -74,7 +74,7 @@ function Notice({ tone, children }) {
   return (
     <div role={tone === 'error' ? 'alert' : 'status'} className={`shm-fade-in flex items-start gap-2.5 rounded-control border px-3.5 py-3 text-sm leading-relaxed ${tones[tone]}`}>
       <Icon size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-      <span>{children}</span>
+      <span className="min-w-0 break-words">{children}</span>
     </div>
   );
 }
@@ -886,7 +886,7 @@ export default function Auth() {
                       reserve
                     />
 
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center justify-between gap-3 max-sm:flex-wrap max-sm:gap-y-0">
                       <label className="shm-check-label group inline-flex cursor-pointer select-none min-h-11 items-center gap-2.5 text-ink-2">
                         <input
                           type="checkbox"
@@ -1202,12 +1202,12 @@ export default function Auth() {
       {/* ============================================================ */}
       {activationState.isOpen && createPortal(
         <div className="shm-auth fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="activation-title">
-          <div className="shm-sheet max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-[24px] border border-line bg-surface p-6 text-ink shadow-pop sm:max-w-[440px] sm:rounded-card sm:p-8">
+          <div className="shm-sheet max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-[24px] border border-line bg-surface p-6 max-sm:p-5 max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink shadow-pop sm:max-w-[440px] sm:rounded-card sm:p-8">
             <StepIcon><KeyRound size={20} /></StepIcon>
             <Eyebrow>Account activation</Eyebrow>
             <h3 id="activation-title" className="shm-h2 font-serif mt-2">Set your password</h3>
             <p className="shm-lede mt-2">
-              Welcome, <span className="font-semibold text-ink">{activationState.user?.fullName || 'Employee'}</span>. Create a permanent password to activate your account. This device will be bound to your profile.
+              Welcome, <span className="break-words font-semibold text-ink">{activationState.user?.fullName || 'Employee'}</span>. Create a permanent password to activate your account. This device will be bound to your profile.
             </p>
 
             {(error || success) && (
