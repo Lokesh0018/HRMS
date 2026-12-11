@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import {
   Calendar, Clock, FileText, Send, AlertCircle, CheckCircle2, Loader2,
   RefreshCw, Info, Wallet, CalendarPlus, History, ListChecks, Siren,
-  CircleSlash, Paperclip, X, Eye, Undo2, ChevronDown, ChevronUp, Upload, AlertTriangle
+  CircleSlash, Paperclip, X, Eye, Undo2, ChevronDown, ChevronUp, Upload, AlertTriangle,
+  BookOpen, CalendarClock, AlarmClock, Timer
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -170,6 +171,122 @@ function RowActions({ req, expanded, onToggleHistory, onWithdraw }) {
   );
 }
 
+// ---------- leave policy (terms shown to the employee) ----------
+
+const penaltyLabel = (d) => {
+  const n = Number(d);
+  if (n === 0.5) return 'half a day';
+  return `${n} day${n === 1 ? '' : 's'}`;
+};
+
+function Term({ children }) {
+  return (
+    <li className="flex gap-2 text-[13px] leading-5 text-ink-2">
+      <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-ink-4" aria-hidden="true" />
+      <span className="min-w-0">{children}</span>
+    </li>
+  );
+}
+
+function TermGroup({ icon, iconCls, title, children }) {
+  return (
+    <section className="min-w-0 rounded-lg border border-line bg-surface p-4 max-sm:p-3.5">
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+        <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-md', iconCls)} aria-hidden="true">{React.createElement(icon, { size: 15 })}</span>
+        {title}
+      </h3>
+      <ul className="mt-3 space-y-2">{children}</ul>
+    </section>
+  );
+}
+
+function DeadlineTile({ icon, time, label }) {
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-warning-200 bg-warning-50 px-4 py-3">
+      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface text-warning-700" aria-hidden="true">{React.createElement(icon, { size: 16 })}</span>
+      <div className="min-w-0">
+        <p className="font-display text-[15px] font-semibold leading-6 text-ink">{time}</p>
+        <p className="text-[13px] leading-5 text-ink-2">{label}</p>
+      </div>
+    </div>
+  );
+}
+
+function LeavePolicyCard({ rules }) {
+  const [open, setOpen] = useState(true);
+  const late = rules?.latePolicy;
+  return (
+    <Card>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="leave-policy-body"
+        onClick={() => setOpen(o => !o)}
+        className="flex w-full cursor-pointer items-start justify-between gap-3 rounded-card px-5 py-4 text-left transition-colors duration-150 hover:bg-subtle/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 max-sm:px-4"
+      >
+        <span className="flex min-w-0 items-start gap-3">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><BookOpen size={16} /></span>
+          <span className="min-w-0">
+            <span className="block font-display text-[15px] font-semibold leading-6 text-ink">Leave policy</span>
+            <span className="mt-0.5 block text-[13px] leading-5 text-ink-3">Please read these terms before you apply. All times are IST.</span>
+          </span>
+        </span>
+        {open ? <ChevronUp size={16} className="mt-2 shrink-0 text-ink-3" aria-hidden="true" /> : <ChevronDown size={16} className="mt-2 shrink-0 text-ink-3" aria-hidden="true" />}
+      </button>
+
+      {open && (
+        <div id="leave-policy-body" className="space-y-4 border-t border-line bg-subtle p-5 max-sm:p-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <DeadlineTile icon={CalendarClock} time="5:00 PM, the day before" label="Last time to apply for paid leave. Paid leave can't be requested for today." />
+            <DeadlineTile icon={AlarmClock} time="9:00 AM, on the leave day" label="Paid leave not approved by then is rejected automatically." />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <TermGroup icon={Wallet} iconCls="bg-brand-50 text-brand-500" title="Paid leave">
+              <Term>You earn <strong className="font-semibold text-ink">1 paid leave every month</strong>. Unused days carry forward.</Term>
+              <Term>Apply <strong className="font-semibold text-ink">by 5:00 PM the day before</strong> the leave starts.</Term>
+              <Term>If it isn't approved <strong className="font-semibold text-ink">by 9:00 AM on the leave day</strong>, it is <strong className="font-semibold text-ink">rejected automatically</strong>.</Term>
+              <Term>Days are deducted from your balance only when approved.</Term>
+            </TermGroup>
+
+            <TermGroup icon={Siren} iconCls="bg-danger-50 text-danger-600" title="Emergency leave">
+              <Term>Available only when your <strong className="font-semibold text-ink">paid balance is 0</strong>. Can be requested for today.</Term>
+              <Term><strong className="font-semibold text-ink">A supporting document is required</strong>: PDF, JPG, JPEG, PNG, DOC or DOCX, up to 5 MB.</Term>
+              <Term>Approved = <strong className="font-semibold text-ink">paid</strong>. Rejected = <strong className="font-semibold text-ink">unpaid</strong> for days you were absent.</Term>
+            </TermGroup>
+
+            <TermGroup icon={CircleSlash} iconCls="bg-muted text-ink-2" title="Unpaid leave">
+              <Term>Time off without pay. Needs approval.</Term>
+              <Term>Never uses your paid leave balance.</Term>
+              <Term>A supporting document is optional.</Term>
+            </TermGroup>
+
+            <TermGroup icon={Timer} iconCls="bg-warning-50 text-warning-700" title="Late arrivals">
+              {late && !late.enabled ? (
+                <Term>No late-arrival penalty applies to your role.</Term>
+              ) : (
+                <>
+                  <Term>
+                    Every <strong className="font-semibold text-ink">{late?.threshold ?? 3} late arrivals</strong> in a month ={' '}
+                    <strong className="font-semibold text-ink">{penaltyLabel(late?.penaltyDays ?? 0.5)}</strong> deducted.
+                  </Term>
+                  <Term>The penalty uses your paid leave balance first; if none is left, it is deducted from salary.</Term>
+                  <Term>{late?.carryForward ? 'Leftover late arrivals carry into the next month.' : 'The late count starts again each month.'}</Term>
+                </>
+              )}
+            </TermGroup>
+          </div>
+
+          <p className="flex items-start gap-2 text-xs leading-5 text-ink-3">
+            <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+            Sundays and company holidays are never counted as leave days. Pending requests can be withdrawn; ask HR to cancel an approved leave.
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 const reqFrom = (r) => r.final_from_date || r.requested_from_date;
 const reqTo = (r) => r.final_to_date || r.requested_to_date;
 
@@ -298,9 +415,22 @@ export default function LeaveRequests() {
   const days = previewReady ? preview.days : null;
   const summary = balance?.summary || null;
   const available = summary ? Number(summary.available ?? 0) : null;
+  const earliestPaid = balance?.rules?.earliestPaidLeaveDate || '';
+  const isRegular = form.leaveType === 'Regular';
+  const isEmergency = form.leaveType === 'Emergency';
+
+  // Paid leave can't start before the server's earliest allowed date (5:00 PM IST deadline the day before)
+  useEffect(() => {
+    if (form.leaveType !== 'Regular' || !earliestPaid) return;
+    setForm(f => (f.fromDate && f.fromDate >= earliestPaid ? f : {
+      ...f, fromDate: earliestPaid, toDate: f.toDate && f.toDate >= earliestPaid ? f.toDate : earliestPaid
+    }));
+  }, [form.leaveType, earliestPaid]);
 
   let blockHint = '';
-  if (summary && form.leaveType === 'Regular' && days != null && days > available) {
+  if (isRegular && earliestPaid && form.fromDate && form.fromDate < earliestPaid) {
+    blockHint = `Paid leave must be requested by 5:00 PM the day before. The earliest date you can choose now is ${formatISTDate(earliestPaid)}. For today, apply for emergency or unpaid leave.`;
+  } else if (summary && form.leaveType === 'Regular' && days != null && days > available) {
     blockHint = available > 0
       ? `This request needs ${days} day${days === 1 ? '' : 's'} but you have only ${available} paid leave${available === 1 ? '' : 's'} available.`
       : 'You have no paid leaves available. Apply for emergency or unpaid leave instead.';
@@ -308,7 +438,8 @@ export default function LeaveRequests() {
     blockHint = `Use your ${available} paid leave${available === 1 ? '' : 's'} first. Emergency leave is only available when your paid balance is 0.`;
   }
   const dateOrderError = form.fromDate && form.toDate && form.fromDate > form.toDate ? 'From date cannot be after To date.' : '';
-  const canSubmit = !submitting && !blockHint && !dateOrderError && form.reason.trim() && days != null && days > 0;
+  const missingDoc = isEmergency && !file;
+  const canSubmit = !submitting && !blockHint && !dateOrderError && !missingDoc && form.reason.trim() && days != null && days > 0;
 
   const handleFile = (e) => {
     const f = e.target.files?.[0];
@@ -316,7 +447,7 @@ export default function LeaveRequests() {
     if (!f) return;
     const ext = f.name.split('.').pop()?.toLowerCase();
     if (!ACCEPTED_EXT.includes(ext)) {
-      setFileError('Unsupported file type. Use PDF, JPG, PNG, DOC or DOCX.');
+      setFileError('Unsupported file type. Use PDF, JPG, JPEG, PNG, DOC or DOCX.');
       return;
     }
     if (f.size > MAX_FILE_BYTES) {
@@ -337,6 +468,10 @@ export default function LeaveRequests() {
     }
     if (dateOrderError) {
       setFormError(dateOrderError);
+      return;
+    }
+    if (missingDoc) {
+      setFormError('Emergency leave needs a supporting document. Attach a PDF, JPG, JPEG, PNG, DOC or DOCX file.');
       return;
     }
 
@@ -473,6 +608,8 @@ export default function LeaveRequests() {
         </section>
       ) : null}
 
+      <LeavePolicyCard rules={balance?.rules} />
+
       {/* Apply form */}
       <Card as="form" onSubmit={handleSubmit} noValidate>
         <CardHeader icon={Send} title="Apply for leave" description="Requests are reviewed by HR." />
@@ -497,9 +634,9 @@ export default function LeaveRequests() {
               </div>
               <p className={FIELD.hint}>
                 {form.leaveType === 'Regular'
-                  ? 'Uses your paid leave balance. Days are deducted only when approved.'
+                  ? 'Uses your paid leave balance. Apply by 5:00 PM the day before. If it isn’t approved by 9:00 AM on the leave day, it is rejected automatically.'
                   : form.leaveType === 'Emergency'
-                  ? 'Only when your paid balance is 0. Approved is paid; rejected is recorded as unpaid.'
+                  ? 'Only when your paid balance is 0. A supporting document is required. Approved is paid; rejected is recorded as unpaid.'
                   : 'Time off without pay. Needs approval and never uses your paid leave balance.'}
               </p>
             </div>
@@ -509,6 +646,7 @@ export default function LeaveRequests() {
                 id="leave-from"
                 type="date"
                 required
+                min={isRegular && earliestPaid ? earliestPaid : undefined}
                 value={form.fromDate}
                 onChange={(e) => setForm(f => ({ ...f, fromDate: e.target.value, toDate: f.toDate && f.toDate < e.target.value ? e.target.value : f.toDate }))}
                 className={`${INPUT_CLS} cursor-pointer`}
@@ -519,7 +657,7 @@ export default function LeaveRequests() {
                 id="leave-to"
                 type="date"
                 required
-                min={form.fromDate || undefined}
+                min={(isRegular && earliestPaid && (!form.fromDate || form.fromDate < earliestPaid) ? earliestPaid : form.fromDate) || undefined}
                 value={form.toDate}
                 onChange={(e) => setForm(f => ({ ...f, toDate: e.target.value }))}
                 className={`${INPUT_CLS} cursor-pointer`}
@@ -563,10 +701,15 @@ export default function LeaveRequests() {
             </div>
           </FormSection>
 
-          <FormSection title="Supporting document" description="Optional. PDF, JPG, PNG, DOC or DOCX, up to 5 MB." icon={Paperclip} columns={1}>
+          <FormSection title="Supporting document" description={isEmergency ? 'Required for emergency leave. PDF, JPG, JPEG, PNG, DOC or DOCX, up to 5 MB.' : 'Optional. PDF, JPG, JPEG, PNG, DOC or DOCX, up to 5 MB.'} icon={Paperclip} columns={1}>
             <div>
-              <span className="mb-1.5 block text-[13px] font-medium text-ink-2">Supporting document <span className="font-normal text-ink-3">(optional)</span></span>
-              <input ref={fileInputRef} id="leave-doc" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" onChange={handleFile} className="sr-only" />
+              <span className="mb-1.5 block text-[13px] font-medium text-ink-2">
+                Supporting document{' '}
+                {isEmergency
+                  ? <span className="text-danger-600" aria-hidden="true">*</span>
+                  : <span className="font-normal text-ink-3">(optional)</span>}
+              </span>
+              <input ref={fileInputRef} id="leave-doc" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" aria-required={isEmergency} onChange={handleFile} className="sr-only" />
               {file ? (
                 <div className="flex items-center gap-2.5 rounded-control border border-line bg-subtle px-3 py-2">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-500" aria-hidden="true"><Paperclip size={14} /></span>
@@ -577,11 +720,12 @@ export default function LeaveRequests() {
               ) : (
                 <label htmlFor="leave-doc" className="flex min-h-[64px] cursor-pointer flex-col items-center justify-center gap-1 rounded-control border border-dashed border-line-strong bg-subtle px-4 py-4 text-center transition-colors duration-150 hover:border-brand-400 hover:bg-brand-50/50">
                   <span className="inline-flex items-center gap-2 text-[13px] font-medium text-brand-600"><Upload size={14} aria-hidden="true" /> Attach file</span>
-                  <span className="text-xs text-ink-3">PDF, JPG, PNG, DOC or DOCX, up to 5 MB.</span>
+                  <span className="text-xs text-ink-3">PDF, JPG, JPEG, PNG, DOC or DOCX, up to 5 MB.</span>
                 </label>
               )}
-              {file && <p className={FIELD.hint}>PDF, JPG, PNG, DOC or DOCX, up to 5 MB.</p>}
+              {file && <p className={FIELD.hint}>PDF, JPG, JPEG, PNG, DOC or DOCX, up to 5 MB.</p>}
               {fileError && <p className={FIELD.error}>{fileError}</p>}
+              {!fileError && missingDoc && <p className={FIELD.error}>A supporting document is required for emergency leave.</p>}
             </div>
           </FormSection>
 
@@ -665,7 +809,7 @@ export default function LeaveRequests() {
                         <p className="mt-1.5 break-words text-sm text-ink-2">{req.reason}</p>
                         {req.hr_remark && (
                           <p className="mt-1 break-words text-[13px] text-ink-3">
-                            <span className="font-semibold text-ink-2">HR ({req.action_by_name || 'Management'}):</span> <span className="italic">"{req.hr_remark}"</span>
+                            <span className="font-semibold text-ink-2">{req.action_by || req.action_by_name ? `HR (${req.action_by_name || 'Management'})` : 'System'}:</span> <span className="italic">"{req.hr_remark}"</span>
                           </p>
                         )}
                         <p className="mt-1 text-xs text-ink-4">

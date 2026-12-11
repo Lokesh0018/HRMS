@@ -41,6 +41,38 @@ export const istTodayStr = () => {
   const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
   return ymd(ist);
 };
+/** Current IST date (YYYY-MM-DD) and minutes since IST midnight. */
+export const istNow = () => {
+  const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
+  return { date: ymd(ist), minutes: ist.getUTCHours() * 60 + ist.getUTCMinutes() };
+};
+export const addDaysStr = (s, n) => {
+  const d = parseDay(s);
+  d.setUTCDate(d.getUTCDate() + n);
+  return ymd(d);
+};
+
+// ---------------- paid leave timing rules (IST) ----------------
+// - Paid (Regular) leave must be requested by 5:00 PM IST on the day before the leave starts,
+//   so leave for today (or any past day) can't be raised as paid leave.
+// - A paid leave still Pending at 9:00 AM IST on its first day is rejected automatically.
+export const PAID_LEAVE_DEADLINE_HOUR = 17;
+export const PAID_LEAVE_APPROVAL_CUTOFF_HOUR = 9;
+export const AUTO_REJECT_REMARK = 'Automatically rejected: not approved before 9:00 AM on the leave day.';
+
+/** Earliest start date a paid leave can be requested for right now. */
+export function earliestPaidLeaveDate() {
+  const { date, minutes } = istNow();
+  return addDaysStr(date, minutes < PAID_LEAVE_DEADLINE_HOUR * 60 ? 1 : 2);
+}
+
+/** Latest leave start date whose approval window has already closed (9:00 AM IST on that day). */
+function lastClosedApprovalDate() {
+  const { date, minutes } = istNow();
+  return minutes >= PAID_LEAVE_APPROVAL_CUTOFF_HOUR * 60 ? date : addDaysStr(date, -1);
+}
+export const isPaidApprovalWindowClosed = (fromStr) => String(fromStr).slice(0, 10) <= lastClosedApprovalDate();
+
 // Calendar span of one request (inclusive). Bounded so a request like 0001-01-01..9999-12-31 can't be stored
 // (per-day loops over approved ranges, e.g. getLeaveMarkersForUser, would otherwise iterate millions of days).
 const MAX_LEAVE_SPAN_DAYS = 366;
@@ -352,7 +384,14 @@ export async function validateApplication({ userId, leaveType, fromDate, toDate 
   if (!isValidYmd(fromDate) || !isValidYmd(toDate)) return { ok: false, error: 'Please choose valid From and To dates.' };
   if (fromDate > toDate) return { ok: false, error: 'From date cannot be after To date.' };
   if (spanDays(fromDate, toDate) > MAX_LEAVE_SPAN_DAYS) return { ok: false, error: `A single leave request can cover at most ${MAX_LEAVE_SPAN_DAYS} days.` };
-  // Past dates are allowed: employees can apply for leave they already took (reviewed by Admin/HR as usual)
+  // Emergency/Unpaid may be for today or past days (reviewed by Admin/HR as usual).
+  // Paid leave must be requested by 5:00 PM IST the day before it starts.
+  if (leaveType === 'Regular') {
+    const earliest = earliestPaidLeaveDate();
+    if (fromDate < earliest) {
+      return { ok: false, error: `Paid leave must be requested by 5:00 PM the day before. The earliest date you can apply for now is ${earliest}. For today, apply for emergency or unpaid leave.` };
+    }
+  }
 
   const { days, dates } = await countLeaveDays(fromDate, toDate);
   if (days <= 0) return { ok: false, error: 'The selected dates are all Sundays or company holidays — no leave is needed.' };
@@ -410,6 +449,10 @@ async function decideLeaveOnce({ requestId, status, actor, remark, finalFrom, fi
     if (!reqRow) { await conn.rollback(); return { error: 'Leave request record not found.', code: 404 }; }
     if (reqRow.status !== 'Pending') { await conn.rollback(); return { error: `This request is already ${reqRow.status.toLowerCase()}.`, code: 409 }; }
     if (reqRow.user_id === actor.id) { await conn.rollback(); return { error: 'You can’t decide your own leave request.', code: 403 }; }
+    if (status === 'Approved' && reqRow.leave_type === 'Regular' && isPaidApprovalWindowClosed(reqRow.final_from_date)) {
+      await conn.rollback();
+      return { error: 'Too late to approve: paid leave must be approved before 9:00 AM on the leave day. This request is rejected automatically.', code: 409 };
+    }
 
     const from = String(finalFrom || reqRow.final_from_date || reqRow.requested_from_date).slice(0, 10);
     const to = String(finalTo || reqRow.final_to_date || reqRow.requested_to_date).slice(0, 10);
@@ -488,6 +531,46 @@ async function decideLeaveOnce({ requestId, status, actor, remark, finalFrom, fi
   } finally {
     conn.release();
   }
+}
+
+/**
+ * Reject every paid (Regular) leave still Pending after 9:00 AM IST on its first day.
+ * Idempotent: each row is re-checked under a lock. Returns the rejected requests.
+ */
+export async function autoRejectExpiredPaidLeaves() {
+  await ensureLeaveSchema();
+  const cutoff = lastClosedApprovalDate();
+  const [candidates] = await pool.query(
+    "SELECT id FROM leave_requests WHERE status = 'Pending' AND leave_type = 'Regular' AND final_from_date <= ? ORDER BY id LIMIT 500",
+    [cutoff]);
+  const rejected = [];
+  for (const { id } of candidates) {
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [[r]] = await conn.query('SELECT * FROM leave_requests WHERE id = ? FOR UPDATE', [id]);
+      if (!r || r.status !== 'Pending' || r.leave_type !== 'Regular' || String(r.final_from_date).slice(0, 10) > cutoff) {
+        await conn.rollback();
+        continue;
+      }
+      const [[bal]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ?', [r.user_id]);
+      const balance = bal ? Number(bal.available_days) : null;
+      await conn.query(
+        `UPDATE leave_requests SET status = 'Rejected', hr_remark = ?, action_by = NULL, decision_at = NOW(), pay_status = NULL
+         WHERE id = ?`, [AUTO_REJECT_REMARK, id]);
+      await conn.query(
+        `INSERT INTO leave_approval_history (leave_request_id, action, actor_id, actor_role, remark, balance_before, balance_after)
+         VALUES (?, 'Rejected', NULL, 'System', ?, ?, ?)`, [id, AUTO_REJECT_REMARK, balance, balance]);
+      await conn.commit();
+      rejected.push({ ...r, status: 'Rejected', hr_remark: AUTO_REJECT_REMARK, balance });
+    } catch (err) {
+      await conn.rollback();
+      console.error(`[LEAVE] auto-reject failed for request ${id}:`, err.message);
+    } finally {
+      conn.release();
+    }
+  }
+  return rejected;
 }
 
 /** Cancel a request. Employee: own Pending only. Admin/HR: Pending or Approved (restores deducted days). */

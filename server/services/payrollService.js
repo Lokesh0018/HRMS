@@ -73,6 +73,8 @@ export function ensurePayrollSchema() {
       if (!phave.has('overtime_enabled')) padds.push('ADD COLUMN overtime_enabled TINYINT(1) NOT NULL DEFAULT 0');
       if (!phave.has('overtime_multiplier')) padds.push('ADD COLUMN overtime_multiplier DECIMAL(4,2) NOT NULL DEFAULT 1.50');
       if (!phave.has('half_day_enabled')) padds.push('ADD COLUMN half_day_enabled TINYINT(1) NOT NULL DEFAULT 0');
+      // Salary days deducted per block of `late_threshold` lates (policy: 3 lates = half a day)
+      if (!phave.has('late_penalty_days')) padds.push('ADD COLUMN late_penalty_days DECIMAL(3,1) NOT NULL DEFAULT 0.5');
       if (padds.length) await pool.query(`ALTER TABLE payroll_policy ${padds.join(', ')}`);
 
       await pool.query(`
@@ -163,6 +165,7 @@ export async function getPolicy() {
   return {
     lateEnabled: Boolean(p.late_enabled),
     lateThreshold: Number(p.late_threshold) || 3,
+    latePenaltyDays: p.late_penalty_days == null ? 0.5 : Number(p.late_penalty_days),
     lateCarryForward: Boolean(p.late_carry_forward),
     lateRoles: parseJSON(p.late_roles, []) || [],
     divisorMode: p.divisor_mode,
@@ -181,6 +184,11 @@ export async function updatePolicy(input, actor) {
     const t = Number(input.lateThreshold);
     if (!Number.isInteger(t) || t < 1 || t > 31) return { error: 'Late arrivals per penalty must be a whole number between 1 and 31.' };
     next.lateThreshold = t;
+  }
+  if (input.latePenaltyDays !== undefined) {
+    const d = Number(input.latePenaltyDays);
+    if (!Number.isFinite(d) || d < 0.5 || d > 5 || Math.round(d * 2) / 2 !== d) return { error: 'Penalty per late block must be between 0.5 and 5 days, in half-day steps.' };
+    next.latePenaltyDays = d;
   }
   if (input.lateCarryForward !== undefined) next.lateCarryForward = Boolean(input.lateCarryForward);
   if (input.lateRoles !== undefined) {
@@ -204,9 +212,9 @@ export async function updatePolicy(input, actor) {
   }
   if (input.halfDayEnabled !== undefined) next.halfDayEnabled = Boolean(input.halfDayEnabled);
   await pool.query(
-    `UPDATE payroll_policy SET late_enabled=?, late_threshold=?, late_carry_forward=?, late_roles=?, divisor_mode=?, fixed_divisor=?,
+    `UPDATE payroll_policy SET late_enabled=?, late_threshold=?, late_penalty_days=?, late_carry_forward=?, late_roles=?, divisor_mode=?, fixed_divisor=?,
        overtime_enabled=?, overtime_multiplier=?, half_day_enabled=?, updated_by=? WHERE id=1`,
-    [next.lateEnabled ? 1 : 0, next.lateThreshold, next.lateCarryForward ? 1 : 0, JSON.stringify(next.lateRoles), next.divisorMode, next.fixedDivisor,
+    [next.lateEnabled ? 1 : 0, next.lateThreshold, next.latePenaltyDays, next.lateCarryForward ? 1 : 0, JSON.stringify(next.lateRoles), next.divisorMode, next.fixedDivisor,
      next.overtimeEnabled ? 1 : 0, next.overtimeMultiplier, next.halfDayEnabled ? 1 : 0, actor.id]
   );
   return { ok: true, policy: next };
@@ -333,7 +341,10 @@ export function calculatePayroll({ employee, structure, attendance, policy, leav
   const late = has('lateArrivals') ? Number(ov.lateArrivals) : attendance.lateArrivals;
   const carry = applies && policy.lateCarryForward ? Number(carryIn) || 0 : 0;
   const totalLate = late + carry;
-  const autoPenalty = applies ? Math.floor(totalLate / policy.lateThreshold) : 0;
+  // Each full block of `lateThreshold` lates deducts `latePenaltyDays` (default: 3 lates = 0.5 day).
+  // Snapshots from before this setting existed used 1 full day per block.
+  const perBlock = Number.isFinite(Number(policy.latePenaltyDays)) ? Number(policy.latePenaltyDays) : 1;
+  const autoPenalty = applies ? Math.floor(totalLate / policy.lateThreshold) * perBlock : 0;
   const penaltyDays = has('penaltyDays') ? Number(ov.penaltyDays) : autoPenalty;
   const carryOut = applies && policy.lateCarryForward ? totalLate - Math.floor(totalLate / policy.lateThreshold) * policy.lateThreshold : 0;
 
@@ -703,7 +714,8 @@ async function generatePayrollUnlocked({ ym, actor, userIds = null, resetAdjustm
   if (userIds) {
     const [[saved]] = await pool.query('SELECT policy_snapshot FROM payroll_runs WHERE month = ?', [ym]);
     const snap = parseJSON(saved?.policy_snapshot, null);
-    if (snap) runPolicy = { ...policy, ...snap };
+    // Months generated before latePenaltyDays existed keep their original rule (1 day per block)
+    if (snap) runPolicy = { ...policy, latePenaltyDays: 1, ...snap };
   }
   const conn = await pool.getConnection();
   try {

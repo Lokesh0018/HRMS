@@ -3,9 +3,10 @@ import multer from 'multer';
 import { processAndStoreSecureUpload } from '../services/fileSecurityService.js';
 import {
   ensureLeaveSchema, validateApplication, decideLeave, cancelLeave, getBalanceSummary,
-  getLedger, getAllocationHistory, adjustBalance, istTodayStr, monthOf, getApprovalHistory, runMonthlyAllocation, countLeaveDays, isValidYmd, LEAVE_ROLES
+  getLedger, getAllocationHistory, adjustBalance, istTodayStr, monthOf, getApprovalHistory, runMonthlyAllocation, countLeaveDays, isValidYmd, LEAVE_ROLES,
+  earliestPaidLeaveDate, autoRejectExpiredPaidLeaves, istNow, PAID_LEAVE_DEADLINE_HOUR, PAID_LEAVE_APPROVAL_CUTOFF_HOUR, isPaidApprovalWindowClosed
 } from '../services/leaveService.js';
-import { releasePayrollLeave, refreshPayrollFor, withPayrollMonthLocks, monthsBetween } from '../services/payrollService.js';
+import { releasePayrollLeave, refreshPayrollFor, withPayrollMonthLocks, monthsBetween, getPolicy as getPayrollPolicy } from '../services/payrollService.js';
 import { checkGeofence, isUserWorkFromHome } from '../utils/geofence.js';
 import { getBusinessTodayStr } from '../services/dailyPunchPhotoService.js';
 import { notifyUsers, notifyRoles, firstName, shortDate } from '../services/pushService.js';
@@ -227,6 +228,9 @@ router.post('/leave', authenticateToken, leaveSubmitLimiter, maybeLeaveDoc, safe
     // All balance / overlap / date checks are server-side; nothing from the client is trusted
     const check = await validateApplication({ userId: req.user.id, leaveType, fromDate, toDate });
     if (!check.ok) return res.status(400).json({ error: check.error, balance: check.summary || null });
+    if (leaveType === 'Emergency' && !req.file) {
+      return res.status(400).json({ error: 'Emergency leave needs a supporting document (PDF, JPG, JPEG, PNG, DOC or DOCX, up to 5 MB).' });
+    }
 
     let documentUrl = null;
     if (req.file) {
@@ -467,6 +471,9 @@ router.put('/leave/:id/decision', authenticateToken, requireRoles(['Admin', 'HR'
     if (current.status !== 'Pending') {
       return res.status(409).json({ error: `This request is already ${String(current.status).toLowerCase()}.` });
     }
+    if (status === 'Approved' && current.leave_type === 'Regular' && isPaidApprovalWindowClosed(current.final_from_date)) {
+      return res.status(409).json({ error: 'Too late to approve: paid leave must be approved before 9:00 AM on the leave day. This request is rejected automatically.' });
+    }
     if (reportingTime !== undefined && reportingTime !== null && (typeof reportingTime !== 'string' || reportingTime.length > 50)) {
       return res.status(400).json({ error: 'Invalid reporting time.' });
     }
@@ -585,7 +592,27 @@ router.get('/leave/balance', authenticateToken, async (req, res) => {
     const [summary, allocations, ledger] = await Promise.all([
       getBalanceSummary(req.user.id), getAllocationHistory(req.user.id), getLedger(req.user.id, 50)
     ]);
-    res.json({ summary, allocations, ledger });
+    const now = istNow();
+    // Late-arrival rule shown on the employee leave page (read-only; failure must not block the balance)
+    let latePolicy = null;
+    try {
+      const p = await getPayrollPolicy();
+      const applies = p.lateEnabled && (!p.lateRoles.length || p.lateRoles.includes(req.user.role));
+      latePolicy = { enabled: Boolean(applies), threshold: p.lateThreshold, penaltyDays: p.latePenaltyDays, carryForward: p.lateCarryForward };
+    } catch (policyErr) {
+      console.error('Leave page late policy warning:', policyErr.message);
+    }
+    res.json({
+      summary, allocations, ledger,
+      rules: {
+        today: now.date,
+        earliestPaidLeaveDate: earliestPaidLeaveDate(),
+        paidLeaveDeadlineHour: PAID_LEAVE_DEADLINE_HOUR,
+        paidLeaveApprovalCutoffHour: PAID_LEAVE_APPROVAL_CUTOFF_HOUR,
+        emergencyDocumentRequired: true,
+        latePolicy
+      }
+    });
   } catch (err) {
     console.error('Leave balance error:', err);
     res.status(500).json({ error: 'Failed to load leave balance.' });
@@ -1729,6 +1756,53 @@ router.put('/field-visit/:id/decision', authenticateToken, requireRoles(['Admin'
     res.status(500).json({ error: 'Failed to record field visit decision.' });
   }
 });
+
+/**
+ * Background job: reject paid leaves still pending at 9:00 AM IST on the leave day,
+ * then tell each employee and refresh the Admin/HR queues.
+ */
+export async function runLeaveAutoRejectJob() {
+  const rejected = await autoRejectExpiredPaidLeaves();
+  for (const r of rejected) {
+    const from = String(r.final_from_date).slice(0, 10);
+    const to = String(r.final_to_date).slice(0, 10);
+    notifyUsers([r.user_id], {
+      title: 'Leave Rejected',
+      body: `Your paid leave request for ${shortDate(from)}${from !== to ? ` – ${shortDate(to)}` : ''} was not approved before 9:00 AM and has been rejected automatically.`,
+      url: '/leave-requests', tag: `leave-decision-${r.id}`, type: 'error'
+    });
+    broadcastRequestEvent({
+      type: 'LEAVE_REQUEST_REJECTED',
+      event: 'leave-request:rejected',
+      targetUserId: r.user_id,
+      requestId: Number(r.id),
+      status: 'Rejected',
+      finalFromDate: from,
+      finalToDate: to,
+      reportingTime: r.reporting_time,
+      hrRemark: r.hr_remark,
+      payStatus: null,
+      balanceAfter: r.balance,
+      actionByName: 'System'
+    });
+    broadcastRequestEvent({
+      type: 'LEAVE_STATUS_UPDATED', event: 'leave-request:updated',
+      requestId: Number(r.id), status: 'Rejected', targetRoles: ['Admin', 'HR']
+    });
+    try {
+      const [[u]] = await pool.query('SELECT full_name, email FROM users WHERE id = ?', [r.user_id]);
+      if (u?.email) {
+        sendLeaveRequestRejectedEmail({
+          toEmail: u.email, employeeName: u.full_name,
+          fromDate: new Date(from).toLocaleDateString(), toDate: new Date(to).toLocaleDateString()
+        }).catch((err) => console.error('Leave auto-reject email warning:', err.message));
+      }
+    } catch (err) {
+      console.error('Leave auto-reject email lookup warning:', err.message);
+    }
+  }
+  return { rejected: rejected.length };
+}
 
 export default router;
 

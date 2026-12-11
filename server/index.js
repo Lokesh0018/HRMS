@@ -22,7 +22,7 @@ import securityRoutes from './routes/security.js';
 import pushRoutes from './routes/push.js';
 import profileRoutes from './routes/profile.js';
 import careerRoutes from './routes/careers.js';
-import requestRoutes from './routes/requests.js';
+import requestRoutes, { runLeaveAutoRejectJob } from './routes/requests.js';
 import biometricsRoutes from './routes/biometrics.js';
 import shiftRoutes from './routes/shifts.js';
 
@@ -414,7 +414,8 @@ const server = app.listen(PORT, HOST, async () => {
   scheduleJob({ task: 'leave_allocation', intervalMs: 6 * 60 * 60 * 1000, initialDelayMs: 4000, fn: runMonthlyAllocation });
   scheduleJob({ task: 'onboarding_reminders', intervalMs: 60 * 60 * 1000, initialDelayMs: 10000, fn: checkAndDispatchPendingOnboardingReminders });
   scheduleJob({ task: 'birthday_greetings', intervalMs: 12 * 60 * 60 * 1000, initialDelayMs: 3000, fn: checkAndSendBirthdayGreetings });
-  console.log('✅ [SCHEDULER] Background jobs registered: leave_allocation (6h), onboarding_reminders (1h), birthday_greetings (12h)');
+  scheduleJob({ task: 'leave_auto_reject', intervalMs: 5 * 60 * 1000, initialDelayMs: 8000, fn: runLeaveAutoRejectJob });
+  console.log('✅ [SCHEDULER] Background jobs registered: leave_allocation (6h), onboarding_reminders (1h), birthday_greetings (12h), leave_auto_reject (5m)');
 });
 
 // Graceful Shutdown for Hostinger / PM2 / Passenger Lifecycle

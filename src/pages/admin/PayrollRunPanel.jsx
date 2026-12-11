@@ -73,7 +73,7 @@ function PolicyCard({ policy, isAdmin, onSaved }) {
     setSaving(true); setMsg(null);
     try {
       const res = await api.put('/payroll/policy', {
-        lateEnabled: draft.lateEnabled, lateThreshold: Number(draft.lateThreshold), lateCarryForward: draft.lateCarryForward,
+        lateEnabled: draft.lateEnabled, lateThreshold: Number(draft.lateThreshold), latePenaltyDays: Number(draft.latePenaltyDays ?? 0.5), lateCarryForward: draft.lateCarryForward,
         lateRoles: roles, divisorMode: draft.divisorMode, fixedDivisor: Number(draft.fixedDivisor),
         overtimeEnabled: Boolean(draft.overtimeEnabled), overtimeMultiplier: Number(draft.overtimeMultiplier || 1.5),
         halfDayEnabled: Boolean(draft.halfDayEnabled)
@@ -97,7 +97,7 @@ function PolicyCard({ policy, isAdmin, onSaved }) {
           <span className="min-w-0">
             <span className="block font-display text-[15px] font-semibold leading-6 text-ink">Payroll policy</span>
             <span className="mt-0.5 block text-[13px] leading-5 text-ink-3">
-              Late penalty {policy.lateEnabled ? `on · every ${policy.lateThreshold} lates` : 'off'} · Divisor {policy.divisorMode === 'fixed' ? `fixed ${policy.fixedDivisor} days` : `${policy.divisorMode} days`} · Overtime pay {policy.overtimeEnabled ? `on (${policy.overtimeMultiplier}×)` : 'off'} · Half-days {policy.halfDayEnabled ? 'deducted' : 'not deducted'}
+              Late penalty {policy.lateEnabled ? `on · ${policy.lateThreshold} lates = ${Number(policy.latePenaltyDays ?? 0.5) === 0.5 ? 'half day' : `${policy.latePenaltyDays ?? 0.5} day${Number(policy.latePenaltyDays) === 1 ? '' : 's'}`}` : 'off'} · Divisor {policy.divisorMode === 'fixed' ? `fixed ${policy.fixedDivisor} days` : `${policy.divisorMode} days`} · Overtime pay {policy.overtimeEnabled ? `on (${policy.overtimeMultiplier}×)` : 'off'} · Half-days {policy.halfDayEnabled ? 'deducted' : 'not deducted'}
               {ro && ' · Read-only'}
             </span>
           </span>
@@ -111,8 +111,13 @@ function PolicyCard({ policy, isAdmin, onSaved }) {
               <p className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-3">Late arrivals</p>
               <Toggle id="pol-late" label="Late penalty enabled" checked={Boolean(draft.lateEnabled)} disabled={ro} onChange={(v) => set('lateEnabled', v)} />
               <div>
-                <label htmlFor="pol-threshold" className={UI_FIELD.label}>Late arrivals per penalty day</label>
+                <label htmlFor="pol-threshold" className={UI_FIELD.label}>Late arrivals per penalty</label>
                 <input id="pol-threshold" type="number" min="1" value={draft.lateThreshold ?? ''} disabled={ro} onChange={(e) => set('lateThreshold', e.target.value)} className={FIELD} />
+              </div>
+              <div>
+                <label htmlFor="pol-penalty-days" className={UI_FIELD.label}>Salary deducted per penalty (days)</label>
+                <input id="pol-penalty-days" type="number" min="0.5" max="5" step="0.5" value={draft.latePenaltyDays ?? 0.5} disabled={ro} onChange={(e) => set('latePenaltyDays', e.target.value)} className={FIELD} />
+                <p className="mt-1 text-xs text-ink-3">0.5 = half-day salary. Default: 3 lates = half day.</p>
               </div>
               <Toggle id="pol-carry" label="Carry forward leftover lates" checked={Boolean(draft.lateCarryForward)} disabled={ro} onChange={(v) => set('lateCarryForward', v)} />
               <fieldset>
