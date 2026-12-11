@@ -7,18 +7,105 @@ import {
   Flag, Award, Info, Search, Filter, User, Camera, ScanFace,
   Maximize2, X, ShieldCheck, Activity, Eye, Radio, ChevronDown,
   XCircle, Check, Briefcase, CalendarDays, Laptop, RotateCcw,
-  Pencil
+  Pencil, FileSpreadsheet, Download
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
-import { ProtectedAvatar, ProtectedImage } from '../../utils/fileClient';
+import { ProtectedAvatar, ProtectedImage, downloadProtectedFile } from '../../utils/fileClient';
 import { IST_TIMEZONE, formatISTTime12h, getIndianTodayStr } from '../../utils/timezone';
 import {
   PageHeader, Card, CardHeader, CardBody, CardFooter, StatCard, Button, IconButton, Badge, Segmented,
   EmptyState, Skeleton, SkeletonRows, Input, Select, FIELD, cn,
   Meter, TickMeter, CHART, notify
 } from '../../components/ui';
+
+const monthName = (ym) => {
+  const [y, m] = String(ym).split('-').map(Number);
+  if (!y || !m) return ym;
+  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+};
+
+/** Month picker + download for the per-employee attendance workbook. */
+function ExportAttendanceDialog({ defaultMonth, maxMonth, onClose }) {
+  const [month, setMonth] = useState(defaultMonth > maxMonth ? maxMonth : defaultMonth);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
+  const valid = /^\d{4}-\d{2}$/.test(month) && month <= maxMonth;
+
+  const download = async () => {
+    if (!valid) { setError('Choose a month up to the current month.'); return; }
+    setBusy(true); setError('');
+    try {
+      await downloadProtectedFile(`/api/attendance/export?month=${month}`, `Attendance_${month}.xlsx`);
+      notify.success('Attendance Excel downloaded', monthName(month));
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Could not download the Excel file.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4"
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
+    >
+      <div role="dialog" aria-modal="true" aria-labelledby="att-export-title" className="shm-menu flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:max-w-[460px] sm:rounded-card">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 max-sm:px-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success-50 text-success-700" aria-hidden="true"><FileSpreadsheet size={18} /></span>
+            <div className="min-w-0">
+              <h3 id="att-export-title" className="font-display text-base font-semibold leading-6 text-ink">Export attendance to Excel</h3>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-3">One sheet per employee, plus a summary sheet.</p>
+            </div>
+          </div>
+          <IconButton icon={X} label="Close" size="sm" disabled={busy} onClick={onClose} />
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 max-sm:px-4">
+          <div>
+            <label htmlFor="att-export-month" className={FIELD.label}>Month</label>
+            <input
+              id="att-export-month"
+              type="month"
+              value={month}
+              max={maxMonth}
+              onChange={(e) => { setMonth(e.target.value); setError(''); }}
+              className={cn(FIELD.input, 'cursor-pointer')}
+            />
+          </div>
+          <div className="rounded-lg border border-line bg-subtle px-4 py-3">
+            <p className="text-[13px] font-medium text-ink-2">Each employee sheet includes</p>
+            <ul className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-[13px] leading-5 text-ink-3 sm:grid-cols-2">
+              {['Working days, present, absent', 'Leave days (paid, emergency, unpaid)', 'Late and out-of-time counts', 'Daily check-in, check-out, hours',
+                'Request reasons and status', 'Approved by (admin name), date, remark'].map((t) => (
+                <li key={t} className="flex gap-2"><Check size={14} className="mt-[3px] shrink-0 text-success-600" aria-hidden="true" />{t}</li>
+              ))}
+            </ul>
+          </div>
+          {error && <p role="alert" className={FIELD.error}>{error}</p>}
+        </div>
+
+        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:px-4 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
+          <Button variant="secondary" disabled={busy} onClick={onClose} className="max-sm:h-11">Cancel</Button>
+          <Button icon={Download} loading={busy} disabled={busy || !valid} onClick={download} className="max-sm:h-11">
+            {busy ? 'Preparing file…' : `Download ${monthName(month)}`}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
 
 function formatToIST12h(timeVal) {
   return formatISTTime12h(timeVal);
@@ -28,6 +115,7 @@ export default function AttendanceLog() {
   const { user, token } = useAuth();
 
   const isPrivileged = user?.role === 'Admin' || user?.role === 'HR';
+  const [exportOpen, setExportOpen] = useState(false);
 
   const [currentMonth, setCurrentMonth] = useState(() => getIndianTodayStr().slice(0, 7)); // YYYY-MM (IST)
   const [selectedDate, setSelectedDate] = useState(() => getIndianTodayStr()); // YYYY-MM-DD (IST)
@@ -534,9 +622,22 @@ export default function AttendanceLog() {
             >
               Today
             </Button>
+            {isPrivileged && (
+              <Button variant="secondary" icon={FileSpreadsheet} onClick={() => setExportOpen(true)} className="max-sm:h-11">
+                Export Excel
+              </Button>
+            )}
           </>
         }
       />
+
+      {exportOpen && (
+        <ExportAttendanceDialog
+          defaultMonth={currentMonth}
+          maxMonth={getIndianTodayStr().slice(0, 7)}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
 
       {/* ================= Day summary ================= */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label={`Summary for ${dateLabel}`}>

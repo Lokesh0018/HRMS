@@ -30,6 +30,7 @@ import { emitToRoles, emitToUser, emitToAll } from '../services/websocketService
 import { logAdminAction } from '../services/auditLogService.js';
 import { ensureAttendanceAdjustColumns, resolveIsLate } from '../services/attendanceAdjustService.js';
 import { refreshPayrollFor } from '../services/payrollService.js';
+import { buildAttendanceWorkbook, groupRequestsByDate } from '../services/attendanceExportService.js';
 import {
   getCompanyHolidaysForYear, getHolidayForDate, upsertCompanyHoliday, deleteCompanyHoliday,
   isValidDateStr, isSundayStr
@@ -1833,7 +1834,112 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
       return res.status(404).json({ error: 'Selected employee not found or is not a Staff/Intern.' });
     }
 
-    const targetUser = userRows[0];
+    const payload = await buildUserMonthCalendar(userRows[0], monthTarget, { isPrivilegedUser });
+    res.json(payload);
+  } catch (err) {
+    console.error('Error fetching user monthly calendar:', err);
+    res.status(500).json({ error: 'Error fetching user monthly calendar.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 13. GET /api/attendance/export?month=YYYY-MM
+// Admin/HR only: Excel workbook — a Summary sheet plus one sheet per employee
+// (working days, present, absent, leave, late, out of time, and every request
+// for each day with its reason, status, approver and remark).
+// ----------------------------------------------------------------
+const exportLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000, max: 10,
+  keyGenerator: (req) => `attendance-export:${req.user?.id || req.ip}`,
+  message: 'Too many exports. Please wait a few minutes and try again.'
+});
+
+router.get('/export', authenticateToken, requireRoles(['Admin', 'HR']), exportLimiter, async (req, res) => {
+  const month = typeof req.query.month === 'string' ? req.query.month : '';
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    return res.status(400).json({ error: 'Choose a month in YYYY-MM format.' });
+  }
+  const [y, m] = month.split('-').map(Number);
+  const monthStart = `${month}-01`;
+  const monthEnd = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+  if (monthStart > getBusinessTodayStr()) {
+    return res.status(400).json({ error: 'That month has not started yet.' });
+  }
+
+  try {
+    // Everyone on the roll at some point in the month
+    const [users] = await pool.query(
+      `SELECT id, full_name, employee_id, role, designation, avatar_url, email,
+              DATE_FORMAT(joining_date, '%Y-%m-%d') AS joining_date_str,
+              DATE_FORMAT(created_at, '%Y-%m-%d') AS created_at_str,
+              status, work_mode
+       FROM users
+       WHERE role IN ('Staff', 'Intern', 'Accountant', 'HR')
+         AND COALESCE(joining_date, DATE(created_at)) <= ?
+         AND (status IS NULL OR status != 'Terminated' OR (terminated_at IS NOT NULL AND DATE(terminated_at) >= ?))
+       ORDER BY full_name ASC`,
+      [monthEnd, monthStart]
+    );
+    const ids = users.map((u) => u.id);
+
+    let leaves = [], attReqs = [], visits = [];
+    if (ids.length) {
+      [[leaves], [attReqs], [visits]] = await Promise.all([
+        pool.query(
+          `SELECT r.user_id, r.leave_type, r.reason, r.status, r.hr_remark, r.decision_at, r.cancelled_at,
+                  DATE_FORMAT(r.final_from_date, '%Y-%m-%d') AS from_date, DATE_FORMAT(r.final_to_date, '%Y-%m-%d') AS to_date,
+                  a.full_name AS action_by_name, a.role AS action_by_role
+           FROM leave_requests r LEFT JOIN users a ON a.id = r.action_by
+           WHERE r.user_id IN (?) AND r.final_from_date <= ? AND r.final_to_date >= ?
+           ORDER BY r.created_at ASC`, [ids, monthEnd, monthStart]),
+        pool.query(
+          `SELECT r.user_id, r.type, r.reason, r.status, r.admin_remarks, r.reviewed_at,
+                  DATE_FORMAT(r.date, '%Y-%m-%d') AS date_str, a.full_name AS reviewer_name, a.role AS reviewer_role
+           FROM attendance_requests r LEFT JOIN users a ON a.id = r.reviewed_by
+           WHERE r.user_id IN (?) AND r.date BETWEEN ? AND ?
+           ORDER BY r.created_at ASC`, [ids, monthStart, monthEnd]),
+        pool.query(
+          `SELECT r.user_id, r.client_name, r.reason, r.status, r.admin_remarks, r.reviewed_at,
+                  DATE_FORMAT(r.date, '%Y-%m-%d') AS date_str, a.full_name AS reviewer_name, a.role AS reviewer_role
+           FROM field_visit_requests r LEFT JOIN users a ON a.id = r.reviewed_by
+           WHERE r.user_id IN (?) AND r.date BETWEEN ? AND ?
+           ORDER BY r.created_at ASC`, [ids, monthStart, monthEnd]).catch(() => [[]]) // table is created lazily
+      ]);
+    }
+    const byUser = (rows) => rows.reduce((map, r) => map.set(r.user_id, [...(map.get(r.user_id) || []), r]), new Map());
+    const leavesBy = byUser(leaves), attBy = byUser(attReqs), visitsBy = byUser(visits);
+
+    const employees = [];
+    for (const u of users) {
+      const calendar = await buildUserMonthCalendar(u, month, { includeTasks: false });
+      const requestsByDate = groupRequestsByDate({
+        month, leaves: leavesBy.get(u.id) || [], attendanceRequests: attBy.get(u.id) || [], fieldVisits: visitsBy.get(u.id) || []
+      });
+      employees.push({ calendar, requestsByDate });
+    }
+
+    const wb = await buildAttendanceWorkbook({ month, employees, generatedBy: req.user });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="Attendance_${month}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    await wb.xlsx.write(res);
+    res.end();
+  } catch (err) {
+    console.error('Attendance export error:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'Could not build the attendance Excel file.' });
+    else res.end();
+  }
+});
+
+/**
+ * Day-by-day attendance for one employee in one month (same rules the Attendance log calendar shows).
+ * `targetUser` needs: id, full_name, employee_id, role, designation, avatar_url, email,
+ * joining_date_str, created_at_str, status, work_mode. Used by the calendar view and the Excel export.
+ */
+export async function buildUserMonthCalendar(targetUser, monthTarget, { isPrivilegedUser = false, includeTasks = true } = {}) {
+    const [yearStr, monthStr] = monthTarget.split('-');
+    const yearNum = parseInt(yearStr, 10);
+    const monthNum = parseInt(monthStr, 10);
     const resolvedUserId = targetUser.id;
 
     // 2. Fetch attendance logs for this user for the specified month (using SQL DATE_FORMAT for exact YYYY-MM-DD)
@@ -1878,7 +1984,7 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
     );
 
     // 4. Fetch task reports / work done for this user in this month
-    const [taskReports] = await pool.query(
+    const [taskReports] = !includeTasks ? [[]] : await pool.query(
       `SELECT r.id, r.user_id, r.task_id, r.report_text, r.admin_remarks, 
               DATE_FORMAT(r.created_at, '%Y-%m-%d') as report_date_str,
               r.created_at,
@@ -2012,7 +2118,7 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
       };
     }
 
-    res.json({
+    return {
       user: {
         id: targetUser.id,
         full_name: targetUser.full_name,
@@ -2035,13 +2141,8 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
       totalHolidays,
       totalWorkingDays,
       days: daysMap
-    });
-
-  } catch (err) {
-    console.error('Error fetching user monthly calendar:', err);
-    res.status(500).json({ error: 'Error fetching user monthly calendar.' });
-  }
-});
+    };
+}
 
 export default router;
 
