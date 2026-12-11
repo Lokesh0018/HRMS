@@ -17,8 +17,65 @@ if (!fs.existsSync(DAILY_PUNCH_DIR)) {
   fs.mkdirSync(DAILY_PUNCH_DIR, { recursive: true });
 }
 
-// Punch-in photos are kept for this many days per employee (past-date photos are shown in the Attendance Log)
-const PUNCH_PHOTO_RETENTION_DAYS = 30;
+// Only the current business day's punch-in photo is kept. Older photos are deleted on the
+// employee's next punch-in and by a periodic sweep (covers employees who stop punching in).
+const PUNCH_PHOTO_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+let punchPhotoSweepTimer = null;
+
+async function deletePunchPhotoRows(rows) {
+  for (const old of rows) {
+    try {
+      if (old.image_path) {
+        const oldFullPath = path.join(DAILY_PUNCH_DIR, path.basename(old.image_path));
+        if (fs.existsSync(oldFullPath)) await fs.promises.unlink(oldFullPath);
+      }
+    } catch (fileErr) {
+      console.warn('⚠️ [DAILY_PUNCH_SERVICE] Warning deleting old photo file:', fileErr.message);
+    }
+  }
+  if (rows.length > 0) {
+    await pool.query('DELETE FROM daily_punch_in_photos WHERE id IN (?)', [rows.map((o) => o.id)]);
+  }
+}
+
+/**
+ * Deletes every punch-in photo (DB row + file) from before the current business day,
+ * plus orphaned files on disk that no longer have a DB row.
+ */
+export async function purgeOldPunchInPhotos() {
+  const todayDate = getBusinessTodayStr();
+  try {
+    const [oldPhotos] = await pool.query(
+      'SELECT id, image_path FROM daily_punch_in_photos WHERE date < ?',
+      [todayDate]
+    );
+    await deletePunchPhotoRows(oldPhotos);
+
+    // Orphaned files (e.g. rows removed earlier while the file delete failed)
+    const [keepRows] = await pool.query('SELECT image_path FROM daily_punch_in_photos');
+    const keep = new Set(keepRows.map((r) => path.basename(r.image_path || '')));
+    let orphans = 0;
+    for (const name of await fs.promises.readdir(DAILY_PUNCH_DIR)) {
+      if (!name.startsWith('punch_') || keep.has(name)) continue;
+      try {
+        await fs.promises.unlink(path.join(DAILY_PUNCH_DIR, name));
+        orphans += 1;
+      } catch { /* ignore */ }
+    }
+    if (oldPhotos.length || orphans) {
+      console.log(`🧹 [DAILY_PUNCH_SERVICE] Removed ${oldPhotos.length} old punch-in photo(s) and ${orphans} orphaned file(s).`);
+    }
+  } catch (err) {
+    console.warn('⚠️ [DAILY_PUNCH_SERVICE] Punch photo sweep failed:', err.message);
+  }
+}
+
+function startPunchPhotoSweep() {
+  if (punchPhotoSweepTimer) return;
+  purgeOldPunchInPhotos();
+  punchPhotoSweepTimer = setInterval(purgeOldPunchInPhotos, PUNCH_PHOTO_SWEEP_INTERVAL_MS);
+  if (typeof punchPhotoSweepTimer.unref === 'function') punchPhotoSweepTimer.unref();
+}
 
 // Active Admin SSE client connections for real-time live updates
 const adminSSEClients = new Set();
@@ -55,6 +112,7 @@ export async function initDailyPunchTable() {
   try {
     await pool.query(createTableSql);
     console.log('✅ [DAILY_PUNCH_SERVICE] daily_punch_in_photos table verified.');
+    startPunchPhotoSweep();
   } catch (err) {
     console.error('❌ [DAILY_PUNCH_SERVICE] Error initializing daily_punch_in_photos table:', err.message);
   }
@@ -147,38 +205,15 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
 
     const newPhotoId = userRows.length > 0 ? userRows[0].photo_id : null;
 
-    // 6. Rolling Retention: remove this employee's photo files & DB rows older than the retention window
-    if (newPhotoId) {
-      try {
-        const [oldPhotos] = await pool.query(
-          `SELECT id, image_path FROM daily_punch_in_photos 
-           WHERE user_id = ? AND id != ? AND date < DATE_SUB(?, INTERVAL ? DAY)`,
-          [userId, newPhotoId, todayDate, PUNCH_PHOTO_RETENTION_DAYS]
-        );
-
-        for (const old of oldPhotos) {
-          try {
-            if (old.image_path) {
-              const safeFilename = path.basename(old.image_path);
-              const oldFullPath = path.join(DAILY_PUNCH_DIR, safeFilename);
-              if (oldFullPath !== fullPath && fs.existsSync(oldFullPath)) {
-                await fs.promises.unlink(oldFullPath);
-              }
-            }
-          } catch (fileErr) {
-            console.warn('⚠️ [DAILY_PUNCH_SERVICE] Warning deleting previous photo file:', fileErr.message);
-          }
-        }
-
-        if (oldPhotos.length > 0) {
-          await pool.query(
-            `DELETE FROM daily_punch_in_photos WHERE id IN (?)`,
-            [oldPhotos.map(o => o.id)]
-          );
-        }
-      } catch (cleanupErr) {
-        console.warn('⚠️ [DAILY_PUNCH_SERVICE] Warning during rolling photo cleanup:', cleanupErr.message);
-      }
+    // 6. Keep only today's photo: delete this employee's photos from earlier days
+    try {
+      const [oldPhotos] = await pool.query(
+        'SELECT id, image_path FROM daily_punch_in_photos WHERE user_id = ? AND date < ?',
+        [userId, todayDate]
+      );
+      await deletePunchPhotoRows(oldPhotos);
+    } catch (cleanupErr) {
+      console.warn('⚠️ [DAILY_PUNCH_SERVICE] Warning during old photo cleanup:', cleanupErr.message);
     }
 
     return {
