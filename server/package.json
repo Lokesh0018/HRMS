@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node index.js",
+    "build": "node -e \"console.log('No server build step; frontend is prebuilt into dist/')\"",
     "dev": "node --watch-path=index.js --watch-path=config --watch-path=routes --watch-path=middleware --watch-path=services --watch-path=utils index.js",
     "db:schema": "node scripts/apply-schema.js",
     "db:seed-admin": "node scripts/seed-admin.js",
