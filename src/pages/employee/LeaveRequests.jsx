@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Calendar, Clock, FileText, Send, AlertCircle, CheckCircle2, Loader2,
   RefreshCw, Info, Wallet, CalendarPlus, History, ListChecks, Siren,
@@ -212,9 +213,62 @@ function DeadlineTile({ icon, time, label }) {
   );
 }
 
-function LeavePolicyCard({ rules }) {
-  const [open, setOpen] = useState(true);
+/** The leave terms themselves. Shared by the agreement dialog and the policy card. */
+function LeavePolicyTerms({ rules, wide = true }) {
   const late = rules?.latePolicy;
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <DeadlineTile icon={CalendarClock} time="5:00 PM, the day before" label="Last time to apply for paid leave. Paid leave can't be requested for today." />
+        <DeadlineTile icon={AlarmClock} time="9:00 AM, on the leave day" label="Paid leave not approved by then is rejected automatically." />
+      </div>
+
+      <div className={cn('grid grid-cols-1 gap-3 md:grid-cols-2', wide && 'xl:grid-cols-4')}>
+        <TermGroup icon={Wallet} iconCls="bg-brand-50 text-brand-500" title="Paid leave">
+          <Term>You earn <strong className="font-semibold text-ink">1 paid leave every month</strong>. Unused days carry forward.</Term>
+          <Term>Apply <strong className="font-semibold text-ink">by 5:00 PM the day before</strong> the leave starts.</Term>
+          <Term>If it isn't approved <strong className="font-semibold text-ink">by 9:00 AM on the leave day</strong>, it is <strong className="font-semibold text-ink">rejected automatically</strong>.</Term>
+          <Term>Days are deducted from your balance only when approved.</Term>
+        </TermGroup>
+
+        <TermGroup icon={Siren} iconCls="bg-danger-50 text-danger-600" title="Emergency leave">
+          <Term>Available only when your <strong className="font-semibold text-ink">paid balance is 0</strong>. Can be requested for today.</Term>
+          <Term><strong className="font-semibold text-ink">A supporting document is required</strong>: PDF, JPG, JPEG, PNG, DOC or DOCX, up to 5 MB.</Term>
+          <Term>Approved = <strong className="font-semibold text-ink">paid</strong>. Rejected = <strong className="font-semibold text-ink">unpaid</strong> for days you were absent.</Term>
+        </TermGroup>
+
+        <TermGroup icon={CircleSlash} iconCls="bg-muted text-ink-2" title="Unpaid leave">
+          <Term>Time off without pay. Needs approval.</Term>
+          <Term>Never uses your paid leave balance.</Term>
+          <Term>A supporting document is optional.</Term>
+        </TermGroup>
+
+        <TermGroup icon={Timer} iconCls="bg-warning-50 text-warning-700" title="Late arrivals">
+          {late && !late.enabled ? (
+            <Term>No late-arrival penalty applies to your role.</Term>
+          ) : (
+            <>
+              <Term>
+                Every <strong className="font-semibold text-ink">{late?.threshold ?? 3} late arrivals</strong> in a month ={' '}
+                <strong className="font-semibold text-ink">{penaltyLabel(late?.penaltyDays ?? 0.5)}</strong> deducted.
+              </Term>
+              <Term>The penalty uses your paid leave balance first; if none is left, it is deducted from salary.</Term>
+              <Term>{late?.carryForward ? 'Leftover late arrivals carry into the next month.' : 'The late count starts again each month.'}</Term>
+            </>
+          )}
+        </TermGroup>
+      </div>
+
+      <p className="flex items-start gap-2 text-xs leading-5 text-ink-3">
+        <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+        Sundays and company holidays are never counted as leave days. Pending requests can be withdrawn; ask HR to cancel an approved leave. All times are IST.
+      </p>
+    </div>
+  );
+}
+
+function LeavePolicyCard({ rules }) {
+  const [open, setOpen] = useState(false);
   return (
     <Card>
       <button
@@ -227,63 +281,140 @@ function LeavePolicyCard({ rules }) {
         <span className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500" aria-hidden="true"><BookOpen size={16} /></span>
           <span className="min-w-0">
-            <span className="block font-display text-[15px] font-semibold leading-6 text-ink">Leave policy</span>
-            <span className="mt-0.5 block text-[13px] leading-5 text-ink-3">Please read these terms before you apply. All times are IST.</span>
+            <span className="flex flex-wrap items-center gap-2 font-display text-[15px] font-semibold leading-6 text-ink">
+              Leave policy <Badge tone="success" dot>Agreed</Badge>
+            </span>
+            <span className="mt-0.5 block text-[13px] leading-5 text-ink-3">Tap to read the terms again.</span>
           </span>
         </span>
         {open ? <ChevronUp size={16} className="mt-2 shrink-0 text-ink-3" aria-hidden="true" /> : <ChevronDown size={16} className="mt-2 shrink-0 text-ink-3" aria-hidden="true" />}
       </button>
 
       {open && (
-        <div id="leave-policy-body" className="space-y-4 border-t border-line bg-subtle p-5 max-sm:p-4">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <DeadlineTile icon={CalendarClock} time="5:00 PM, the day before" label="Last time to apply for paid leave. Paid leave can't be requested for today." />
-            <DeadlineTile icon={AlarmClock} time="9:00 AM, on the leave day" label="Paid leave not approved by then is rejected automatically." />
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <TermGroup icon={Wallet} iconCls="bg-brand-50 text-brand-500" title="Paid leave">
-              <Term>You earn <strong className="font-semibold text-ink">1 paid leave every month</strong>. Unused days carry forward.</Term>
-              <Term>Apply <strong className="font-semibold text-ink">by 5:00 PM the day before</strong> the leave starts.</Term>
-              <Term>If it isn't approved <strong className="font-semibold text-ink">by 9:00 AM on the leave day</strong>, it is <strong className="font-semibold text-ink">rejected automatically</strong>.</Term>
-              <Term>Days are deducted from your balance only when approved.</Term>
-            </TermGroup>
-
-            <TermGroup icon={Siren} iconCls="bg-danger-50 text-danger-600" title="Emergency leave">
-              <Term>Available only when your <strong className="font-semibold text-ink">paid balance is 0</strong>. Can be requested for today.</Term>
-              <Term><strong className="font-semibold text-ink">A supporting document is required</strong>: PDF, JPG, JPEG, PNG, DOC or DOCX, up to 5 MB.</Term>
-              <Term>Approved = <strong className="font-semibold text-ink">paid</strong>. Rejected = <strong className="font-semibold text-ink">unpaid</strong> for days you were absent.</Term>
-            </TermGroup>
-
-            <TermGroup icon={CircleSlash} iconCls="bg-muted text-ink-2" title="Unpaid leave">
-              <Term>Time off without pay. Needs approval.</Term>
-              <Term>Never uses your paid leave balance.</Term>
-              <Term>A supporting document is optional.</Term>
-            </TermGroup>
-
-            <TermGroup icon={Timer} iconCls="bg-warning-50 text-warning-700" title="Late arrivals">
-              {late && !late.enabled ? (
-                <Term>No late-arrival penalty applies to your role.</Term>
-              ) : (
-                <>
-                  <Term>
-                    Every <strong className="font-semibold text-ink">{late?.threshold ?? 3} late arrivals</strong> in a month ={' '}
-                    <strong className="font-semibold text-ink">{penaltyLabel(late?.penaltyDays ?? 0.5)}</strong> deducted.
-                  </Term>
-                  <Term>The penalty uses your paid leave balance first; if none is left, it is deducted from salary.</Term>
-                  <Term>{late?.carryForward ? 'Leftover late arrivals carry into the next month.' : 'The late count starts again each month.'}</Term>
-                </>
-              )}
-            </TermGroup>
-          </div>
-
-          <p className="flex items-start gap-2 text-xs leading-5 text-ink-3">
-            <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-            Sundays and company holidays are never counted as leave days. Pending requests can be withdrawn; ask HR to cancel an approved leave.
-          </p>
+        <div id="leave-policy-body" className="border-t border-line bg-subtle p-5 max-sm:p-4">
+          <LeavePolicyTerms rules={rules} />
         </div>
       )}
     </Card>
+  );
+}
+
+/**
+ * Required agreement shown every time the leave page opens. The page behind stays
+ * inert until the employee ticks the box and agrees. Escape / backdrop do not dismiss it.
+ */
+function LeaveAgreementDialog({ rules, onAgree, onLeave }) {
+  const [checked, setChecked] = useState(false);
+  const panelRef = useRef(null);
+  const scrollRef = useRef(null);
+  const [scrolledToEnd, setScrolledToEnd] = useState(false);
+
+  // Lock background scroll and move focus into the dialog
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panelRef.current?.focus();
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  // Short screens: tell the user there is more to read below
+  const checkScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (el) setScrolledToEnd(el.scrollTop + el.clientHeight >= el.scrollHeight - 8);
+  }, []);
+  useEffect(() => {
+    checkScroll();
+    window.addEventListener('resize', checkScroll);
+    return () => window.removeEventListener('resize', checkScroll);
+  }, [checkScroll]);
+
+  // Keep keyboard focus inside the dialog; Escape is intentionally ignored (agreement is required)
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); return; }
+    if (e.key !== 'Tab') return;
+    const items = panelRef.current?.querySelectorAll('button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])');
+    if (!items?.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/60 backdrop-blur-[2px] sm:items-center sm:p-4">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="leave-agree-title"
+        aria-describedby="leave-agree-desc"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        className="shm-menu flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop outline-none sm:max-w-[760px] sm:rounded-card"
+      >
+        {/* Header */}
+        <div className="relative border-b border-line bg-gradient-to-br from-brand-50 via-surface to-surface px-6 pb-5 pt-6 max-sm:px-4 max-sm:pt-5">
+          <div className="flex items-start gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-500 text-white shadow-card" aria-hidden="true">
+              <BookOpen size={20} />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 id="leave-agree-title" className="font-display text-lg font-semibold leading-7 text-ink sm:text-xl">Leave policy</h2>
+                <Badge tone="warning">Agreement required</Badge>
+              </div>
+              <p id="leave-agree-desc" className="mt-1 text-[13px] leading-5 text-ink-2 sm:text-sm">
+                Please read these terms carefully. You need to agree before you can view or apply for leave.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Terms */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div ref={scrollRef} onScroll={checkScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-subtle px-6 py-5 max-sm:px-4">
+            <LeavePolicyTerms rules={rules} wide={false} />
+          </div>
+          {!scrolledToEnd && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-14 items-end justify-center bg-gradient-to-t from-subtle to-transparent pb-2">
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-3 shadow-card">
+                <ChevronDown size={13} aria-hidden="true" /> Scroll to read all terms
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Agreement */}
+        <div className="space-y-3 border-t border-line bg-surface px-6 py-4 max-sm:px-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <label
+            htmlFor="leave-agree-check"
+            className={cn(
+              'flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-3 transition-colors duration-150',
+              checked ? 'border-brand-300 bg-brand-50/60' : 'border-line hover:border-line-strong hover:bg-subtle'
+            )}
+          >
+            <input
+              id="leave-agree-check"
+              type="checkbox"
+              checked={checked}
+              onChange={(e) => setChecked(e.target.checked)}
+              className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-brand-500"
+            />
+            <span className="text-sm leading-6 text-ink">
+              I have read and agree to the leave policy, including the <strong className="font-semibold">5:00 PM application deadline</strong>, the{' '}
+              <strong className="font-semibold">9:00 AM auto-rejection</strong> and the <strong className="font-semibold">late-arrival penalty</strong>.
+            </span>
+          </label>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+            <Button variant="secondary" icon={Undo2} onClick={onLeave} className="h-11 sm:h-10">Go back</Button>
+            <Button icon={CheckCircle2} disabled={!checked} onClick={onAgree} className="h-11 sm:h-10">
+              Agree &amp; continue
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 
@@ -294,6 +425,9 @@ const reqTo = (r) => r.final_to_date || r.requested_to_date;
 
 export default function LeaveRequests() {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  // Terms must be accepted every time the page is opened
+  const [agreed, setAgreed] = useState(false);
 
   const [listTab, setListTab] = useState('active');
   const [activeRequests, setActiveRequests] = useState([]);
@@ -565,7 +699,19 @@ export default function LeaveRequests() {
     );
 
   return (
-    <div className="flex flex-col gap-6">
+    <>
+    {!agreed && (
+      <LeaveAgreementDialog
+        rules={balance?.rules}
+        onAgree={() => setAgreed(true)}
+        onLeave={() => navigate('/')}
+      />
+    )}
+    <div
+      className={cn('flex flex-col gap-6 transition-[filter] duration-200', !agreed && 'pointer-events-none select-none blur-[3px]')}
+      inert={!agreed}
+      aria-hidden={!agreed || undefined}
+    >
 
       <PageHeader
         eyebrow="Leave management"
@@ -890,5 +1036,6 @@ export default function LeaveRequests() {
         />
       )}
     </div>
+    </>
   );
 }
