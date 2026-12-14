@@ -1,5 +1,6 @@
 import express from 'express';
 import pool from '../config/db.js';
+import { isSystemAdministrator } from '../services/auditLogService.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { requireRoles } from '../middleware/role.js';
 import { emitToAll } from '../services/websocketService.js';
@@ -166,12 +167,14 @@ router.put('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
       [configName, lat, lng, radius, active, req.user.id]
     );
 
-    // 2. Insert exact newly saved configuration into history log
-    await pool.query(
-      `INSERT INTO geo_config_history (name, latitude, longitude, radius_meters, is_active, changed_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, NOW())`,
-      [configName, lat, lng, radius, active, req.user.id]
-    );
+    // 2. Insert exact newly saved configuration into history log (not recorded for the System Administrator)
+    if (!isSystemAdministrator(req.user)) {
+      await pool.query(
+        `INSERT INTO geo_config_history (name, latitude, longitude, radius_meters, is_active, changed_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+        [configName, lat, lng, radius, active, req.user.id]
+      );
+    }
 
     // 3. Fetch canonical persisted record to return exact stored values
     const [savedRows] = await pool.query(

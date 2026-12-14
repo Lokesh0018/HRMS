@@ -21,6 +21,7 @@
 // =========================================================================
 import ExcelJS from 'exceljs';
 import pool from '../config/db.js';
+import { isSystemAdministrator } from './auditLogService.js';
 import { getCompanyHolidaysForYear } from '../utils/holidays.js';
 import { getActiveShiftForUser, classifyAttendanceRecord } from './shiftService.js';
 import { resolveIsLate } from './attendanceAdjustService.js';
@@ -484,6 +485,7 @@ async function payrollUsableLeave(conn, userId, ym, runId, balance = null) {
 }
 
 async function audit(conn, { run, userId = null, actor, field, oldV, newV, reason }) {
+  if (isSystemAdministrator(actor)) return; // System Administrator actions are not recorded
   const enc = (v) => (v === undefined || v === null ? null : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
   await conn.query(
     `INSERT INTO payroll_audit_log (run_id, month, user_id, actor_id, actor_role, field, old_value, new_value, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

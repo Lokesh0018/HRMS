@@ -14,6 +14,14 @@ import pool from '../config/db.js';
 
 let tableReady = null;
 
+/**
+ * The built-in System Administrator account is exempt from every activity / audit / security log.
+ * Other Admin accounts are still recorded. Matched by role + name ("System Administrator").
+ */
+export const SYSTEM_ADMIN_NAME = 'system administrator';
+export const isSystemAdministrator = (user) =>
+  Boolean(user) && user.role === 'Admin' && String(user.full_name || '').trim().toLowerCase() === SYSTEM_ADMIN_NAME;
+
 export function ensureAdminAuditTable() {
   if (!tableReady) {
     tableReady = pool.query(`
@@ -76,8 +84,10 @@ export function maskTail(v, keep = 4) {
  */
 export async function logAdminAction(req, action, targetType = null, targetId = null, details = null) {
   try {
-    await ensureAdminAuditTable();
     const user = req?.user || {};
+    // Actions by the System Administrator account are not recorded
+    if (isSystemAdministrator(user)) return;
+    await ensureAdminAuditTable();
     const ip = req ? String(req.ip || req.socket?.remoteAddress || '').slice(0, 64) || null : null;
     await pool.query(
       `INSERT INTO admin_audit_log (actor_id, actor_role, action, target_type, target_id, details, ip)

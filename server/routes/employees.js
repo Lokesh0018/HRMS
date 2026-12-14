@@ -20,7 +20,7 @@ import {
 import { sendOnboardingEmail, sendAdminOnboardingNotificationEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import { emitToRoles, emitToUser } from '../services/websocketService.js';
-import { logAdminAction, maskTail } from '../services/auditLogService.js';
+import { logAdminAction, maskTail, isSystemAdministrator } from '../services/auditLogService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -688,11 +688,13 @@ router.post('/generate-override/:id', authenticateToken, requireRoles(['Admin', 
       [code, userId]
     );
 
-    // Save to lockout_logs
-    await pool.query(
-      `INSERT INTO lockout_logs (user_id, generated_code, reason) VALUES (?, ?, ?)`,
-      [userId, code, `Manual Override Code issued by ${req.user.role} (${req.user.id})`]
-    );
+    // Save to lockout_logs (codes issued by the System Administrator are not recorded)
+    if (!isSystemAdministrator(req.user)) {
+      await pool.query(
+        `INSERT INTO lockout_logs (user_id, generated_code, reason) VALUES (?, ?, ?)`,
+        [userId, code, `Manual Override Code issued by ${req.user.role} (${req.user.id})`]
+      );
+    }
 
     // Audit who issued an override (never the code itself)
     await logAdminAction(req, 'employee.override_issued', 'user', userId, {

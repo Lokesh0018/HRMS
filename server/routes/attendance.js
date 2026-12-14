@@ -27,7 +27,7 @@ import {
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../config/index.js';
 import { emitToRoles, emitToUser, emitToAll } from '../services/websocketService.js';
-import { logAdminAction } from '../services/auditLogService.js';
+import { logAdminAction, isSystemAdministrator } from '../services/auditLogService.js';
 import { ensureAttendanceAdjustColumns, resolveIsLate } from '../services/attendanceAdjustService.js';
 import { refreshPayrollFor } from '../services/payrollService.js';
 import { buildAttendanceWorkbook, groupRequestsByDate } from '../services/attendanceExportService.js';
@@ -177,6 +177,11 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
     );
     const currentUser = userRows[0] || {};
     const isWorkFromHome = isUserWorkFromHome(currentUser.work_mode);
+
+    // The System Administrator account has no attendance: nothing is recorded (no punch, photo, location or alert)
+    if (isSystemAdministrator(currentUser)) {
+      return res.status(403).json({ error: 'Attendance is not recorded for the System Administrator.', code: 'ADMIN_NO_ATTENDANCE' });
+    }
 
     // Holidays: no punch-in on Sundays or Admin-marked company holidays
     if (currentUser.role !== 'Admin') {
@@ -761,6 +766,10 @@ router.post('/check-out', authenticateToken, punchLimiter, async (req, res) => {
       [userId]
     );
     const currentUser = userRows[0] || {};
+
+    if (isSystemAdministrator(currentUser)) {
+      return res.status(403).json({ error: 'Attendance is not recorded for the System Administrator.', code: 'ADMIN_NO_ATTENDANCE' });
+    }
 
     // 1. Device Security Verification on checkout (Staff, Intern & Accountant ONLY - SKIP FOR HR & ADMIN)
     const isDeviceRestrictedRole = currentUser.role === 'Staff' || currentUser.role === 'Intern' || currentUser.role === 'Accountant';
