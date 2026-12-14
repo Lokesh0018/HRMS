@@ -256,7 +256,7 @@ function EmployeeLeaveDrawer({ emp, onClose, onOpenLeave }) {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {[
               ['Available', s.available], ['This month', s.currentMonthAllocation], ['Carried forward', s.carriedForward], ['Total allocated', s.totalAllocated],
-              ['Paid used', s.paidUsed], ['Unpaid days', s.unpaidDays], ['Emergency', s.emergency?.total], ['Emergency pending', s.emergency?.pending]
+              ['Paid used', s.paidUsed], ['Used by payroll', s.payrollUsed ?? 0], ['Unpaid days', s.unpaidDays], ['Emergency', s.emergency?.total], ['Emergency pending', s.emergency?.pending]
             ].map(([l, v]) => (
               <div key={l} className="rounded-lg border border-line bg-subtle px-3.5 py-3">
                 <p className="text-xs font-medium text-ink-3">{l}</p>

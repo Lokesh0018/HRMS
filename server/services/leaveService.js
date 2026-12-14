@@ -297,7 +297,8 @@ export async function getBalanceSummary(userId) {
   const [[used]] = await pool.query(
     `SELECT COALESCE(-SUM(CASE WHEN txn_type='DEDUCTION' THEN days END),0) AS deducted,
             COALESCE(SUM(CASE WHEN txn_type='RESTORE' THEN days END),0) AS restored,
-            COALESCE(SUM(CASE WHEN txn_type='ADJUSTMENT' THEN days END),0) AS adjusted
+            COALESCE(SUM(CASE WHEN txn_type='ADJUSTMENT' THEN days END),0) AS adjusted,
+            COALESCE(-SUM(CASE WHEN txn_type IN ('PAYROLL_USE','PAYROLL_RESTORE') THEN days END),0) AS payroll
      FROM leave_transactions WHERE user_id = ?`, [userId]);
   const [[emer]] = await pool.query(
     `SELECT COUNT(*) AS total,
@@ -313,7 +314,9 @@ export async function getBalanceSummary(userId) {
     currentMonthAllocation: Number(alloc?.days || 0),
     carriedForward: Number(alloc?.carried_in ?? Math.max(0, Number(bal?.available_days || 0) - Number(alloc?.days || 0))),
     totalAllocated: Number(bal?.total_allocated || 0),
-    paidUsed: Number(used.deducted) - Number(used.restored),
+    // Approved leave requests plus paid leave payroll used to cover absences / late penalties
+    paidUsed: Number(used.deducted) - Number(used.restored) + Math.max(0, Number(used.payroll)),
+    payrollUsed: Math.max(0, Number(used.payroll)),
     adjustments: Number(used.adjusted),
     emergency: {
       total: Number(emer.total || 0), pending: Number(emer.pending || 0),

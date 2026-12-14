@@ -461,9 +461,26 @@ async function carryInFor(userId, ym) {
   return row ? Number(row.late_carry_out) : 0;
 }
 
-async function leaveAvailable(userId) {
-  const [[b]] = await pool.query('SELECT available_days FROM leave_balances WHERE user_id = ?', [userId]);
-  return Number(b?.available_days || 0);
+/** Paid leave allocated for months after `ym` (leave earned later can't cover an earlier month). */
+async function allocatedAfter(conn, userId, ym) {
+  const [[r]] = await conn.query(
+    'SELECT COALESCE(SUM(days),0) d FROM leave_allocations WHERE user_id = ? AND alloc_month > ?', [userId, ym]);
+  return Number(r?.d || 0);
+}
+
+/**
+ * Paid leave a payroll for `ym` may use: the current balance plus what this run already holds,
+ * minus leave allocated for later months. Without the cap, November payroll generated in December
+ * would spend December's fresh allocation on November absences.
+ */
+async function payrollUsableLeave(conn, userId, ym, runId, balance = null) {
+  let bal = balance;
+  if (bal === null) {
+    const [[b]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ?', [userId]);
+    bal = Number(b?.available_days || 0);
+  }
+  const pool_ = Number(bal) + await runLeaveHeld(conn, runId, userId);
+  return Math.max(0, pool_ - await allocatedAfter(conn, userId, ym));
 }
 
 async function audit(conn, { run, userId = null, actor, field, oldV, newV, reason }) {
@@ -509,7 +526,8 @@ async function buildItem(emp, ym, policy, holidaysMap, overrides = {}, runId = n
   const attendance = await computeAttendance(emp, ym, holidaysMap);
   const structure = structSnapshot(emp);
   // Leave this payroll already holds for the employee counts as available to it (avoids double use on regenerate)
-  const available = (await leaveAvailable(emp.id)) + (await runLeaveHeld(pool, runId, emp.id));
+  // (leave allocated for later months is excluded)
+  const available = await payrollUsableLeave(pool, emp.id, ym, runId);
   const carry = await carryInFor(emp.id, ym);
   const base = { employee: empSnapshot(emp), structure, attendance, policy, leaveAvailable: available, carryIn: carry };
   const calculated = calculatePayroll(base);
@@ -807,7 +825,7 @@ export async function updateItem({ ym, userId, changes, reason, remarks, actor }
       await conn.query('INSERT IGNORE INTO leave_balances (user_id) VALUES (?)', [userId]);
       [[balRow]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ? FOR UPDATE', [userId]);
     }
-    const freshAvailable = Number(balRow?.available_days || 0) + await runLeaveHeld(conn, run.id, userId);
+    const freshAvailable = await payrollUsableLeave(conn, userId, ym, run.id, Number(balRow?.available_days || 0));
     const result = calculatePayroll({ employee, structure, attendance, policy, leaveAvailable: freshAvailable, carryIn: calculated.lateCarryIn, overrides });
     if (structure.configured === false) result.paidLeaveUsed = 0; // P2: no structure, no leave taken
     if (result.paidLeaveUsed > freshAvailable) { await conn.rollback(); return { error: `Paid leave used can't exceed the ${freshAvailable} day(s) available.`, code: 400 }; }

@@ -747,7 +747,9 @@ export default function LeaveRequests() {
           <StatCard label="Available paid leaves" value={summary.available ?? 0} icon={Wallet} tone="navy" className="border-brand-200 ring-1 ring-brand-100" footer={`As of ${formatMonth(summary.month)}`} />
           <StatCard label="This month" value={summary.currentMonthAllocation ?? 0} icon={CalendarPlus} tone="success" footer="Allocated this month" />
           <StatCard label="Carried forward" value={summary.carriedForward ?? 0} icon={History} tone="brand" footer="From earlier months" />
-          <StatCard label="Paid leaves used" value={summary.paidUsed ?? 0} icon={CheckCircle2} tone="neutral" footer={`Of ${summary.totalAllocated ?? 0} allocated in total`}
+          <StatCard label="Paid leaves used" value={summary.paidUsed ?? 0} icon={CheckCircle2} tone="neutral" footer={Number(summary.payrollUsed) > 0
+              ? `Of ${summary.totalAllocated ?? 0} allocated · ${summary.payrollUsed} for absences / lates`
+              : `Of ${summary.totalAllocated ?? 0} allocated in total`}
             chart={Number(summary.totalAllocated) > 0 ? <Meter value={Number(summary.paidUsed) || 0} max={Number(summary.totalAllocated)} label="Paid leaves used of total allocated" /> : null} />
           <StatCard label="Emergency requests" value={emergency.total ?? 0} icon={Siren} tone="danger" footer={`${emergency.pending ?? 0} pending · ${emergency.approved ?? 0} approved · ${emergency.rejected ?? 0} rejected`} />
           <StatCard label="Unpaid leaves" value={summary.unpaidDays ?? 0} icon={CircleSlash} tone="neutral" footer="Days marked unpaid" />
