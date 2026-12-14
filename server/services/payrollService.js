@@ -354,7 +354,8 @@ export function calculatePayroll({ employee, structure, attendance, policy, leav
   const deductible = attendance.absentDays + penaltyDays + halfDayDays;
   const available = Math.max(0, Number(leaveAvailable) || 0);
   const autoPL = Math.min(deductible, available);
-  const paidLeaveUsed = has('paidLeaveUsed') ? Number(ov.paidLeaveUsed) : autoPL;
+  // A manual value can't take more leave than is available to this payroll
+  const paidLeaveUsed = has('paidLeaveUsed') ? Math.min(Number(ov.paidLeaveUsed), available) : autoPL;
   const autoUnpaid = Math.max(0, deductible - paidLeaveUsed) + attendance.unpaidLeaveDays;
   const unpaidDays = has('unpaidDays') ? Number(ov.unpaidDays) : autoUnpaid;
 
@@ -475,6 +476,9 @@ async function allocatedAfter(conn, userId, ym) {
  * would spend December's fresh allocation on November absences.
  */
 async function payrollUsableLeave(conn, userId, ym, runId, balance = null) {
+  // A month that isn't over yet never takes paid leave: employees can still apply for it.
+  // Absences are covered by leave only when the month's payroll is generated after it ends.
+  if (ym >= istTodayStr().slice(0, 7)) return 0;
   let bal = balance;
   if (bal === null) {
     const [[b]] = await conn.query('SELECT available_days FROM leave_balances WHERE user_id = ?', [userId]);
@@ -677,6 +681,50 @@ export async function releasePayrollLeave(userId, fromStr, toStr, actor) {
       await conn.commit();
     } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
   }
+}
+
+const SYSTEM_ACTOR = { id: null, role: 'System', full_name: 'System' };
+
+/**
+ * Give employees back paid leave that payroll runs hold beyond what the rules allow
+ * (a month that isn't over takes none; a past month only leave allocated up to that month).
+ * Each affected employee/month is recalculated, which returns the excess to the balance.
+ * Idempotent: once in line, nothing is held in excess and this does nothing.
+ */
+export async function reconcilePayrollLeaveHolds() {
+  await ensurePayrollSchema();
+  const [holds] = await pool.query(
+    `SELECT r.id AS run_id, r.month, t.user_id, -SUM(t.days) AS held
+       FROM payroll_runs r
+       JOIN leave_transactions t ON t.dedupe_key LIKE CONCAT('PAY:', r.id, ':%')
+      GROUP BY r.id, r.month, t.user_id
+     HAVING held > 0
+      ORDER BY r.month`);
+  const fixed = [];
+  for (const h of holds) {
+    try {
+      const allowed = await payrollUsableLeave(pool, h.user_id, h.month, h.run_id);
+      if (Number(h.held) <= allowed) continue;
+      const out = await generatePayroll({ ym: h.month, actor: SYSTEM_ACTOR, userIds: [h.user_id] });
+      if (out.ok) fixed.push(`${h.user_id}@${h.month}`);
+      else {
+        // Employee no longer eligible for that month (e.g. removed): just hand the leave back
+        const conn = await pool.getConnection();
+        try {
+          await conn.beginTransaction();
+          const [[run]] = await conn.query('SELECT * FROM payroll_runs WHERE id = ? FOR UPDATE', [h.run_id]);
+          await syncPayrollLeave(conn, run, h.user_id, 0, SYSTEM_ACTOR);
+          await conn.query('UPDATE payroll_items SET paid_leave_used = 0 WHERE run_id = ? AND user_id = ?', [h.run_id, h.user_id]);
+          await conn.commit();
+          fixed.push(`${h.user_id}@${h.month}(released)`);
+        } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
+      }
+    } catch (err) {
+      console.error(`[PAYROLL] leave reconcile failed for ${h.user_id} ${h.month}:`, err.message);
+    }
+  }
+  if (fixed.length) console.log(`[PAYROLL] Returned paid leave held by payroll: ${fixed.join(', ')}`);
+  return { checked: holds.length, fixed: fixed.length };
 }
 
 /** Recalculate this employee's payroll in every already-generated month the dates touch. */

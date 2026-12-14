@@ -34,6 +34,7 @@ import { checkAndSendBirthdayGreetings } from './services/birthdayService.js';
 import { initFaceRecognitionEngine } from './services/nodeFaceRecognitionService.js';
 import { checkAndDispatchPendingOnboardingReminders } from './services/onboardingReminderService.js';
 import { runMonthlyAllocation } from './services/leaveService.js';
+import { reconcilePayrollLeaveHolds } from './services/payrollService.js';
 import { scheduleJob, getSchedulerStatus, stopAllJobs } from './services/scheduler.js';
 import { initDailyPunchTable } from './services/dailyPunchPhotoService.js';
 import { prepareUploadStorage, checkStoredFileKeysOnBoot } from './services/fileSecurityService.js';
@@ -415,7 +416,9 @@ const server = app.listen(PORT, HOST, async () => {
   scheduleJob({ task: 'onboarding_reminders', intervalMs: 60 * 60 * 1000, initialDelayMs: 10000, fn: checkAndDispatchPendingOnboardingReminders });
   scheduleJob({ task: 'birthday_greetings', intervalMs: 12 * 60 * 60 * 1000, initialDelayMs: 3000, fn: checkAndSendBirthdayGreetings });
   scheduleJob({ task: 'leave_auto_reject', intervalMs: 5 * 60 * 1000, initialDelayMs: 8000, fn: runLeaveAutoRejectJob });
-  console.log('✅ [SCHEDULER] Background jobs registered: leave_allocation (6h), onboarding_reminders (1h), birthday_greetings (12h), leave_auto_reject (5m)');
+  // After allocation (4s): give back paid leave payroll holds beyond the rules (current month / later months' leave)
+  scheduleJob({ task: 'payroll_leave_reconcile', intervalMs: 6 * 60 * 60 * 1000, initialDelayMs: 20000, fn: reconcilePayrollLeaveHolds });
+  console.log('✅ [SCHEDULER] Background jobs registered: leave_allocation (6h), onboarding_reminders (1h), birthday_greetings (12h), leave_auto_reject (5m), payroll_leave_reconcile (6h)');
 });
 
 // Graceful Shutdown for Hostinger / PM2 / Passenger Lifecycle
