@@ -23,6 +23,7 @@ import pushRoutes from './routes/push.js';
 import profileRoutes from './routes/profile.js';
 import careerRoutes from './routes/careers.js';
 import requestRoutes, { runLeaveAutoRejectJob } from './routes/requests.js';
+import downloadRoutes from './routes/downloads.js';
 import biometricsRoutes from './routes/biometrics.js';
 import shiftRoutes from './routes/shifts.js';
 
@@ -260,6 +261,7 @@ app.use('/api/push', pushRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/careers', careerRoutes);
 app.use('/api/requests', requestRoutes);
+app.use('/api/downloads', downloadRoutes);
 app.use('/api/biometrics', biometricsRoutes);
 app.use('/api/shifts', shiftRoutes);
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getDeviceFingerprint } from './deviceFingerprint';
+import { saveBlob } from './saveFile';
 
 // In-memory runtime cache for authorized image blob URLs (URL -> ObjectURL)
 const imageBlobCache = new Map();
@@ -72,20 +73,7 @@ export async function fetchProtectedBlob(fileUrl) {
  */
 export async function downloadProtectedFile(fileUrl, fallbackFilename = 'document') {
   const { blob, filename } = await fetchProtectedBlob(fileUrl);
-  const blobUrl = URL.createObjectURL(blob);
-  
-  const finalFilename = filename || fallbackFilename || 'document';
-  const a = document.createElement('a');
-  a.href = blobUrl;
-  a.download = finalFilename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-
-  // Revoke object URL after download trigger
-  setTimeout(() => {
-    URL.revokeObjectURL(blobUrl);
-  }, 1000);
+  await saveBlob(blob, filename || fallbackFilename || 'document');
 }
 
 /**

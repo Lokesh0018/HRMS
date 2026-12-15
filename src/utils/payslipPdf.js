@@ -1,3 +1,5 @@
+import { saveBlob } from './saveFile';
+
 /**
  * Generates an official, high-fidelity payslip PDF matching the reference branding header & footer.
  * The jsPDF engine (~150 KB) is imported on demand so it never ships in the initial bundle —
@@ -394,6 +396,6 @@ export async function generateOfficialPayslipPDF({ employee, payslip, monthYear 
     renderFooter();
   }
 
-  // Save PDF
-  doc.save(`Payslip_${emp.employee_id || 'EMP'}_${targetMonth}.pdf`);
+  // Save PDF (doc.save() uses a blob link the mobile app's WebView ignores; saveBlob handles both)
+  await saveBlob(doc.output('blob'), `Payslip_${emp.employee_id || 'EMP'}_${targetMonth}.pdf`);
 }

@@ -10,7 +10,7 @@ import { useRealtimeEvent } from '../../context/WebSocketContext';
 import { generateOfficialPayslipPDF } from '../../utils/payslipPdf';
 import {
   PageHeader, Card, CardHeader, StatCard, Button, Badge, EmptyState, Skeleton,
-  Table, THead, TH, TR, TD, FIELD, Meter, CountUp, cn
+  Table, THead, TH, TR, TD, FIELD, Meter, CountUp, cn, notify
 } from '../../components/ui';
 
 // ---------- module-level presentation helpers ----------
@@ -136,13 +136,22 @@ export default function Pay() {
     }
   };
 
+  const [downloading, setDownloading] = useState(false);
   const downloadPDF = async () => {
-    if (!payslip) return;
-    await generateOfficialPayslipPDF({
-      employee: profile,
-      payslip,
-      monthYear: selectedMonth
-    });
+    if (!payslip || downloading) return;
+    setDownloading(true);
+    try {
+      await generateOfficialPayslipPDF({
+        employee: profile,
+        payslip,
+        monthYear: selectedMonth
+      });
+    } catch (err) {
+      console.error('Payslip PDF download failed:', err);
+      notify('error', 'Download failed', err?.message || 'Could not download the payslip. Please try again.');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const customItems = getCustomItems(payslip);
@@ -169,8 +178,8 @@ export default function Pay() {
               className={cn(FIELD.input, 'h-11 w-full cursor-pointer font-medium sm:h-10 sm:w-auto')}
             />
             {payslip && (
-              <Button icon={Download} onClick={downloadPDF} className="h-11 w-full sm:h-10 sm:w-auto">
-                Download PDF
+              <Button icon={Download} onClick={downloadPDF} loading={downloading} className="h-11 w-full sm:h-10 sm:w-auto">
+                {downloading ? 'Preparing PDF…' : 'Download PDF'}
               </Button>
             )}
           </>
