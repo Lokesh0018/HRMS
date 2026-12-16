@@ -756,6 +756,10 @@ export default function Attendance() {
     if (user?.role === 'Admin') {
       return { canPunchIn: true, statusText: 'On Time (Admin Bypass)', badgeColor: 'bg-emerald-100 text-emerald-800' };
     }
+    // Admin-approved Field Visit today: always On Time, no Late Punch-In request needed
+    if (todayFieldVisit?.status === 'Approved') {
+      return { canPunchIn: true, statusText: 'On Time (Approved Field Visit)', badgeColor: 'bg-emerald-100 text-emerald-800', approved: true };
+    }
 
     const istParts = getIstDateParts(currentTime);
     const hours = istParts.hour;
@@ -847,7 +851,7 @@ export default function Attendance() {
         cutoffTimeStr
       };
     }
-  }, [currentTime, todayRequests, user, myShift]);
+  }, [currentTime, todayRequests, user, myShift, todayFieldVisit]);
 
   // -------------------------------------------------------------
   // Check-Out Shift Duration / 8-Hour Rule Logic

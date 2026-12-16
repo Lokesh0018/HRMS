@@ -620,7 +620,24 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
 
       // 4. Punch-In Timing Rules (Respects Assigned Shift's configurable timing policy or default schedule)
 
-      if (currentUser.role !== 'Admin') {
+      // An Admin-approved Field Visit for today means the employee is working at the client:
+      // always On Time, no Late Punch-In request needed (even after the cut-off).
+      let hasApprovedFieldVisitToday = Boolean(approvedFieldVisit);
+      if (!hasApprovedFieldVisitToday && currentUser.role !== 'Admin') {
+        try {
+          const [[fv]] = await pool.query(
+            "SELECT id FROM field_visit_requests WHERE user_id = ? AND DATE(date) = ? AND status = 'Approved' LIMIT 1",
+            [userId, todayStr]
+          );
+          hasApprovedFieldVisitToday = Boolean(fv);
+        } catch (fvErr) {
+          console.warn('Field visit on-time check notice:', fvErr.message);
+        }
+      }
+
+      if (currentUser.role !== 'Admin' && hasApprovedFieldVisitToday) {
+        attendanceStatus = 'Present'; // On Time (approved field visit)
+      } else if (currentUser.role !== 'Admin') {
         const activeShift = await getActiveShiftForUser(userId, todayStr);
         const evalResult = classifyAttendanceRecord(new Date(), activeShift, todayStr);
 
@@ -655,12 +672,14 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
 
       const attendanceNotes = approvedFieldVisit ? `Field Visit: ${approvedFieldVisit.client_name}` : null;
 
+      // status_override = 1 pins the field-visit "On Time" status so shift rules (calendar, payroll) don't re-mark it Late
       [result] = await pool.query(
-        `INSERT INTO attendance 
-         (user_id, date, check_in_time, device_fingerprint, ip_address, latitude, longitude, distance_from_office, status, notes)
-         VALUES (?, ?, COALESCE(?, NOW()), ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO attendance
+         (user_id, date, check_in_time, device_fingerprint, ip_address, latitude, longitude, distance_from_office, status, notes, status_override)
+         VALUES (?, ?, COALESCE(?, NOW()), ?, ?, ?, ?, ?, ?, ?, ?)`,
         [userId, todayStr, lateRequestRaisedAt, clientDevice, clientIp, lat, lng, distanceMeters, attendanceStatus,
-         lateRequestRaisedAt ? [attendanceNotes, 'Check-in time taken from approved late punch-in request'].filter(Boolean).join(' · ') : attendanceNotes]
+         lateRequestRaisedAt ? [attendanceNotes, 'Check-in time taken from approved late punch-in request'].filter(Boolean).join(' · ') : attendanceNotes,
+         hasApprovedFieldVisitToday ? 1 : 0]
       );
 
       // If an approved late request was used, mark it Completed
