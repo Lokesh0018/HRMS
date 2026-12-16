@@ -622,14 +622,22 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
 
       // An Admin-approved Field Visit for today means the employee is working at the client:
       // always On Time, no Late Punch-In request needed (even after the cut-off).
+      // Working time counts from when the field visit request was raised.
       let hasApprovedFieldVisitToday = Boolean(approvedFieldVisit);
-      if (!hasApprovedFieldVisitToday && currentUser.role !== 'Admin') {
+      let fieldVisitRaisedAt = null;
+      if (currentUser.role !== 'Admin') {
         try {
           const [[fv]] = await pool.query(
-            "SELECT id FROM field_visit_requests WHERE user_id = ? AND DATE(date) = ? AND status = 'Approved' LIMIT 1",
-            [userId, todayStr]
+            `SELECT id, created_at FROM field_visit_requests
+             WHERE user_id = ? AND DATE(date) = ? AND status = 'Approved'
+             ORDER BY (id = ?) DESC, created_at ASC LIMIT 1`,
+            [userId, todayStr, approvedFieldVisit?.id || 0]
           );
-          hasApprovedFieldVisitToday = Boolean(fv);
+          if (fv) {
+            hasApprovedFieldVisitToday = true;
+            // Never later than now (guards against clock skew)
+            if (fv.created_at && new Date(fv.created_at) <= new Date()) fieldVisitRaisedAt = fv.created_at;
+          }
         } catch (fvErr) {
           console.warn('Field visit on-time check notice:', fvErr.message);
         }
@@ -637,6 +645,7 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
 
       if (currentUser.role !== 'Admin' && hasApprovedFieldVisitToday) {
         attendanceStatus = 'Present'; // On Time (approved field visit)
+        lateRequestRaisedAt = fieldVisitRaisedAt; // check-in time = when the field visit request was raised
       } else if (currentUser.role !== 'Admin') {
         const activeShift = await getActiveShiftForUser(userId, todayStr);
         const evalResult = classifyAttendanceRecord(new Date(), activeShift, todayStr);
@@ -678,7 +687,11 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
          (user_id, date, check_in_time, device_fingerprint, ip_address, latitude, longitude, distance_from_office, status, notes, status_override)
          VALUES (?, ?, COALESCE(?, NOW()), ?, ?, ?, ?, ?, ?, ?, ?)`,
         [userId, todayStr, lateRequestRaisedAt, clientDevice, clientIp, lat, lng, distanceMeters, attendanceStatus,
-         lateRequestRaisedAt ? [attendanceNotes, 'Check-in time taken from approved late punch-in request'].filter(Boolean).join(' · ') : attendanceNotes,
+         lateRequestRaisedAt
+           ? [attendanceNotes, hasApprovedFieldVisitToday
+               ? 'Check-in time taken from when the field visit request was raised'
+               : 'Check-in time taken from approved late punch-in request'].filter(Boolean).join(' · ')
+           : attendanceNotes,
          hasApprovedFieldVisitToday ? 1 : 0]
       );
 
@@ -744,8 +757,8 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
         daily_punch_in_photo_url: punchPhotoUrl
       });
       emitToUser(userId, 'attendance:punch-in', {
-        check_in_time: new Date().toISOString(),
-        punch_in_time: new Date().toISOString(),
+        check_in_time: storedCheckIn.toISOString(),
+        punch_in_time: storedCheckIn.toISOString(),
         status: attendanceStatus,
         isLate: attendanceStatus === 'Late',
         date: todayStr
@@ -757,7 +770,7 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
     res.json({
       message: `Checked in successfully! Status: ${attendanceStatus === 'Present' ? 'On Time' : 'Late'} (${distanceMeters}m from office).`,
       attendanceId: result.insertId,
-      checkInTime: new Date(),
+      checkInTime: storedCheckIn,
       status: attendanceStatus,
       distanceMeters
     });
