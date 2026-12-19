@@ -19,7 +19,7 @@ const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
 // Row ids are auto-increment numbers: on another database they would be REAL rows. Refuse foreign manifests.
 checkManifestTarget(manifest, 'remove the demo seed');
 // Children before parents (shift_assignments reference shifts)
-const order = ['daily_punch_in_photos', 'attendance', 'leave_requests', 'attendance_requests',
+const order = ['attendance', 'leave_requests', 'attendance_requests',
   'field_visit_requests', 'tasks', 'security_alerts', 'shift_assignments', 'shifts', 'company_holidays'];
 
 const conn = await pool.getConnection();

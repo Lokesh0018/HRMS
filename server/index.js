@@ -37,7 +37,7 @@ import { checkAndDispatchPendingOnboardingReminders } from './services/onboardin
 import { runMonthlyAllocation } from './services/leaveService.js';
 import { reconcilePayrollLeaveHolds } from './services/payrollService.js';
 import { scheduleJob, getSchedulerStatus, stopAllJobs } from './services/scheduler.js';
-import { initDailyPunchTable } from './services/dailyPunchPhotoService.js';
+import { initDailyPunchPhotos } from './services/dailyPunchPhotoService.js';
 import { prepareUploadStorage, checkStoredFileKeysOnBoot } from './services/fileSecurityService.js';
 import { ensureShiftTablesExist } from './services/shiftService.js';
 import { initWebSocketServer } from './services/websocketService.js';
@@ -375,7 +375,7 @@ const server = app.listen(PORT, HOST, async () => {
   // Read-only: warn loudly if stored files need a legacy key or cannot be decrypted (key changed/missing)
   checkStoredFileKeysOnBoot().catch(() => {});
 
-  await initDailyPunchTable();
+  initDailyPunchPhotos();
   await ensureShiftTablesExist();
   // Append-only audit trail for destructive / sensitive Admin & HR actions
   try { await ensureAdminAuditTable(); } catch (e) { console.error('[AUDIT] table init error:', e.message); }

@@ -547,7 +547,7 @@ export default function AttendanceLog() {
       const rosterRow = dailyDetails.presentEmployees.find((p) => p.user_id === rawItem.user_id && (!rawItem.date || !p.date || String(p.date).slice(0, 10) === String(rawItem.date).slice(0, 10)));
       if (rosterRow) item = { ...rawItem, attendance_id: rosterRow.id, punch_in_time: rosterRow.check_in_time || rawItem.punch_in_time, check_in_time: rosterRow.check_in_time || rawItem.check_in_time, status_override: rosterRow.status_override };
     }
-    const punchTime = item.punch_in_time || item.check_in_time || item.daily_photo_timestamp || null;
+    const punchTime = item.punch_in_time || item.check_in_time || null;
     setPreviewModal({ isOpen: true, punch: { ...item, ...(photoUrl ? { photo_url: photoUrl } : {}), punch_in_time: punchTime, check_in_time: punchTime } });
     setAdjust({ time: toISTHm(punchTime), status: isLateRow(item) ? 'Late' : 'Present', note: '', saving: false, error: '', saved: '' });
   };
@@ -1212,7 +1212,7 @@ export default function AttendanceLog() {
                               className={cn(FIELD.input, 'h-11 cursor-pointer px-1.5 font-mono text-[13px] font-semibold tabular-nums sm:h-8')}
                             />
                           ) : (
-                            <span className="font-mono text-sm font-semibold text-ink">{formatToIST12h(punch.punch_in_time || punch.check_in_time || punch.daily_photo_timestamp)}</span>
+                            <span className="font-mono text-sm font-semibold text-ink">{formatToIST12h(punch.punch_in_time || punch.check_in_time)}</span>
                           )}
                         </dd>
                       </div>

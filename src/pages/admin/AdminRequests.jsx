@@ -59,6 +59,10 @@ const statusTone = (status = '') => {
   return 'danger'; // Rejected / declined / anything else (matches previous fallback)
 };
 
+// When the employee raised the request (raised_at is set for geo-verified punch-in requests; created_at otherwise)
+const raisedAt = (req) => req?.raised_at || req?.created_at || null;
+const formatRaisedAt = (req) => (raisedAt(req) ? formatISTDateTime(raisedAt(req)) : '—');
+
 function StatusPill({ status }) {
   return <Badge tone={statusTone(status)} dot>{status}</Badge>;
 }
@@ -1200,8 +1204,8 @@ export default function AdminRequests() {
                           <dl className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] tabular-nums text-ink-2">
                             <MetaItem icon={CalendarDays} label="Requested date">{formatISTDate(req.date)}</MetaItem>
                             <MetaItem icon={Clock} label="Requested time"><span className="font-mono">{req.requested_time}</span></MetaItem>
-                            {req.created_at && (
-                              <MetaItem label="Submitted" className="text-ink-3">Submitted {formatISTDateTime(req.created_at)}</MetaItem>
+                            {raisedAt(req) && (
+                              <MetaItem icon={CalendarClock} label="Raised at">Raised {formatRaisedAt(req)}</MetaItem>
                             )}
                           </dl>
                           <p className="break-anywhere text-[13px] leading-5 text-ink-3">&ldquo;{req.reason}&rdquo;</p>
@@ -1261,6 +1265,7 @@ export default function AdminRequests() {
                           <TH>Employee</TH>
                           <TH>Type</TH>
                           <TH>Requested time</TH>
+                          <TH>Raised at</TH>
                           <TH>Reason</TH>
                           <TH>Status</TH>
                           <TH>Decision note</TH>
@@ -1274,6 +1279,7 @@ export default function AdminRequests() {
                             <TD className="whitespace-nowrap tabular-nums">
                               {formatISTDate(req.date)} <span className="font-mono text-ink-3">({req.requested_time})</span>
                             </TD>
+                            <TD className="whitespace-nowrap tabular-nums text-ink-2">{formatRaisedAt(req)}</TD>
                             <TD className="max-w-xs"><p className="truncate text-ink-3" title={req.reason}>{req.reason}</p></TD>
                             <TD><StatusPill status={req.status} /></TD>
                             <TD className="max-w-xs text-[13px] text-ink-3">{req.admin_remarks || '—'}</TD>
@@ -1294,6 +1300,7 @@ export default function AdminRequests() {
                           <TypePill category="attendance">{req.type}</TypePill>
                           <span>{formatISTDate(req.date)} <span className="font-mono text-ink-3">({req.requested_time})</span></span>
                         </div>
+                        <p className="text-xs tabular-nums text-ink-3"><span className="font-medium text-ink-2">Raised:</span> {formatRaisedAt(req)}</p>
                         <p className="break-anywhere text-[13px] text-ink-3">&ldquo;{req.reason}&rdquo;</p>
                         <p className="break-anywhere text-xs text-ink-3"><span className="font-medium text-ink-2">Note:</span> {req.admin_remarks || '—'}</p>
                       </li>
@@ -1417,6 +1424,15 @@ export default function AdminRequests() {
                                 </a>
                               </dd>
                             </div>
+                            {raisedAt(req) && (
+                              <div className="flex min-w-0 items-center gap-1.5 tabular-nums text-ink-2">
+                                <dt className="sr-only">Raised at</dt>
+                                <dd className="inline-flex items-center gap-1.5">
+                                  <CalendarClock size={14} className="shrink-0 text-ink-4" aria-hidden="true" />
+                                  Raised {formatRaisedAt(req)}
+                                </dd>
+                              </div>
+                            )}
                           </dl>
                           <p className="break-anywhere text-[13px] leading-5 text-ink-3">&ldquo;{req.reason}&rdquo;</p>
                         </div>
@@ -1465,6 +1481,7 @@ export default function AdminRequests() {
                           <TH>Employee</TH>
                           <TH>Client / destination</TH>
                           <TH>Date</TH>
+                          <TH>Raised at</TH>
                           <TH>Reason</TH>
                           <TH>Location</TH>
                           <TH>Status</TH>
@@ -1480,6 +1497,7 @@ export default function AdminRequests() {
                               {req.client_details && <p className="truncate text-xs text-ink-3" title={req.client_details}>{req.client_details}</p>}
                             </TD>
                             <TD className="whitespace-nowrap tabular-nums">{formatISTDate(req.date)}</TD>
+                            <TD className="whitespace-nowrap tabular-nums text-ink-2">{formatRaisedAt(req)}</TD>
                             <TD className="max-w-xs"><p className="truncate text-ink-3" title={req.reason}>{req.reason}</p></TD>
                             <TD className="whitespace-nowrap">
                               <a
@@ -1511,6 +1529,7 @@ export default function AdminRequests() {
                           <p className="break-anywhere font-semibold text-ink">{req.client_name} <span className="font-normal text-ink-3">· {formatISTDate(req.date)}</span></p>
                           {req.client_details && <p className="break-anywhere text-xs text-ink-3">{req.client_details}</p>}
                         </div>
+                        <p className="text-xs tabular-nums text-ink-3"><span className="font-medium text-ink-2">Raised:</span> {formatRaisedAt(req)}</p>
                         <p className="break-anywhere text-[13px] text-ink-3">&ldquo;{req.reason}&rdquo;</p>
                         <a
                           href={`https://www.google.com/maps?q=${req.latitude},${req.longitude}`}
@@ -1555,6 +1574,7 @@ export default function AdminRequests() {
                 items={[
                   { label: 'Request type', value: attModal.request.type },
                   { label: 'Requested time', value: <span className="font-mono">{attModal.request.requested_time}</span> },
+                  { label: 'Raised at', value: <span className="tabular-nums">{formatRaisedAt(attModal.request)}</span> },
                   { label: 'Decision', value: <StatusPill status={attModal.status} /> }
                 ]}
               />
@@ -1766,6 +1786,7 @@ export default function AdminRequests() {
                 items={[
                   { label: 'Client / destination', value: fieldModal.request.client_name },
                   fieldModal.request.client_details && { label: 'Client details', value: <span className="font-normal text-ink-2">{fieldModal.request.client_details}</span> },
+                  { label: 'Raised at', value: <span className="tabular-nums">{formatRaisedAt(fieldModal.request)}</span> },
                   {
                     label: 'Captured coordinates',
                     value: (

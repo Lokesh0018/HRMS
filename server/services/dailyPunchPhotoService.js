@@ -22,49 +22,56 @@ if (!fs.existsSync(DAILY_PUNCH_DIR)) {
 const PUNCH_PHOTO_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 let punchPhotoSweepTimer = null;
 
-async function deletePunchPhotoRows(rows) {
-  for (const old of rows) {
+const PUNCH_FILE_RE = /^punch_(.+)_(\d{4}-\d{2}-\d{2})\.jpg$/;
+const USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// A punch-in photo is identified by the employee and the day alone: punch_<userId>_<YYYY-MM-DD>.jpg
+function punchPhotoFilename(userId, dateStr) {
+  return `punch_${userId}_${dateStr}.jpg`;
+}
+
+/**
+ * Full path of an employee's punch-in photo for a day, or null when there is none.
+ */
+export function getPunchInPhotoPath(userId, dateStr) {
+  if (!USER_ID_RE.test(String(userId || '')) || !DATE_RE.test(String(dateStr || ''))) return null;
+  const fullPath = path.join(DAILY_PUNCH_DIR, punchPhotoFilename(userId, dateStr));
+  return fs.existsSync(fullPath) ? fullPath : null;
+}
+
+/**
+ * Protected URL of an employee's punch-in photo for a day, or null when there is none.
+ */
+export function getPunchInPhotoUrl(userId, dateStr) {
+  return getPunchInPhotoPath(userId, dateStr) ? `/api/attendance/daily-photo/${userId}/${dateStr}` : null;
+}
+
+// Deletes punch-in photo files from before `todayDate` (optionally only one employee's)
+async function deleteOldPunchPhotoFiles(todayDate, userId = null) {
+  let removed = 0;
+  for (const name of await fs.promises.readdir(DAILY_PUNCH_DIR)) {
+    if (!name.startsWith('punch_')) continue;
+    const m = name.match(PUNCH_FILE_RE);
+    if (userId && (!m || m[1] !== String(userId))) continue;
+    if (m && m[2] >= todayDate) continue; // today's photo is kept
     try {
-      if (old.image_path) {
-        const oldFullPath = path.join(DAILY_PUNCH_DIR, path.basename(old.image_path));
-        if (fs.existsSync(oldFullPath)) await fs.promises.unlink(oldFullPath);
-      }
+      await fs.promises.unlink(path.join(DAILY_PUNCH_DIR, name));
+      removed += 1;
     } catch (fileErr) {
       console.warn('⚠️ [DAILY_PUNCH_SERVICE] Warning deleting old photo file:', fileErr.message);
     }
   }
-  if (rows.length > 0) {
-    await pool.query('DELETE FROM daily_punch_in_photos WHERE id IN (?)', [rows.map((o) => o.id)]);
-  }
+  return removed;
 }
 
 /**
- * Deletes every punch-in photo (DB row + file) from before the current business day,
- * plus orphaned files on disk that no longer have a DB row.
+ * Deletes every punch-in photo file from before the current business day.
  */
 export async function purgeOldPunchInPhotos() {
-  const todayDate = getBusinessTodayStr();
   try {
-    const [oldPhotos] = await pool.query(
-      'SELECT id, image_path FROM daily_punch_in_photos WHERE date < ?',
-      [todayDate]
-    );
-    await deletePunchPhotoRows(oldPhotos);
-
-    // Orphaned files (e.g. rows removed earlier while the file delete failed)
-    const [keepRows] = await pool.query('SELECT image_path FROM daily_punch_in_photos');
-    const keep = new Set(keepRows.map((r) => path.basename(r.image_path || '')));
-    let orphans = 0;
-    for (const name of await fs.promises.readdir(DAILY_PUNCH_DIR)) {
-      if (!name.startsWith('punch_') || keep.has(name)) continue;
-      try {
-        await fs.promises.unlink(path.join(DAILY_PUNCH_DIR, name));
-        orphans += 1;
-      } catch { /* ignore */ }
-    }
-    if (oldPhotos.length || orphans) {
-      console.log(`🧹 [DAILY_PUNCH_SERVICE] Removed ${oldPhotos.length} old punch-in photo(s) and ${orphans} orphaned file(s).`);
-    }
+    const removed = await deleteOldPunchPhotoFiles(getBusinessTodayStr());
+    if (removed) console.log(`🧹 [DAILY_PUNCH_SERVICE] Removed ${removed} old punch-in photo(s).`);
   } catch (err) {
     console.warn('⚠️ [DAILY_PUNCH_SERVICE] Punch photo sweep failed:', err.message);
   }
@@ -92,30 +99,10 @@ export function getBusinessTodayStr(d = new Date()) {
 }
 
 /**
- * Ensures the daily_punch_in_photos table exists in MySQL
+ * Starts the hourly sweep that keeps only the current day's punch-in photos on disk.
  */
-export async function initDailyPunchTable() {
-  const createTableSql = `
-    CREATE TABLE IF NOT EXISTS \`daily_punch_in_photos\` (
-      \`id\` INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      \`user_id\` VARCHAR(36) NOT NULL,
-      \`date\` DATE NOT NULL,
-      \`image_path\` VARCHAR(500) NOT NULL,
-      \`punch_in_timestamp\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      \`created_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      \`updated_at\` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      UNIQUE KEY \`idx_daily_punch_user_date\` (\`user_id\`, \`date\`),
-      INDEX \`idx_daily_punch_date\` (\`date\`),
-      CONSTRAINT \`fk_daily_punch_user\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-  `;
-  try {
-    await pool.query(createTableSql);
-    console.log('✅ [DAILY_PUNCH_SERVICE] daily_punch_in_photos table verified.');
-    startPunchPhotoSweep();
-  } catch (err) {
-    console.error('❌ [DAILY_PUNCH_SERVICE] Error initializing daily_punch_in_photos table:', err.message);
-  }
+export function initDailyPunchPhotos() {
+  startPunchPhotoSweep();
 }
 
 /**
@@ -167,34 +154,25 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
 
     await fs.promises.writeFile(fullPath, optimizedBuffer);
 
-    // 4. Upsert into database
-    const relativeImagePath = `daily_punch_in/${filename}`;
-    await pool.query(
-      `INSERT INTO daily_punch_in_photos (user_id, date, image_path, punch_in_timestamp)
-       VALUES (?, ?, ?, NOW())
-       ON DUPLICATE KEY UPDATE 
-         image_path = VALUES(image_path),
-         punch_in_timestamp = NOW(),
-         updated_at = NOW()`,
-      [userId, todayDate, relativeImagePath]
-    );
+    const photoUrl = getPunchInPhotoUrl(userId, todayDate);
 
-    // 5. Query full user details to broadcast real-time event to Admin Dashboards
+    // 4. Query full user details to broadcast real-time event to Admin Dashboards
     const [userRows] = await pool.query(
       `SELECT u.id as user_id, u.full_name, u.employee_id, u.role, u.designation,
-              a.id as attendance_id, a.check_in_time, a.status as attendance_status, dp.id as photo_id, dp.punch_in_timestamp
+              a.id as attendance_id, a.check_in_time, a.status as attendance_status
        FROM users u
-       JOIN daily_punch_in_photos dp ON dp.user_id = u.id AND dp.date = ?
        LEFT JOIN attendance a ON a.user_id = u.id AND a.date = ?
        WHERE u.id = ?
+       ORDER BY a.check_in_time ASC
        LIMIT 1`,
-      [todayDate, todayDate, userId]
+      [todayDate, userId]
     );
 
     if (userRows.length > 0) {
       const punchData = {
         ...userRows[0],
-        photo_url: `/api/attendance/punch-in-photo/${userRows[0].photo_id}`
+        punch_in_time: userRows[0].check_in_time,
+        photo_url: photoUrl
       };
       broadcastAdminPunchInEvent({
         type: 'NEW_PUNCH_IN',
@@ -203,15 +181,9 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
       });
     }
 
-    const newPhotoId = userRows.length > 0 ? userRows[0].photo_id : null;
-
-    // 6. Keep only today's photo: delete this employee's photos from earlier days
+    // 5. Keep only today's photo: delete this employee's photos from earlier days
     try {
-      const [oldPhotos] = await pool.query(
-        'SELECT id, image_path FROM daily_punch_in_photos WHERE user_id = ? AND date < ?',
-        [userId, todayDate]
-      );
-      await deletePunchPhotoRows(oldPhotos);
+      await deleteOldPunchPhotoFiles(todayDate, userId);
     } catch (cleanupErr) {
       console.warn('⚠️ [DAILY_PUNCH_SERVICE] Warning during old photo cleanup:', cleanupErr.message);
     }
@@ -219,9 +191,8 @@ export async function saveDailyPunchInPhoto({ userId, role, imageBase64, dateStr
     return {
       success: true,
       filename,
-      relativeImagePath,
       date: todayDate,
-      photoId: newPhotoId
+      photoUrl
     };
 
   } catch (err) {
@@ -240,13 +211,12 @@ export async function getTodayPunchInRecords(dateStr) {
   // Driven by attendance (the source of truth for who punched in) so an employee whose
   // photo failed to save still appears; the photo is optional.
   const [attRows] = await pool.query(
-    `SELECT dp.id as photo_id, a.user_id, a.date, dp.image_path, dp.punch_in_timestamp,
+    `SELECT a.user_id, a.date,
             u.full_name, u.employee_id, u.role, u.designation, u.avatar_url,
             a.id as attendance_id, a.check_in_time, a.check_out_time, a.status as attendance_status, a.distance_from_office,
             a.status_override
      FROM attendance a
      JOIN users u ON a.user_id = u.id
-     LEFT JOIN daily_punch_in_photos dp ON dp.user_id = a.user_id AND dp.date = a.date
      WHERE a.date = ?
        AND a.check_in_time IS NOT NULL
        AND u.role IN ('Staff', 'Intern', 'Accountant', 'HR')
@@ -264,13 +234,12 @@ export async function getTodayPunchInRecords(dateStr) {
   }).reverse(); // most recent punch-in first (previous ordering)
 
   const enrichedRows = await Promise.all(rows.map(async (r) => {
-    const punchTime = r.check_in_time || r.punch_in_timestamp;
+    const punchTime = r.check_in_time;
     const activeShift = await getActiveShiftForUser(r.user_id, targetDate);
     const classification = classifyAttendanceRecord(punchTime, activeShift, targetDate);
     const isLate = resolveIsLate({ status: r.attendance_status, status_override: r.status_override }, classification);
 
     return {
-      photo_id: r.photo_id,
       attendance_id: r.attendance_id,
       user_id: r.user_id,
       date: r.date,
@@ -286,31 +255,11 @@ export async function getTodayPunchInRecords(dateStr) {
       check_out_time: r.check_out_time || null,
       status_override: Number(r.status_override) === 1,
       distance_from_office: r.distance_from_office,
-      photo_url: r.photo_id ? `/api/attendance/punch-in-photo/${r.photo_id}` : null
+      photo_url: getPunchInPhotoUrl(r.user_id, targetDate)
     };
   }));
 
   return enrichedRows;
-}
-
-/**
- * Returns full path to the image file given a photo record ID
- */
-export async function getPunchInPhotoPathById(photoId) {
-  const [rows] = await pool.query(
-    'SELECT image_path FROM daily_punch_in_photos WHERE id = ? LIMIT 1',
-    [photoId]
-  );
-
-  if (rows.length === 0) return null;
-
-  const rawPath = rows[0].image_path;
-  const fullPath = path.isAbsolute(rawPath) ? rawPath : path.join(UPLOAD_STORAGE_DIR, rawPath);
-  
-  if (fs.existsSync(fullPath)) {
-    return fullPath;
-  }
-  return null;
 }
 
 /**

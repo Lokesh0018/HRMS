@@ -8,6 +8,8 @@
 //       duplicate IDs could slip past the application-level checks).
 //   2. The attendance audit columns (adjusted_by / adjusted_at / adjustment_note) are
 //      removed, so an admin's punch-in time edits leave no trace anywhere, including the DB.
+//   3. The unused daily_punch_in_photos table is dropped. Punch-in photos are files named
+//      punch_<userId>_<date>.jpg and are found from the employee and date alone.
 import pool from './config/db.js';
 
 const DB = process.env.DB_NAME || 'employee_portal_db';
@@ -61,6 +63,16 @@ export async function runDbStructureBootstrap() {
         await pool.query(`ALTER TABLE \`attendance\` DROP COLUMN \`${col}\``);
         console.log(`🛠️  [DB] Dropped attendance.${col} column.`);
       }
+    }
+
+    // 3. Drop the unused punch-in photo index table (the photo files themselves are kept).
+    const [punchTbl] = await pool.query(
+      `SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'daily_punch_in_photos' LIMIT 1`,
+      [DB]
+    );
+    if (punchTbl.length > 0) {
+      await pool.query('DROP TABLE IF EXISTS `daily_punch_in_photos`');
+      console.log('🛠️  [DB] Dropped unused daily_punch_in_photos table.');
     }
   } catch (err) {
     console.error('[DB] structure bootstrap failed:', err.message);

@@ -50,7 +50,7 @@ function workingDays(count, end) {
 const manifest = {
   createdAt: new Date().toISOString(),
   ...dbIdentity(), // remove-demo-seed.js refuses to apply this manifest to any other database
-  shifts: [], shift_assignments: [], attendance: [], daily_punch_in_photos: [],
+  shifts: [], shift_assignments: [], attendance: [],
   leave_requests: [], attendance_requests: [], field_visit_requests: [], tasks: [], security_alerts: []
 };
 const track = (table, result) => manifest[table].push(result.insertId);
@@ -96,6 +96,7 @@ try {
   const days = workingDays(10, nowIST);
   const officeLat = 17.72880000;
   const officeLng = 83.30920000;
+  let todayCount = 0;
   for (const [i, d] of days.entries()) {
     const day = ymd(d);
     const isToday = day === today;
@@ -120,12 +121,7 @@ try {
         [p.id, day, checkIn, checkOut, hours, p.bound_device_fingerprint || 'DEMO-DEVICE',
           officeLat + (rand() - 0.5) * 0.0004, officeLng + (rand() - 0.5) * 0.0004, Math.round(rand() * 40), late ? 'Late' : 'Present']
       ))[0]);
-      if (isToday) {
-        track('daily_punch_in_photos', (await conn.query(
-          'INSERT INTO daily_punch_in_photos (user_id, date, image_path, punch_in_timestamp) VALUES (?, ?, ?, ?)',
-          [p.id, day, 'uploads/demo/punch-placeholder.jpg', checkIn]
-        ))[0]);
-      }
+      if (isToday) todayCount += 1;
     }
     if (i === days.length - 1) break;
   }
@@ -193,7 +189,6 @@ try {
   await conn.commit();
   fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2));
 
-  const todayCount = manifest.daily_punch_in_photos.length;
   console.log(`Seeded demo activity for ${people.length} active employees.`);
   console.log(`  attendance rows: ${manifest.attendance.length} over ${days.length} working days (${todayCount} checked in today)`);
   console.log(`  leave: 1 approved (today) + 2 pending · attendance requests: 2 · field visits: 1 · tasks: ${manifest.tasks.length} · alerts: 3 (2 open)`);

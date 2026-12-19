@@ -20,7 +20,8 @@ import {
 import {
   saveDailyPunchInPhoto,
   getTodayPunchInRecords,
-  getPunchInPhotoPathById,
+  getPunchInPhotoPath,
+  getPunchInPhotoUrl,
   addAdminSSEClient,
   getBusinessTodayStr
 } from '../services/dailyPunchPhotoService.js';
@@ -733,16 +734,13 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
 
     // Emit real-time WebSocket event AFTER DB commit and photo persistence
     try {
-      const punchPhotoUrl = photoSaveRes?.photoId
-        ? `/api/attendance/punch-in-photo/${photoSaveRes.photoId}`
-        : (image ? `/api/attendance/daily-photo/${userId}/${todayStr}` : null);
+      const punchPhotoUrl = photoSaveRes?.photoUrl || getPunchInPhotoUrl(userId, todayStr);
 
       emitToRoles(['Admin', 'HR'], 'attendance:punch-in', {
         userId,
         user_id: userId,
         // Admin/HR need the record id to correct the check-in from the live feed
         attendance_id: result.insertId,
-        photo_id: photoSaveRes?.photoId || null,
         employee_id: currentUser.employee_id,
         full_name: currentUser.full_name,
         role: currentUser.role,
@@ -1362,13 +1360,11 @@ router.get('/daily-details', authenticateToken, requireRoles(['Admin', 'HR']), a
        ORDER BY full_name ASC`
     );
 
-    // 2. Fetch attendance logs for targetDate (All Staff, Interns, Accountant & HR) + Daily Punch Photo ID if Admin or HR
+    // 2. Fetch attendance logs for targetDate (All Staff, Interns, Accountant & HR)
     const [attendanceRows] = await pool.query(
-      `SELECT a.*, u.full_name, u.email, u.role, u.designation, u.employee_id, u.avatar_url,
-              dp.id as daily_punch_photo_id, dp.punch_in_timestamp as daily_photo_timestamp
+      `SELECT a.*, u.full_name, u.email, u.role, u.designation, u.employee_id, u.avatar_url
        FROM attendance a
        JOIN users u ON a.user_id = u.id
-       LEFT JOIN daily_punch_in_photos dp ON dp.user_id = u.id AND dp.date = a.date
        WHERE a.date = ? 
          AND (u.status != 'Terminated' OR u.status IS NULL)
          AND u.role IN ('Staff', 'Intern', 'Accountant', 'HR')
@@ -1408,10 +1404,9 @@ router.get('/daily-details', authenticateToken, requireRoles(['Admin', 'HR']), a
         status_detail: Number(att.status_override) === 1 ? (isLate ? 'Late' : 'Present') : classification.status,
         isLate,
         isOutOfTime: classification.isOutOfTime,
-        punch_in_time: att.check_in_time || att.daily_photo_timestamp || null,
-        daily_punch_in_photo_url: (isPrivilegedUser && att.daily_punch_photo_id) 
-          ? `/api/attendance/punch-in-photo/${att.daily_punch_photo_id}` 
-          : null,
+        punch_in_time: att.check_in_time || null,
+        // Punch-in photos are stored per employee per day, so the file is found from the record itself
+        daily_punch_in_photo_url: isPrivilegedUser ? getPunchInPhotoUrl(att.user_id, targetDate) : null,
         work_done: userTasksMap[att.user_id] || []
       };
     }));
@@ -1475,51 +1470,6 @@ router.get('/today-punch-ins', authenticateToken, requireRoles(['Admin', 'HR']),
 });
 
 // ----------------------------------------------------------------
-// 7. GET /api/attendance/punch-in-photo/:id
-// Admin/HR: Stream live captured punch-in photo securely
-// ----------------------------------------------------------------
-router.get('/punch-in-photo/:id', async (req, res) => {
-  // Same session validation as authenticateToken (HS256 only, no activation tokens, must be the
-  // CURRENT session token, so logged-out / replaced sessions can no longer fetch biometric photos)
-  const token = req.cookies?.shm_session || bearerToken(req);
-  if (!token) {
-    return res.status(401).json({ error: 'Access token required to view biometric punch photo' });
-  }
-  try {
-    const session = await resolveSessionUser(token);
-    if (!session.user) {
-      return res.status(session.status || 401).json({ error: session.error || 'Invalid or expired authorization token' });
-    }
-    if (session.user.role !== 'Admin' && session.user.role !== 'HR') {
-      return res.status(403).json({ error: 'Access restricted to Admin and HR' });
-    }
-    if (session.user.status === 'Suspended') {
-      return res.status(403).json({ error: 'Account is not active' });
-    }
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired authorization token' });
-  }
-
-  if (!/^\d+$/.test(String(req.params.id))) {
-    return res.status(404).json({ error: 'Punch-in image not found' });
-  }
-
-  try {
-    const photoPath = await getPunchInPhotoPathById(req.params.id);
-    if (!photoPath) {
-      return res.status(404).json({ error: 'Punch-in image not found' });
-    }
-
-    res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', 'private, max-age=60');
-    return res.sendFile(photoPath);
-  } catch (err) {
-    console.error('Error serving punch photo:', err);
-    return res.status(500).json({ error: 'Error reading punch photo' });
-  }
-});
-
-// ----------------------------------------------------------------
 // 7b. GET /api/attendance/daily-photo/:userId/:date
 // Protected: Stream live captured punch-in photo by userId & date
 // Accessible by Admin, HR, or the employee themselves
@@ -1553,18 +1503,9 @@ router.get('/daily-photo/:userId/:date', async (req, res) => {
   }
 
   try {
-    const [rows] = await pool.query(
-      'SELECT id, image_path FROM daily_punch_in_photos WHERE user_id = ? AND date = ? LIMIT 1',
-      [req.params.userId, req.params.date]
-    );
-
-    if (rows.length === 0) {
-      return res.status(404).json({ error: 'Daily punch-in image not found' });
-    }
-
-    const photoPath = await getPunchInPhotoPathById(rows[0].id);
+    const photoPath = getPunchInPhotoPath(req.params.userId, req.params.date);
     if (!photoPath) {
-      return res.status(404).json({ error: 'Punch-in image file not found on disk' });
+      return res.status(404).json({ error: 'Daily punch-in image not found' });
     }
 
     res.setHeader('Content-Type', 'image/jpeg');
@@ -1989,10 +1930,8 @@ export async function buildUserMonthCalendar(targetUser, monthTarget, { isPrivil
               DATE_FORMAT(a.date, '%Y-%m-%d') as date_str,
               a.check_in_time, a.check_out_time, a.working_hours,
               a.device_fingerprint, a.ip_address, a.latitude, a.longitude, a.distance_from_office,
-              a.status, a.notes, a.status_override,
-              dp.id as daily_punch_photo_id, dp.punch_in_timestamp as daily_photo_timestamp
+              a.status, a.notes, a.status_override
        FROM attendance a
-       LEFT JOIN daily_punch_in_photos dp ON dp.user_id = a.user_id AND dp.date = a.date
        WHERE a.user_id = ? AND DATE_FORMAT(a.date, '%Y-%m') = ?
        ORDER BY a.date ASC, a.check_in_time ASC`,
       [resolvedUserId, monthTarget]
@@ -2151,10 +2090,7 @@ export async function buildUserMonthCalendar(targetUser, monthTarget, { isPrivil
         device_fingerprint: attRecord?.device_fingerprint || null,
         ip_address: attRecord?.ip_address || null,
         distance_from_office: attRecord?.distance_from_office || null,
-        daily_punch_photo_id: attRecord?.daily_punch_photo_id || null,
-        daily_punch_in_photo_url: (isPrivilegedUser && attRecord?.daily_punch_photo_id) 
-          ? `/api/attendance/punch-in-photo/${attRecord.daily_punch_photo_id}` 
-          : null,
+        daily_punch_in_photo_url: (isPrivilegedUser && attRecord) ? getPunchInPhotoUrl(attRecord.user_id, dateStr) : null,
         work_done: tasksByDate[dateStr] || []
       };
     }

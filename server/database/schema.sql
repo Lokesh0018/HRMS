@@ -141,21 +141,6 @@ CREATE TABLE IF NOT EXISTS `company_holidays` (
   UNIQUE KEY `uq_company_holiday_date` (`holiday_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- daily_punch_in_photos
-CREATE TABLE IF NOT EXISTS `daily_punch_in_photos` (
-  `id` int unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `date` date NOT NULL,
-  `image_path` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `punch_in_timestamp` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_daily_punch_user_date` (`user_id`,`date`),
-  KEY `idx_daily_punch_date` (`date`),
-  CONSTRAINT `fk_daily_punch_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 -- device_rebinding_requests
 CREATE TABLE IF NOT EXISTS `device_rebinding_requests` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
