@@ -234,7 +234,7 @@ export default function Home() {
             <path d="M0 110 C120 40 260 20 400 30" fill="none" stroke="url(#home-swoosh)" strokeWidth="6" strokeLinecap="round" />
           </svg>
 
-          <CardTop dark id="home-att" title="Today’s attendance" caption={shift ? `${shift.name} · ${formatISTTime12h(shift.start_time)} – ${formatISTTime12h(shift.end_time)}` : 'No shift assigned'} />
+          <CardTop dark id="home-att" to="/dashboard" linkLabel="Open my attendance dashboard" title="Today’s attendance" caption={shift ? `${shift.name} · ${formatISTTime12h(shift.start_time)} – ${formatISTTime12h(shift.end_time)}` : 'No shift assigned'} />
 
           {loading ? (
             <div className="relative mt-6 space-y-3" aria-hidden="true">

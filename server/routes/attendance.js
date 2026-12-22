@@ -1825,6 +1825,173 @@ router.get('/user-monthly-calendar', authenticateToken, requireRoles(['Admin', '
 });
 
 // ----------------------------------------------------------------
+// 12b. GET /api/attendance/my-calendar?month=YYYY-MM
+//      GET /api/attendance/my-trend?months=6
+// Employee self-service dashboard: the signed-in user's OWN month calendar
+// (present / late / absent / leave / holiday per day + hours worked) and a
+// month-by-month trend. Always scoped to req.user.id: no userId parameter.
+// Device, IP, location, notes and photo fields are never returned here.
+// ----------------------------------------------------------------
+const SELF_ROLES = ['Staff', 'Intern', 'Accountant', 'HR'];
+
+const myDashboardLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  keyGenerator: (req) => `my-dashboard:${req.user?.id || req.ip}`,
+  message: 'Too many dashboard requests. Please wait a moment and try again.'
+});
+
+async function loadSelfCalendarUser(userId) {
+  const [rows] = await pool.query(
+    `SELECT id, full_name, employee_id, role, designation, avatar_url, email,
+            DATE_FORMAT(joining_date, '%Y-%m-%d') as joining_date_str,
+            DATE_FORMAT(created_at, '%Y-%m-%d') as created_at_str,
+            status, work_mode
+     FROM users
+     WHERE id = ? AND role IN ('Staff', 'Intern', 'Accountant', 'HR')
+     LIMIT 1`,
+    [userId]
+  );
+  return rows[0] || null;
+}
+
+const shiftHoursOf = (shift) => {
+  const n = Number(shift?.duration_hours);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 8;
+};
+
+// Hours for one day: stored working_hours, else punch-out minus punch-in,
+// else (today, still punched in) time worked so far.
+function hoursForDay(day, todayStr, nowMs) {
+  const stored = Number(day.working_hours);
+  if (day.working_hours !== null && day.working_hours !== undefined && Number.isFinite(stored)) {
+    return { hours: Math.max(0, stored), inProgress: false };
+  }
+  const inMs = day.check_in_time ? new Date(day.check_in_time).getTime() : NaN;
+  if (Number.isNaN(inMs)) return { hours: 0, inProgress: false };
+  const outMs = day.check_out_time ? new Date(day.check_out_time).getTime() : NaN;
+  if (!Number.isNaN(outMs)) return { hours: Math.max(0, (outMs - inMs) / 3600000), inProgress: false };
+  if (day.dateStr === todayStr) return { hours: Math.max(0, (nowMs - inMs) / 3600000), inProgress: true };
+  return { hours: 0, inProgress: false };
+}
+
+async function buildSelfMonth(user, monthTarget) {
+  const cal = await buildUserMonthCalendar(user, monthTarget, { isPrivilegedUser: false, includeTasks: false });
+  const todayStr = getBusinessTodayStr();
+  const nowMs = Date.now();
+  let totalHours = 0;
+  let totalLate = 0;
+  let totalOutOfTime = 0;
+  let elapsedWorkingDays = 0;
+  const days = {};
+  for (const [dateStr, d] of Object.entries(cal.days)) {
+    const { hours, inProgress } = d.isPresent ? hoursForDay(d, todayStr, nowMs) : { hours: 0, inProgress: false };
+    totalHours += hours;
+    if (d.isPresent && d.isLate) totalLate++;
+    if (d.isPresent && d.isOutOfTime) totalOutOfTime++;
+    // Scheduled working days that have already started (and the employee had joined)
+    if (!d.isWeekend && !d.holiday && dateStr <= todayStr && d.status !== 'Unenrolled') elapsedWorkingDays++;
+    days[dateStr] = {
+      dateStr,
+      dayNumber: d.dayNumber,
+      dayOfWeek: d.dayOfWeek,
+      isWeekend: d.isWeekend,
+      status: d.status,
+      isPresent: d.isPresent,
+      isAbsent: d.isAbsent,
+      isLate: d.isLate,
+      isOutOfTime: d.isOutOfTime,
+      holiday: d.holiday,
+      leave: d.leave ? { type: d.leave.type, code: d.leave.code } : null,
+      leave_code: d.leave_code,
+      check_in_time: d.check_in_time,
+      check_out_time: d.check_out_time,
+      hours: Math.round(hours * 100) / 100,
+      inProgress
+    };
+  }
+  return {
+    month: cal.month,
+    joiningDate: cal.user.joining_date || null,
+    totals: {
+      present: cal.totalPresent,
+      late: totalLate,
+      outOfTime: totalOutOfTime,
+      onTime: Math.max(0, cal.totalPresent - totalLate),
+      absent: cal.totalAbsent,
+      leaves: cal.totalLeaves,
+      paidLeaves: cal.totalPaidLeaves,
+      paidEmergency: cal.totalPaidEmergency,
+      unpaidLeaves: cal.totalUnpaidLeaves,
+      holidays: cal.totalHolidays,
+      workingDays: cal.totalWorkingDays,
+      elapsedWorkingDays,
+      hours: Math.round(totalHours * 100) / 100
+    },
+    days
+  };
+}
+
+const shiftMonth = (ym, delta) => {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+router.get('/my-calendar', authenticateToken, requireRoles(SELF_ROLES), myDashboardLimiter, async (req, res) => {
+  const currentMonth = getBusinessTodayStr().slice(0, 7);
+  const month = typeof req.query.month === 'string' ? req.query.month : currentMonth;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    return res.status(400).json({ error: 'Invalid month format. Expected YYYY-MM.' });
+  }
+  if (month > currentMonth) {
+    return res.status(400).json({ error: 'Future months have no attendance yet.' });
+  }
+  try {
+    const user = await loadSelfCalendarUser(req.user.id);
+    if (!user) return res.status(404).json({ error: 'Attendance dashboard is not available for this account.' });
+    const [payload, shift] = await Promise.all([
+      buildSelfMonth(user, month),
+      getActiveShiftForUser(user.id).catch(() => null)
+    ]);
+    res.json({
+      ...payload,
+      shift: shift ? { name: shift.name, start_time: shift.start_time, end_time: shift.end_time } : null,
+      targetHours: shiftHoursOf(shift),
+      today: getBusinessTodayStr()
+    });
+  } catch (err) {
+    console.error('Error fetching own monthly calendar:', err);
+    res.status(500).json({ error: 'Error fetching your attendance calendar.' });
+  }
+});
+
+router.get('/my-trend', authenticateToken, requireRoles(SELF_ROLES), myDashboardLimiter, async (req, res) => {
+  const count = Math.min(12, Math.max(1, parseInt(req.query.months, 10) || 6));
+  const currentMonth = getBusinessTodayStr().slice(0, 7);
+  try {
+    const user = await loadSelfCalendarUser(req.user.id);
+    if (!user) return res.status(404).json({ error: 'Attendance dashboard is not available for this account.' });
+    const joinMonth = (user.joining_date_str || user.created_at_str || '').slice(0, 7);
+    const months = [];
+    for (let i = count - 1; i >= 0; i--) {
+      const m = shiftMonth(currentMonth, -i);
+      if (!joinMonth || m >= joinMonth) months.push(m);
+    }
+    const out = [];
+    for (const m of months) { // sequential: keeps the DB pool free for other requests
+      const { totals } = await buildSelfMonth(user, m);
+      out.push({ month: m, ...totals });
+    }
+    res.json({ months: out });
+  } catch (err) {
+    console.error('Error fetching own attendance trend:', err);
+    res.status(500).json({ error: 'Error fetching your attendance trend.' });
+  }
+});
+
+
+// ----------------------------------------------------------------
 // 13. GET /api/attendance/export?month=YYYY-MM
 // Admin/HR only: Excel workbook — a Summary sheet plus one sheet per employee
 // (working days, present, absent, leave, late, out of time, and every request

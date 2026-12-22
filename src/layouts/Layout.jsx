@@ -150,6 +150,7 @@ export default function Layout() {
     const p = location.pathname;
     if (p === '/admin/overview' || p === '/admin/dashboard' || p === '/overview') return 'Dashboard';
     if (p === '/') return 'Home';
+    if (p === '/dashboard' || p === '/my-dashboard') return 'My Dashboard';
     if (p === '/profile') return 'My Profile';
     if (p === '/attendance') return 'Punch In / Attendance';
     if (p === '/tasks' || p === '/my-tasks') return 'My Tasks & Reports';
@@ -192,6 +193,7 @@ export default function Layout() {
     const out = [];
     const add = (cond, to, label, section = 'Workspace', keywords = '') => { if (cond) out.push({ to, label, section, keywords }); };
     add(A, '/admin/overview', 'Overview', 'Workspace', 'dashboard home');
+    add(S || I || Ac || H, '/dashboard', 'My dashboard', 'Workspace', 'attendance calendar present absent late hours stats insights');
     add(S || I || Ac || H, '/attendance', 'Attendance', 'Workspace', 'punch in out check');
     add(S || I || Ac, '/tasks', 'My tasks', 'Workspace', 'reports');
     add(S || I || Ac || H, '/pay', 'Earnings & payslips', 'Workspace', 'salary pay');
@@ -405,6 +407,7 @@ export default function Layout() {
 
           {isAdmin && nav({ to: '/admin/overview', aliases: ['/admin/dashboard', '/overview'], icon: LayoutDashboard, label: 'Overview' })}
           {!isAdmin && nav({ to: '/', icon: HomeIcon, label: 'Home' })}
+          {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/dashboard', aliases: ['/my-dashboard'], icon: LayoutDashboard, label: 'My Dashboard' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/attendance', icon: Clock, label: 'Attendance' })}
           {(isStaff || isIntern || isAccountant) && nav({ to: '/tasks', aliases: ['/my-tasks'], icon: CheckSquare, label: 'My Tasks' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/pay', aliases: ['/my-earnings', '/payslips'], icon: DollarSign, label: 'Earnings & Payslips' })}
