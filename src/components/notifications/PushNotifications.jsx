@@ -40,7 +40,7 @@ function PermissionPrompt({ onEnable, onLater, busy, error }) {
     [Megaphone, 'Important HR updates']
   ];
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[9998] flex justify-center p-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:bottom-4 sm:right-4 sm:left-auto sm:p-0">
+    <div className="fixed inset-x-0 bottom-0 z-[9998] flex justify-center p-3 max-sm:pb-[max(0.75rem,var(--sab))] sm:bottom-4 sm:right-4 sm:left-auto sm:p-0">
       <div role="dialog" aria-labelledby="push-prompt-title" className="shm-menu w-full max-w-sm overflow-hidden rounded-card border border-line bg-surface shadow-pop">
         <div className="flex items-start gap-3 px-4 pt-4">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500"><BellRing size={18} aria-hidden="true" /></span>
@@ -148,7 +148,7 @@ export default function PushNotifications() {
 
   return (
     <>
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-3 max-sm:top-[max(0.75rem,env(safe-area-inset-top))] z-[9999] mx-auto flex w-full max-w-sm flex-col gap-2 px-3 sm:inset-x-auto sm:right-4 sm:top-4 sm:px-0">
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-3 max-sm:top-[max(0.75rem,var(--sat))] z-[9999] mx-auto flex w-full max-w-sm flex-col gap-2 px-3 sm:inset-x-auto sm:right-4 sm:top-4 sm:px-0">
         {toasts.map((t) => (
           <Toast key={t.id} t={t}
             onClose={() => setToasts((l) => l.filter((x) => x.id !== t.id))}

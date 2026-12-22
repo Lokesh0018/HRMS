@@ -79,7 +79,7 @@ export function Modal({ id, icon, title, subtitle, onClose, busy, width = 'max-w
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 max-sm:px-4">{children}</div>
         {footer && (
-          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:px-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full [&>*]:max-sm:h-11 sm:[&>*]:w-auto">{footer}</div>
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] max-sm:px-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full [&>*]:max-sm:h-11 sm:[&>*]:w-auto">{footer}</div>
         )}
       </div>
     </div>,

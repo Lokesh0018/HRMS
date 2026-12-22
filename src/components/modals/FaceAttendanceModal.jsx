@@ -310,7 +310,7 @@ export default function FaceAttendanceModal({ isOpen, mode = 'check-in', onClose
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:h-11 [&>*]:w-full sm:[&>*]:h-9 sm:[&>*]:w-auto">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end [&>*]:h-11 [&>*]:w-full sm:[&>*]:h-9 sm:[&>*]:w-auto">
           <Button variant="secondary" onClick={handleClose}>
             Cancel
           </Button>

@@ -655,7 +655,7 @@ export default function LockoutModal() {
                   </div>
                 )}
 
-                <div className="sticky bottom-0 z-10 -mx-5 -mb-4 flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:-mb-5 sm:flex-row sm:px-6">
+                <div className="sticky bottom-0 z-10 -mx-5 -mb-4 flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:-mx-6 sm:-mb-5 sm:flex-row sm:px-6">
                   <Button
                     variant="secondary"
                     size="lg"

@@ -432,8 +432,8 @@ export function DesktopHeader({ user, title, section, pathname, renderAvatar, on
 export function MobileHeader({ user, title, pathname, renderAvatar, onLogout, onOpenNav }) {
   const icon = iconFor(pathname);
   return (
-    <div className="shm-topbar sticky top-0 z-40 select-none pt-[env(safe-area-inset-top)] md:hidden">
-      <div className="flex h-16 items-center justify-between gap-3 px-4">
+    <div className="shm-topbar sticky top-0 z-40 select-none pt-[var(--sat)] md:hidden">
+      <div className="flex h-14 items-center justify-between gap-3 px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"

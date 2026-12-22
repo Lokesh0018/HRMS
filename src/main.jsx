@@ -7,6 +7,9 @@ import '@fontsource-variable/plus-jakarta-sans'
 import './index.css'
 import App from './App.jsx'
 
+// Native app shell (RN WebView) handles safe areas itself: switch the web insets off.
+if (window.__IS_NATIVE_APP__ || window.ReactNativeWebView) document.documentElement.classList.add('shm-native')
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>

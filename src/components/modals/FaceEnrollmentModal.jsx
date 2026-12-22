@@ -231,7 +231,7 @@ export default function FaceEnrollmentModal({ isOpen, onClose, onSuccess }) {
         </div>
 
         {/* Action Controls */}
-        <div className="flex shrink-0 items-center gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex shrink-0 items-center gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,var(--sab))]">
           <IconButton
             icon={RefreshCw}
             label="Restart Camera"

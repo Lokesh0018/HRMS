@@ -1260,7 +1260,7 @@ export default function AdminCareers() {
                 </FormSection>
               </div>
 
-              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11">
+              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11">
                 <Button variant="secondary" onClick={resetJobForm} disabled={actionLoading}>Cancel</Button>
                 <Button type="submit" disabled={actionLoading} icon={actionLoading ? Loader2 : Save} className={actionLoading ? '[&>svg]:animate-spin' : ''}>
                   {editingJobId ? 'Update job opening' : 'Publish job opening'}
@@ -1283,7 +1283,7 @@ export default function AdminCareers() {
               </h2>
               <IconButton icon={X} label="Close" size="sm" onClick={() => setPreviewPhotoUrl(null)} />
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto bg-subtle p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center">
+            <div className="min-h-0 flex-1 overflow-y-auto bg-subtle p-5 pb-[max(1.25rem,var(--sab))] text-center">
               <ProtectedImage
                 src={previewPhotoUrl}
                 alt="Candidate"

@@ -190,7 +190,7 @@ export function Modal({ open, onClose, title, description, icon, size = 'md', fo
           </div>
         )}
         <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5', bodyClassName)}>{children}</div>
-        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-4 py-3 sm:px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">{footer}</div>}
+        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-4 py-3 sm:px-5 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">{footer}</div>}
       </div>
     </div>,
     document.body
@@ -241,7 +241,7 @@ export function FormSection({ title, description, icon, aside, children, classNa
 /** Save / Cancel bar that stays pinned to the bottom of the viewport while a long form scrolls. */
 export function StickyActions({ children, hint, className }) {
   return (
-    <div className={cn('sticky bottom-0 z-20 -mx-4 mt-6 border-t border-line bg-surface/95 px-4 py-3 shadow-[0_-8px_24px_-16px_rgba(7,31,68,0.35)] backdrop-blur-sm sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8', 'pb-[max(0.75rem,env(safe-area-inset-bottom))]', className)}>
+    <div className={cn('sticky bottom-0 z-20 -mx-4 mt-6 border-t border-line bg-surface/95 px-4 py-3 shadow-[0_-8px_24px_-16px_rgba(7,31,68,0.35)] backdrop-blur-sm sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8', 'pb-[max(0.75rem,var(--sab))]', className)}>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="hidden text-[13px] text-ink-3 sm:block">{hint}</p>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center [&>*]:w-full sm:[&>*]:w-auto">{children}</div>

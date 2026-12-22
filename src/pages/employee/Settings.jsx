@@ -349,7 +349,7 @@ export default function Settings() {
               </CardBody>
 
               {/* Save bar: stays pinned to the bottom of the viewport while the form is on screen */}
-              <div className="sticky bottom-0 z-10 flex flex-col-reverse gap-2 rounded-b-card border-t border-line bg-surface/95 px-5 py-3 max-sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
+              <div className="sticky bottom-0 z-10 flex flex-col-reverse gap-2 rounded-b-card border-t border-line bg-surface/95 px-5 py-3 max-sm:px-4 pb-[max(0.75rem,var(--sab))] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[13px] text-ink-3">You’ll stay signed in on this device.</p>
                 <Button
                   type="submit"

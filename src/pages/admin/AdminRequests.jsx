@@ -164,7 +164,7 @@ function ModalWho({ request }) {
 function ModalFooter({ status, busy, spinning, onCancel }) {
   const approve = status === 'Approved';
   return (
-    <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
+    <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end">
       <Button variant="secondary" onClick={onCancel} className={ACTION_BTN}>Cancel</Button>
       <Button
         type="submit"
@@ -337,7 +337,7 @@ function LeaveHistoryModal({ state, onClose }) {
           </>
         )}
       </div>
-      <div className="flex shrink-0 justify-end border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="flex shrink-0 justify-end border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))]">
         <Button variant="secondary" onClick={onClose} className={ACTION_BTN}>Close</Button>
       </div>
     </DecisionModal>
@@ -1754,7 +1754,7 @@ export default function AdminRequests() {
             <RemarkField id="leave-cancel-remark" label="Remark (optional)" value={cancelDialog.remark} onChange={(e) => setCancelDialog((d) => ({ ...d, remark: e.target.value }))} placeholder="Reason for cancelling" />
             {cancelDialog.error && <ErrorNote>{cancelDialog.error}</ErrorNote>}
           </div>
-          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end">
             <Button variant="secondary" onClick={() => setCancelDialog({ isOpen: false, request: null, remark: '', error: '' })} disabled={modalBusy} className={ACTION_BTN}>Keep leave</Button>
             <Button variant="danger" icon={Ban} onClick={handleCancelLeave} disabled={modalBusy} loading={modalSpinning} className={ACTION_BTN}>
               Cancel leave

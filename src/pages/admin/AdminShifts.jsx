@@ -582,7 +582,7 @@ export default function AdminShifts() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:items-center sm:justify-between">
                   <p className="hidden text-[13px] text-ink-3 sm:block">{selectedShift ? `${(selectedShift.assigned_employees || []).length} people on this shift` : 'You can assign people after creating it.'}</p>
                   <div className="flex flex-col-reverse gap-2 sm:flex-row [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
                     <Button variant="secondary" onClick={() => setIsShiftModalOpen(false)} disabled={actionLoading}>Cancel</Button>
@@ -726,7 +726,7 @@ export default function AdminShifts() {
               </ul>
 
               {/* Footer */}
-              <div className="flex shrink-0 flex-col gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex shrink-0 flex-col gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[13px] text-ink-3" aria-live="polite">
                   {addedCount === 0 && removedCount === 0
                     ? 'No changes yet'
@@ -779,7 +779,7 @@ export default function AdminShifts() {
                 )}
                 <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-danger-700"><AlertCircle size={13} aria-hidden="true" /> This can’t be undone.</p>
               </div>
-              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
+              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
                 <Button variant="secondary" autoFocus onClick={() => setDeleteTarget(null)} disabled={actionLoading}>Keep shift</Button>
                 <Button variant="danger" icon={Trash2} onClick={async () => { await handleDeleteShift(deleteTarget); setDeleteTarget(null); }} disabled={actionLoading} loading={actionLoading}>
                   Delete shift

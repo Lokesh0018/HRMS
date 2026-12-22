@@ -185,7 +185,7 @@ export default function TerminateEmployeeModal({ employee: e, onClose, onTermina
           </div>
 
           {/* Footer */}
-          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto">
             <Button variant="secondary" onClick={onClose} disabled={submitting} className="max-sm:h-11">
               Keep employee
             </Button>

@@ -1202,7 +1202,7 @@ export default function Auth() {
       {/* ============================================================ */}
       {activationState.isOpen && createPortal(
         <div className="shm-auth fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="activation-title">
-          <div className="shm-sheet max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-[24px] border border-line bg-surface p-6 max-sm:p-5 max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink shadow-pop sm:max-w-[440px] sm:rounded-card sm:p-8">
+          <div className="shm-sheet max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-[24px] border border-line bg-surface p-6 max-sm:p-5 max-sm:pb-[max(1.25rem,var(--sab))] text-ink shadow-pop sm:max-w-[440px] sm:rounded-card sm:p-8">
             <StepIcon><KeyRound size={20} /></StepIcon>
             <Eyebrow>Account activation</Eyebrow>
             <h3 id="activation-title" className="shm-h2 font-serif mt-2">Set your password</h3>

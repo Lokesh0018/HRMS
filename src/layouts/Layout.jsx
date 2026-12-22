@@ -441,7 +441,7 @@ export default function Layout() {
         </nav>
 
         {/* User */}
-        <div className="shrink-0 border-t border-white/[0.18] p-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="shrink-0 border-t border-white/[0.18] p-3 max-md:pb-[max(0.75rem,var(--sab))]">
           <div className={`shm-user-card flex items-center gap-3 rounded-lg p-1.5 ${isCollapsed ? 'md:flex-col md:gap-2' : ''}`}>
             <button type="button" onClick={goProfile} className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left cursor-pointer ${isCollapsed ? 'md:flex-none md:justify-center md:gap-0' : ''}`} title="View my profile">
               <span className="shrink-0">{avatar(isCollapsed ? 'h-10 w-10' : 'h-8 w-8', 'rounded-full ring-2 ring-white/10')}</span>
@@ -490,7 +490,7 @@ export default function Layout() {
 
         {/* Scrollable content — re-keyed per route so each page fades in */}
         <main ref={mainContentRef} className="relative min-h-0 flex-1 overflow-y-auto">
-          <div key={location.pathname} className={`shm-page-enter mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-8 ${isDashboard ? 'pt-5 pb-8 sm:pt-7 md:pb-7' : 'pb-8 pt-5 md:pt-1'}`}>
+          <div key={location.pathname} className={`shm-page-enter mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-8 ${isDashboard ? 'pt-4 pb-8 sm:pt-7 md:pb-7' : 'pb-8 pt-4 md:pt-1'}`}>
             <BirthdayBanner />
             {!isAdmin && <TodayHolidayBanner />}
             <Outlet context={{

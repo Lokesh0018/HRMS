@@ -30,7 +30,7 @@ const PANEL = 'shm-sheet glass-strong flex max-h-[92dvh] w-full flex-col overflo
 // Right-hand edit drawer (salary structure editor)
 const DRAWER_OVERLAY = 'fixed inset-0 z-[9999] flex justify-end bg-brand-950/50';
 const DRAWER_PANEL = 'shm-menu flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-line bg-surface shadow-pop';
-const FOOTER_BAR = 'flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:max-sm:h-11';
+const FOOTER_BAR = 'flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:max-sm:h-11';
 // Drawer-width form sections: stack the section title above its fields (the drawer is too narrow for a side column)
 const DRAWER_SECTION = 'lg:grid-cols-1! lg:gap-4!';
 const MONEY_INPUT = `${FIELD} text-right tabular-nums`;
@@ -1037,7 +1037,7 @@ Generate anyway?`)) return;
                 </div>
 
                 {/* Footer */}
-                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:px-4 sm:flex-row sm:items-center sm:justify-between [&>*]:max-sm:h-11">
+                <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] max-sm:px-4 sm:flex-row sm:items-center sm:justify-between [&>*]:max-sm:h-11">
                   <button type="button" onClick={closeView} className={GHOST_BTN}>
                     Close
                   </button>

@@ -596,7 +596,7 @@ export default function AdminTelegram() {
                 ]}
               />
             </div>
-            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11">
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11">
               <Button variant="secondary" onClick={() => setConfirmOpen(false)} disabled={testing}>Cancel</Button>
               <Button onClick={sendTest} disabled={testing} icon={testing ? Loader2 : Send} className={testing ? '[&>svg]:animate-spin' : ''}>
                 Send test

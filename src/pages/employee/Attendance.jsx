@@ -92,7 +92,7 @@ const READONLY = 'read-only:cursor-not-allowed read-only:bg-subtle read-only:tex
 const OVERLAY = 'fixed inset-0 z-[9999] flex items-end justify-center bg-brand-950/50 sm:items-center sm:p-4';
 const PANEL = 'shm-menu flex max-h-[92dvh] w-full sm:max-h-[94vh] flex-col overflow-hidden rounded-t-card border border-line bg-surface shadow-pop sm:rounded-card';
 const MODAL_HEADER = 'flex shrink-0 items-start justify-between gap-4 border-b border-line px-5 py-4';
-const MODAL_FOOTER = 'flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end';
+const MODAL_FOOTER = 'flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end';
 
 export default function Attendance() {
   const { user } = useAuth();

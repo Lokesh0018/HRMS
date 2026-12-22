@@ -37,7 +37,7 @@ export default function BottomTabs({ role, approvals = 0, onMore, moreOpen }) {
   const tabs = tabsFor(role, approvals);
   return (
     <nav aria-label="Quick navigation" className="shm-bottom-tabs relative z-30 shrink-0 md:hidden">
-      <div className="mx-auto flex max-w-lg items-stretch justify-around px-2 max-[359px]:px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <div className="mx-auto flex max-w-lg items-stretch justify-around px-2 max-[359px]:px-1 pt-1.5 pb-[max(0.5rem,var(--sab))]">
         {tabs.map((t) => {
           const active = t.match.includes(pathname);
           const Icon = t.icon;

@@ -113,7 +113,7 @@ function ConfirmWithdrawDialog({ request, busy, error, onCancel, onConfirm }) {
           </p>
           {error && <Alert type="error">{error}</Alert>}
         </div>
-        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:px-4 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:px-4 max-sm:pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end">
           <Button variant="secondary" disabled={busy} onClick={onCancel}>Keep request</Button>
           <Button variant="danger" disabled={busy} loading={busy} onClick={onConfirm} icon={Undo2}>
             Withdraw
@@ -385,7 +385,7 @@ function LeaveAgreementDialog({ rules, onAgree, onLeave }) {
         </div>
 
         {/* Agreement */}
-        <div className="space-y-3 border-t border-line bg-surface px-6 py-4 max-sm:px-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="space-y-3 border-t border-line bg-surface px-6 py-4 max-sm:px-4 max-sm:pb-[max(1rem,var(--sab))]">
           <label
             htmlFor="leave-agree-check"
             className={cn(

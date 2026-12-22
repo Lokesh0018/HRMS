@@ -371,7 +371,7 @@ export default function EmployeeDetailsDrawer({
         </div>
 
         {/* Footer actions */}
-        <div className="shrink-0 border-t border-line bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
+        <div className="shrink-0 border-t border-line bg-surface px-4 py-3 pb-[max(0.75rem,var(--sab))] sm:px-5">
           <div className="flex items-center gap-2">
             <Button size="lg" icon={Edit2} onClick={onEdit} className="flex-1 max-sm:px-3">
               Edit<span className="max-[399px]:hidden"> profile</span>

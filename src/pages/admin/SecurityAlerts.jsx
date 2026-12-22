@@ -602,7 +602,7 @@ export default function SecurityAlerts() {
               )}
             </div>
 
-            <div className="flex shrink-0 justify-end border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="flex shrink-0 justify-end border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))]">
               <Button
                 variant="secondary"
                 onClick={closeOverride}

@@ -644,7 +644,7 @@ export default function Tasks() {
                 </div>
               </div>
 
-              <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:items-center sm:justify-between">
                 <div className="inline-flex items-center gap-2 text-xs text-ink-3">
                   Status after submit: <Badge tone="info" size="xs">Under Review</Badge>
                 </div>

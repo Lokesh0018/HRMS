@@ -144,7 +144,7 @@ function ModalShell({ titleId, icon, title, subtitle, onClose, closeDisabled, ma
           <IconButton icon={X} label="Close" size="sm" onClick={onClose} disabled={closeDisabled} />
         </div>
         {children}
-        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:w-full max-sm:[&>*]:h-11 sm:[&>*]:w-auto">{footer}</div>}
+        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:px-4 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end [&>*]:w-full max-sm:[&>*]:h-11 sm:[&>*]:w-auto">{footer}</div>}
       </div>
     </div>,
     document.body

@@ -95,7 +95,7 @@ function ExportAttendanceDialog({ defaultMonth, maxMonth, onClose }) {
           {error && <p role="alert" className={FIELD.error}>{error}</p>}
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:px-4 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 max-sm:px-4 max-sm:pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end">
           <Button variant="secondary" disabled={busy} onClick={onClose} className="max-sm:h-11">Cancel</Button>
           <Button icon={Download} loading={busy} disabled={busy || !valid} onClick={download} className="max-sm:h-11">
             {busy ? 'Preparing file…' : `Download ${monthName(month)}`}
@@ -1246,7 +1246,7 @@ export default function AttendanceLog() {
                   </div>
 
                   {canEdit && (dirty || adjust.error || adjust.saved) && (
-                    <div className="flex shrink-0 flex-col gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                    <div className="flex shrink-0 flex-col gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                       <p className="min-w-0 text-[13px]" aria-live="polite">
                         {adjust.error
                           ? <span role="alert" className="font-medium text-danger-700">{adjust.error}</span>

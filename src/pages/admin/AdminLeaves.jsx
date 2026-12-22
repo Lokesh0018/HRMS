@@ -125,7 +125,7 @@ function Drawer({ title, subtitle, onClose, children, footer, labelId }) {
           <IconButton icon={X} label="Close" size="sm" onClick={onClose} />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
-        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">{footer}</div>}
+        {footer && <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">{footer}</div>}
       </div>
     </div>,
     document.body
@@ -424,7 +424,7 @@ function AdjustLeaveModal({ emp, onClose, onDone }) {
           {error && <ErrorNote>{error}</ErrorNote>}
         </div>
 
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:justify-end [&>*]:max-sm:h-11 [&>*]:max-sm:w-full">
           <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
           <Button type="submit" variant={mode === 'add' ? 'success' : 'danger'} disabled={invalid || saving} loading={saving}>
             {mode === 'add' ? `Add ${fmtNum(days || 0)} day${days === 1 ? '' : 's'}` : `Remove ${fmtNum(days || 0)} day${days === 1 ? '' : 's'}`}

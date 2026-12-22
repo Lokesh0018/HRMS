@@ -334,7 +334,7 @@ export default function PhotoAdjusterModal({ isOpen, imageFile, onCancel, onAppl
         </div>
 
         {/* Action Buttons */}
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-end [&>*]:h-11 [&>*]:w-full sm:[&>*]:h-9 sm:[&>*]:w-auto">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,var(--sab))] sm:flex-row sm:items-center sm:justify-end [&>*]:h-11 [&>*]:w-full sm:[&>*]:h-9 sm:[&>*]:w-auto">
           <Button variant="secondary" onClick={onCancel}>
             Cancel
           </Button>

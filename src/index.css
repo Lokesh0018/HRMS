@@ -265,6 +265,17 @@ input::-webkit-credentials-auto-fill-button {
 }
 
 /* App background: soft blue gradient behind the floating rail and workspace */
+/* Safe-area insets. Inside the native app the RN SafeAreaView already pads the
+   status/navigation bars, so the web layer must not add them again (Android's
+   edge-to-edge WebView reports the insets too, which doubled the top/bottom gap). */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+}
+html.shm-native {
+  --sat: 0px;
+  --sab: 0px;
+}
 .shm-shell {
   background:
     radial-gradient(80% 60% at 50% -10%, #DCE9F6 0%, rgba(220, 233, 246, 0) 70%),

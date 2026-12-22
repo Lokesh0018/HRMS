@@ -385,7 +385,7 @@ export default function EditEmployeeModal({ employee, onClose, onSaved }) {
           </div>
 
           {/* Footer */}
-          <div className="shrink-0 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="shrink-0 border-t border-line bg-subtle px-5 max-sm:px-4 py-3 pb-[max(0.75rem,var(--sab))]">
             {confirmDiscard ? (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" role="alertdialog" aria-label="Discard changes?">
                 <p className="text-[13px] font-medium text-warning-700">Discard {changed.length} unsaved change{changed.length === 1 ? '' : 's'}?</p>
