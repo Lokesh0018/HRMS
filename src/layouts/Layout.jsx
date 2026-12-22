@@ -6,7 +6,7 @@ import {
   CheckSquare, Clock, Trophy, MapPin, ShieldAlert, Award, Send,
   Inbox, Sparkles, FolderPlus,
   Settings as SettingsIcon, Calendar,
-  CalendarClock, Home as HomeIcon
+  CalendarClock, Home as HomeIcon, RefreshCw
 } from 'lucide-react';
 import BottomTabs from './BottomTabs';
 import { useAuth } from '../context/AuthContext';
@@ -21,6 +21,7 @@ import { TodayHolidayBanner } from '../components/common/HolidayBanner';
 import { BirthdayBanner } from '../components/common/BirthdayBanner';
 import PushNotifications from '../components/notifications/PushNotifications';
 import { rememberReturnPath } from '../utils/push';
+import { usePullToRefresh } from '../hooks/usePullToRefresh';
 import './layout.css';
 
 // Memoized nav item (keeps DOM stable so the sidebar scroll position is preserved)
@@ -73,6 +74,36 @@ function SectionLabel({ children }) {
   );
 }
 
+/** Pull-to-refresh indicator (phones/touch only): follows the finger, spins while refreshing. */
+function PullIndicator({ pull, dragging, refreshing, threshold }) {
+  const offset = refreshing ? threshold * 0.85 : pull;
+  const progress = Math.min(1, pull / threshold);
+  const ready = refreshing || pull >= threshold;
+  return (
+    <>
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center"
+        style={{
+          transform: `translateY(${offset - 48}px)`,
+          opacity: offset > 4 ? 1 : 0,
+          transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 0.8, 0.24, 1), opacity 180ms ease'
+        }}
+        aria-hidden="true"
+      >
+        <span className={`flex h-10 w-10 items-center justify-center rounded-full bg-surface shadow-pop ring-1 transition-colors duration-150 ${ready ? 'ring-brand-200' : 'ring-line'}`}>
+          <RefreshCw
+            size={18}
+            strokeWidth={2.2}
+            className={`${refreshing ? 'animate-spin motion-reduce:animate-none' : ''} ${ready ? 'text-brand-500' : 'text-ink-3'}`}
+            style={refreshing ? undefined : { transform: `rotate(${progress * 300}deg)`, opacity: 0.35 + 0.65 * progress }}
+          />
+        </span>
+      </div>
+      <span className="sr-only" role="status" aria-live="polite">{refreshing ? 'Refreshing' : ''}</span>
+    </>
+  );
+}
+
 export default function Layout() {
   const { user, logout, loading, refreshUser } = useAuth();
   const { themeConfig } = useTheme();
@@ -98,6 +129,13 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const mainContentRef = useRef(null);
+  // Pull down at the top of any page (touch devices) to reload that page's data
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [isTouch] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
+  const ptr = usePullToRefresh(mainContentRef, async () => {
+    setRefreshKey((k) => k + 1); // remounts the page so it fetches fresh data
+    await refreshUser?.();
+  }, { enabled: isTouch && !!user });
   const sidebarNavRef = useRef(null);
   // Face ID Enrollment Prompt for Staff, Interns, Accountant & HR
   useEffect(() => {
@@ -489,8 +527,9 @@ export default function Layout() {
         )}
 
         {/* Scrollable content — re-keyed per route so each page fades in */}
-        <main ref={mainContentRef} className="relative min-h-0 flex-1 overflow-y-auto">
-          <div key={location.pathname} className={`shm-page-enter mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-8 ${isDashboard ? 'pt-4 pb-8 sm:pt-7 md:pb-7' : 'pb-8 pt-4 md:pt-1'}`}>
+        <main ref={mainContentRef} className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+          {isTouch && <PullIndicator {...ptr} />}
+          <div key={`${location.pathname}:${refreshKey}`} className={`shm-page-enter mx-auto w-full max-w-[1440px] space-y-6 px-4 sm:px-6 lg:px-8 ${isDashboard ? 'pt-4 pb-8 sm:pt-7 md:pb-7' : 'pb-8 pt-4 md:pt-1'}`}>
             <BirthdayBanner />
             {!isAdmin && <TodayHolidayBanner />}
             <Outlet context={{
