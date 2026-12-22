@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Navigate } from 'react-router-dom';
 import {
   ChevronLeft, ChevronRight, CalendarCheck2, CalendarX2, AlarmClock, Timer, Flag,
@@ -206,9 +206,13 @@ function CalendarLegend() {
 /* Daily hours chart — gradient columns on soft tracks, y-axis, shift   */
 /* target line, summary chips. Hover = tooltip, click = select the day. */
 /* ------------------------------------------------------------------ */
-const BAR_FILL = {
-  present: 'linear-gradient(180deg, #3A8FE3 0%, #0F77D2 45%, #0C62B4 100%)',
-  late: 'linear-gradient(180deg, #E8C25A 0%, #C99A12 50%, #B38700 100%)'
+const BAR_FILL_DARK = {
+  present: 'linear-gradient(180deg, #9AD0FF 0%, #4FA6F5 40%, #1F7FE0 100%)',
+  late: 'linear-gradient(180deg, #FBE08A 0%, #EBBE3A 45%, #C99A12 100%)'
+};
+const BAR_GLOW = {
+  present: '0 0 14px -2px rgba(79,166,245,0.55), inset 0 1px 0 rgba(255,255,255,0.5)',
+  late: '0 0 14px -2px rgba(235,190,58,0.5), inset 0 1px 0 rgba(255,255,255,0.5)'
 };
 const niceStep = (top) => (top <= 6 ? 1 : top <= 12 ? 2 : top <= 24 ? 4 : 6);
 
@@ -237,8 +241,9 @@ function HoursSummary({ list, targetHours }) {
   );
 }
 
-function DailyHoursChart({ month, days, targetHours, selected, onSelect, today, height = 210 }) {
+function DailyHoursChart({ month, days, targetHours, selected, onSelect, today, height = 220 }) {
   const [hover, setHover] = useState(null);
+  const scroller = useRef(null);
   const list = useMemo(() => Object.values(days || {}).sort((a, b) => a.dayNumber - b.dayNumber), [days]);
   const peak = Math.max(targetHours * 1.2, ...list.map((d) => d.hours || 0), 1);
   const step = niceStep(peak);
@@ -248,140 +253,156 @@ function DailyHoursChart({ month, days, targetHours, selected, onSelect, today, 
   const hovered = hover !== null ? list[hover] : null;
   const n = list.length;
 
+  // Phones: the plot scrolls sideways — keep the selected day (or today) in view
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    const focus = list.findIndex((d) => d.dateStr === selected);
+    const idx = focus >= 0 ? focus : list.findIndex((d) => d.dateStr === today);
+    if (idx < 0) return;
+    const colW = el.scrollWidth / Math.max(1, n);
+    el.scrollTo({ left: Math.max(0, colW * (idx + 0.5) - el.clientWidth / 2), behavior: 'smooth' });
+  }, [selected, today, list, n]);
+
   return (
     <div className="flex flex-col gap-5">
       <HoursSummary list={list} targetHours={targetHours} />
 
-      <div role="img" aria-label={`Hours worked each day in ${monthLabel(month)}, shift target ${fmtHours(targetHours)}`}>
-        <div className="flex gap-2">
-          {/* y-axis */}
-          <div className="relative w-8 shrink-0 text-right text-[10px] tabular-nums text-ink-4" style={{ height }} aria-hidden="true">
+      <div
+        className="relative overflow-hidden rounded-[18px] bg-[linear-gradient(165deg,#0B2C5E_0%,#071F44_55%,#04132C_100%)] px-3 pb-3 pt-5 text-white shadow-[0_18px_36px_-20px_rgba(7,31,68,0.8)] sm:px-5 sm:pt-6"
+        role="img"
+        aria-label={`Hours worked each day in ${monthLabel(month)}, shift target ${fmtHours(targetHours)}`}
+      >
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(70%_60%_at_100%_0%,rgba(15,119,210,0.35),rgba(15,119,210,0)_70%)]" aria-hidden="true" />
+
+        <div className="relative flex gap-2">
+          {/* y-axis (stays put while the plot scrolls) */}
+          <div className="relative w-8 shrink-0 text-right text-[10px] tabular-nums text-white/45" style={{ height }} aria-hidden="true">
             {ticks.filter((t) => Math.abs(t - targetHours) > step * 0.6).map((t) => (
               <span key={t} className="absolute right-0 translate-y-1/2" style={{ bottom: `${(t / top) * 100}%` }}>{t}h</span>
             ))}
-            <span className="absolute -right-1 translate-y-1/2 rounded-md bg-brand-900 px-1 py-px font-semibold text-white" style={{ bottom: `${targetPct}%` }}>
+            <span className="absolute -right-1 translate-y-1/2 rounded-md bg-white px-1 py-px font-semibold text-brand-900" style={{ bottom: `${targetPct}%` }}>
               {fmtHoursShort(targetHours)}h
             </span>
           </div>
 
-          <div className="relative min-w-0 flex-1" style={{ height }} onMouseLeave={() => setHover(null)}>
-            {/* grid */}
-            <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-              {ticks.map((t) => (
-                <span key={t} className={cn('absolute inset-x-0 border-t', t === 0 ? 'border-line-strong' : 'border-dashed border-line')} style={{ bottom: `${(t / top) * 100}%` }} />
-              ))}
-            </div>
+          <div ref={scroller} className="shm-no-scrollbar -mt-5 min-w-0 flex-1 overflow-x-auto overscroll-x-contain pt-5">
+            <div className="relative min-w-full" style={{ width: `max(100%, ${n * 20}px)` }}>
+              <div className="relative" style={{ height }} onMouseLeave={() => setHover(null)}>
+                {/* grid */}
+                <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+                  {ticks.map((t) => (
+                    <span key={t} className={cn('absolute inset-x-0 border-t', t === 0 ? 'border-white/25' : 'border-dashed border-white/[0.08]')} style={{ bottom: `${(t / top) * 100}%` }} />
+                  ))}
+                </div>
 
-            {/* columns */}
-            <div className="relative flex h-full items-end gap-[2px] sm:gap-[5px]">
-              {list.map((d, i) => {
-                const st = dayState(d);
-                const worked = st.key === 'present' || st.key === 'late';
-                const offDay = st.key === 'weekend' || st.key === 'holiday' || st.key === 'unenrolled';
-                const isSel = d.dateStr === selected;
-                const isHover = hover === i;
-                const dim = hover !== null && !isHover;
-                const h = worked ? Math.max(4, Math.min(100, (d.hours / top) * 100)) : 0;
-                return (
-                  <span
-                    key={d.dateStr}
-                    className="group relative flex h-full min-w-0 flex-1 cursor-pointer items-end justify-center"
-                    onMouseEnter={() => setHover(i)}
-                    onClick={() => onSelect(d.dateStr)}
-                  >
-                    {/* track */}
-                    <span
-                      className={cn(
-                        'absolute inset-x-0 bottom-0 top-0 rounded-[7px] transition-colors duration-200',
-                        offDay ? 'bg-transparent'
-                          : st.key === 'upcoming' ? 'border border-dashed border-line'
-                            : st.key === 'absent' ? 'bg-danger-50'
-                              : st.key === 'leave' ? 'shm-hatch opacity-60'
-                                : 'bg-[#EEF4FB]',
-                        (isSel || isHover) && !offDay && 'ring-1 ring-brand-300',
-                        isSel && 'bg-brand-50'
-                      )}
-                      aria-hidden="true"
-                    />
-                    {worked && (
+                {/* columns */}
+                <div className="relative flex h-full items-end gap-[3px] sm:gap-[5px]">
+                  {list.map((d, i) => {
+                    const st = dayState(d);
+                    const worked = st.key === 'present' || st.key === 'late';
+                    const offDay = st.key === 'weekend' || st.key === 'holiday' || st.key === 'unenrolled';
+                    const isSel = d.dateStr === selected;
+                    const isHover = hover === i;
+                    const dim = hover !== null && !isHover;
+                    const h = worked ? Math.max(4, Math.min(100, (d.hours / top) * 100)) : 0;
+                    return (
                       <span
-                        className={cn('shm-grow-y relative w-full rounded-[7px] transition-opacity duration-200', d.inProgress && 'shm-hatch')}
-                        style={{
-                          height: `${h}%`,
-                          background: d.inProgress ? undefined : BAR_FILL[st.key],
-                          boxShadow: d.inProgress ? undefined : 'inset 0 1px 0 rgba(255,255,255,0.35)',
-                          opacity: dim ? 0.45 : 1,
-                          animationDelay: `${i * 16}ms`
-                        }}
+                        key={d.dateStr}
+                        className="relative flex h-full min-w-0 flex-1 cursor-pointer items-end justify-center"
+                        onMouseEnter={() => setHover(i)}
+                        onClick={() => onSelect(d.dateStr)}
                       >
-                        {d.hours >= targetHours && !d.inProgress && (
-                          <span className="absolute inset-x-0 top-[3px] mx-auto hidden h-1 w-1 rounded-full bg-white/90 sm:block" aria-hidden="true" />
+                        <span
+                          className={cn(
+                            'absolute inset-0 rounded-[8px] transition-colors duration-200',
+                            offDay ? ''
+                              : st.key === 'upcoming' ? 'border border-dashed border-white/15'
+                                : st.key === 'absent' ? 'bg-[rgba(248,113,113,0.16)]'
+                                  : st.key === 'leave' ? 'shm-hatch-white opacity-20'
+                                    : 'bg-white/[0.06]',
+                            (isSel || isHover) && !offDay && 'bg-white/[0.14] ring-1 ring-white/40'
+                          )}
+                          aria-hidden="true"
+                        />
+                        {worked && (
+                          <span
+                            className={cn('shm-grow-y relative w-full rounded-[8px] transition-opacity duration-200', d.inProgress && 'shm-hatch-white')}
+                            style={{
+                              height: `${h}%`,
+                              background: d.inProgress ? undefined : BAR_FILL_DARK[st.key],
+                              boxShadow: d.inProgress ? undefined : BAR_GLOW[st.key],
+                              opacity: dim ? 0.4 : d.inProgress ? 0.85 : 1,
+                              animationDelay: `${i * 16}ms`
+                            }}
+                          >
+                            <span className="absolute inset-x-0 -top-4 text-center text-[9px] font-semibold tabular-nums text-white/80 md:hidden lg:block" aria-hidden="true">
+                              {fmtHoursShort(d.hours)}
+                            </span>
+                          </span>
                         )}
+                        {st.key === 'absent' && <span className="relative mb-1.5 h-1.5 w-1.5 rounded-full bg-[#F87171]" style={{ opacity: dim ? 0.4 : 1 }} aria-hidden="true" />}
+                        {st.key === 'holiday' && <Flag size={10} className="relative mb-1.5 text-white/60" aria-hidden="true" />}
+                        {d.dateStr === today && <span className="absolute -top-2 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#7CC0FF] ring-2 ring-[#071F44]" aria-hidden="true" />}
                       </span>
-                    )}
-                    {st.key === 'absent' && <span className="relative mb-1 h-1.5 w-1.5 rounded-full bg-danger-600" style={{ opacity: dim ? 0.45 : 1 }} aria-hidden="true" />}
-                    {st.key === 'holiday' && <Flag size={9} className="relative mb-1 text-brand-400" aria-hidden="true" />}
-                    {d.dateStr === today && <span className="absolute -top-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-brand-500 ring-2 ring-surface" aria-hidden="true" />}
-                  </span>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
 
-            {/* shift target line */}
-            <div className="pointer-events-none absolute inset-x-0" style={{ bottom: `${targetPct}%` }} aria-hidden="true">
-              <span className="block border-t-[1.5px] border-dashed border-brand-900/50" />
-            </div>
+                {/* shift target line */}
+                <span className="pointer-events-none absolute inset-x-0 block border-t-[1.5px] border-dashed border-white/55" style={{ bottom: `${targetPct}%` }} aria-hidden="true" />
 
-            {/* tooltip */}
-            {hovered && (() => {
-              const st = dayState(hovered);
-              const worked = st.key === 'present' || st.key === 'late';
-              const left = ((hover + 0.5) / n) * 100;
-              const diff = worked && !hovered.inProgress ? hovered.hours - targetHours : null;
-              return (
-                <span
-                  className="shm-tip pointer-events-none absolute z-20 -translate-x-1/2 whitespace-nowrap rounded-xl bg-brand-900 px-3 py-2 text-left text-xs text-white shadow-pop"
-                  style={{ left: `${Math.min(84, Math.max(16, left))}%`, top: 8 }}
-                  role="presentation"
-                >
-                  <span className="flex items-center gap-1.5 font-semibold">
-                    {worked && <span className="h-2 w-2 rounded-full" style={{ background: st.key === 'late' ? STATUS_HEX.late : CHART.bright }} />}
-                    {dateLabel(hovered.dateStr, { weekday: 'short', day: 'numeric', month: 'short' })}
-                  </span>
-                  <span className="mt-1 block text-[11px] text-white/75">{st.label || 'No record'}{hovered.inProgress ? ' · in progress' : ''}</span>
-                  {worked && (
-                    <>
-                      <span className="mt-1.5 block text-[13px] font-semibold tabular-nums">{fmtHours(hovered.hours)}</span>
-                      <span className="block text-[11px] tabular-nums text-white/70">
-                        {formatISTTime12h(hovered.check_in_time)} – {hovered.check_out_time ? formatISTTime12h(hovered.check_out_time) : '…'}
+                {/* tooltip */}
+                {hovered && (() => {
+                  const st = dayState(hovered);
+                  const worked = st.key === 'present' || st.key === 'late';
+                  const left = ((hover + 0.5) / n) * 100;
+                  const diff = worked && !hovered.inProgress ? hovered.hours - targetHours : null;
+                  return (
+                    <span
+                      className="shm-tip pointer-events-none absolute z-20 -translate-x-1/2 whitespace-nowrap rounded-xl bg-surface px-3 py-2 text-left text-xs text-ink shadow-pop ring-1 ring-line"
+                      style={{ left: `${Math.min(84, Math.max(16, left))}%`, top: 6 }}
+                      role="presentation"
+                    >
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        {worked && <span className="h-2 w-2 rounded-full" style={{ background: st.key === 'late' ? STATUS_HEX.late : CHART.bright }} />}
+                        {dateLabel(hovered.dateStr, { weekday: 'short', day: 'numeric', month: 'short' })}
                       </span>
-                      {diff !== null && (
-                        <span className={cn('mt-1 block text-[11px] font-medium tabular-nums', diff >= 0 ? 'text-success-200' : 'text-warning-200')}>
-                          {diff >= 0 ? '+' : '−'}{fmtHours(Math.abs(diff))} vs target
-                        </span>
+                      <span className="mt-1 block text-[11px] text-ink-3">{st.label || 'No record'}{hovered.inProgress ? ' · in progress' : ''}</span>
+                      {worked && (
+                        <>
+                          <span className="mt-1.5 block text-[13px] font-semibold tabular-nums">{fmtHours(hovered.hours)}</span>
+                          <span className="block text-[11px] tabular-nums text-ink-3">
+                            {formatISTTime12h(hovered.check_in_time)} – {hovered.check_out_time ? formatISTTime12h(hovered.check_out_time) : '…'}
+                          </span>
+                          {diff !== null && (
+                            <span className={cn('mt-1 block text-[11px] font-medium tabular-nums', diff >= 0 ? 'text-success-700' : 'text-warning-700')}>
+                              {diff >= 0 ? '+' : '−'}{fmtHours(Math.abs(diff))} vs target
+                            </span>
+                          )}
+                        </>
                       )}
-                    </>
-                  )}
-                </span>
-              );
-            })()}
+                    </span>
+                  );
+                })()}
+              </div>
+
+              {/* x-axis */}
+              <div className="mt-2 flex gap-[3px] text-center text-[10px] tabular-nums sm:gap-[5px]" aria-hidden="true">
+                {list.map((d, i) => (
+                  <span key={d.dateStr}
+                    className={cn('min-w-0 flex-1',
+                      hover === i || d.dateStr === selected ? 'font-semibold text-white' : d.isWeekend ? 'text-white/30' : 'text-white/55',
+                      (d.dayNumber % 5 !== 1 && d.dayNumber !== n && hover !== i && d.dateStr !== selected) && 'md:max-lg:invisible')}>
+                    {d.dayNumber}
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* x-axis */}
-        <div className="mt-2 flex gap-2" aria-hidden="true">
-          <span className="w-8 shrink-0" />
-          <div className="flex min-w-0 flex-1 gap-[2px] text-center text-[10px] tabular-nums sm:gap-[5px]">
-            {list.map((d, i) => (
-              <span key={d.dateStr}
-                className={cn('min-w-0 flex-1',
-                  hover === i || d.dateStr === selected ? 'font-semibold text-brand-600' : d.isWeekend ? 'text-ink-4/60' : 'text-ink-4',
-                  (d.dayNumber % 5 !== 1 && d.dayNumber !== n && hover !== i) && 'max-md:invisible')}>
-                {d.dayNumber}
-              </span>
-            ))}
-          </div>
-        </div>
+        <p className="relative mt-3 text-center text-[11px] text-white/45 sm:hidden" aria-hidden="true">Swipe for the whole month · tap a day</p>
 
         <table className="sr-only">
           <caption>Hours worked per day, {monthLabel(month)}</caption>
@@ -702,8 +723,8 @@ export default function MyDashboard() {
                 description={stats ? `${stats.metTarget} of ${stats.finishedCount} completed day${stats.finishedCount === 1 ? '' : 's'} met the shift target` : 'Hours per day against your shift'}
                 actions={
                   <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3" aria-hidden="true">
-                    <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: BAR_FILL.present }} />On time</li>
-                    <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: BAR_FILL.late }} />Late</li>
+                    <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: BAR_FILL_DARK.present }} />On time</li>
+                    <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: BAR_FILL_DARK.late }} />Late</li>
                     <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-danger-50 ring-1 ring-inset ring-danger-200" />Absent</li>
                     <li className="flex items-center gap-1.5"><span className="shm-hatch h-2.5 w-2.5 rounded-[3px]" />Leave</li>
                     <li className="flex items-center gap-1.5"><span className="w-4 border-t-[1.5px] border-dashed border-brand-900/60" />Shift target</li>
