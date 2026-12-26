@@ -610,6 +610,11 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
        WHERE id = ?`,
       [reason.trim(), userId]
     );
+    // A terminated account's open security alerts no longer need action
+    await pool.query(
+      `UPDATE security_alerts SET is_resolved = 1, resolved_by = ?, resolved_at = NOW() WHERE user_id = ? AND (is_resolved = 0 OR is_resolved IS NULL)`,
+      [req.user.id, userId]
+    ).catch(() => {});
     await logAdminAction(req, 'employee.terminate', 'user', userId, {
       name: users[0].full_name, employeeId: users[0].employee_id, role: users[0].role,
       previousStatus: users[0].status, reason: reason.trim()
@@ -622,6 +627,7 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
       // SESSION_EXPIRED is handled globally by the client (signs out and shows `message` on the login page)
       emitToUser(userId, 'SESSION_EXPIRED', { userId, reason: 'ACCOUNT_TERMINATED', message: notice });
       emitToRoles(['Admin', 'HR'], 'employee:terminated', { userId });
+      emitToRoles(['Admin', 'HR'], 'security:alerts_updated', { userId });
     } catch (wsErr) {
       console.error('[WEBSOCKET] Termination emission error:', wsErr.message);
     }

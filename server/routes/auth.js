@@ -218,6 +218,21 @@ export async function initAuthTables() {
     )
   `);
 
+  // Reconcile stale device alerts: older builds never resolved them when Admin/HR rejected a request (or the
+  // employee was terminated), which kept the Security badge lit. Only closes alerts for accounts that are not
+  // Locked and have no device request still waiting. Rows stay in the log, marked resolved. Safe to rerun.
+  await pool.query(`
+    UPDATE security_alerts s
+    JOIN users u ON u.id = s.user_id
+    SET s.is_resolved = 1, s.resolved_at = NOW()
+    WHERE (s.is_resolved = 0 OR s.is_resolved IS NULL)
+      AND (u.status = 'Terminated' OR (
+        s.event_type IN ('NEW_DEVICE_BINDING_REQUEST', 'DEVICE_MISMATCH')
+        AND (u.status IS NULL OR u.status <> 'Locked')
+        AND NOT EXISTS (SELECT 1 FROM device_rebinding_requests r WHERE r.user_id = s.user_id AND r.status IN ('Pending', 'Approved'))
+      ))
+  `).catch((err) => console.warn('[auth] stale security alert reconcile skipped:', err.message));
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS password_reset_otps (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -1315,6 +1330,8 @@ router.post('/verify-rebinding-face', unlockOverrideRateLimiter, async (req, res
         : [user.id, user.bound_device_fingerprint || 'None', clientDevice, reqReason, overrideCode]
     );
     const requestId = insertResult.insertId;
+    // Live refresh for open Requests / Security pages and the Requests nav badge
+    try { emitToRoles(['Admin', 'HR'], 'security:alerts_updated', { requestId, status: 'Pending' }); } catch { /* non-fatal */ }
 
     // Update user record with the active code (never overwrite a code that is still valid)
     if (reuseActiveCode) {
@@ -1366,7 +1383,7 @@ router.post('/verify-rebinding-face', unlockOverrideRateLimiter, async (req, res
       });
 
       if (recipientEmails.length > 0) {
-        notifyRoles(['Admin', 'HR'], { title: 'Device Change Request', body: `${firstName(user.full_name)} asked to use a new device. Review it in Security.`, url: '/admin/security', tag: `rebind-${user.id}`, type: 'warning' }, { excludeUserId: user.id });
+        notifyRoles(['Admin', 'HR'], { title: 'Device Change Request', body: `${firstName(user.full_name)} asked to use a new device. Review it in Requests.`, url: '/admin/requests?tab=device', tag: `rebind-${user.id}`, type: 'warning' }, { excludeUserId: user.id });
         await sendDeviceRebindingRequestEmail({
           recipientEmails,
           employeeName: user.full_name || 'Staff Member',
@@ -1545,7 +1562,7 @@ router.post('/resend-rebinding-code', unlockOverrideRateLimiter, async (req, res
       });
 
       if (recipientEmails.length > 0) {
-        notifyRoles(['Admin', 'HR'], { title: 'Device Change Request', body: `${firstName(user.full_name)} asked to use a new device. Review it in Security.`, url: '/admin/security', tag: `rebind-${user.id}`, type: 'warning' }, { excludeUserId: user.id });
+        notifyRoles(['Admin', 'HR'], { title: 'Device Change Request', body: `${firstName(user.full_name)} asked to use a new device. Review it in Requests.`, url: '/admin/requests?tab=device', tag: `rebind-${user.id}`, type: 'warning' }, { excludeUserId: user.id });
         await sendDeviceRebindingRequestEmail({
           recipientEmails,
           employeeName: user.full_name || 'Staff Member',

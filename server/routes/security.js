@@ -30,8 +30,9 @@ router.get('/alerts', authenticateToken, requireRoles(['Admin', 'HR']), async (r
     const [countRows] = await pool.query(
       `SELECT 
          COUNT(*) as totalCount,
-         SUM(CASE WHEN is_resolved = 0 OR is_resolved IS NULL THEN 1 ELSE 0 END) as activeCount
-       FROM security_alerts`
+         SUM(CASE WHEN (s.is_resolved = 0 OR s.is_resolved IS NULL) AND (u.status IS NULL OR u.status <> 'Terminated') THEN 1 ELSE 0 END) as activeCount
+       FROM security_alerts s
+       LEFT JOIN users u ON s.user_id = u.id`
     );
 
     const totalCount = Number(countRows[0]?.totalCount || 0);
@@ -150,6 +151,12 @@ router.post('/rebinding/:id/approve', authenticateToken, requireRoles(['Admin', 
     if (approveResult.affectedRows === 0) {
       return res.status(409).json({ error: 'This request is no longer pending.' });
     }
+    // The admin has dealt with this user's device issue: close their open alerts so the Security badge clears
+    await pool.query(
+      `UPDATE security_alerts SET is_resolved = 1, resolved_by = ?, resolved_at = NOW()
+       WHERE user_id = ? AND (is_resolved = 0 OR is_resolved IS NULL) AND event_type IN ('NEW_DEVICE_BINDING_REQUEST', 'DEVICE_MISMATCH')`,
+      [req.user.id, rebindReq.user_id]
+    );
     await logAdminAction(req, 'device_rebinding.approve', 'user', rebindReq.user_id, {
       requestId: reqId, name: rebindReq.full_name, employeeId: rebindReq.employee_id, role: rebindReq.role
     });
@@ -216,6 +223,12 @@ router.post('/rebinding/:id/reject', authenticateToken, requireRoles(['Admin', '
       [req.user.id, reqId]
     );
     if (reqRows.length > 0) {
+      // A rejected request is a decision: its alert must not keep the Security badge lit
+      await pool.query(
+        `UPDATE security_alerts SET is_resolved = 1, resolved_by = ?, resolved_at = NOW()
+         WHERE user_id = ? AND (is_resolved = 0 OR is_resolved IS NULL) AND event_type IN ('NEW_DEVICE_BINDING_REQUEST', 'DEVICE_MISMATCH')`,
+        [req.user.id, reqRows[0].user_id]
+      );
       await logAdminAction(req, 'device_rebinding.reject', 'user', reqRows[0].user_id, { requestId: reqId, previousStatus: reqRows[0].status });
     }
 

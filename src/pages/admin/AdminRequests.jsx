@@ -3,11 +3,13 @@ import { useLocation } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
   Inbox, CalendarDays, Clock, CheckCircle2, XCircle, Search, X, RefreshCw,
-  AlertTriangle, ShieldCheck, MapPin, ExternalLink, History, Hourglass, Ban, CalendarClock, Filter
+  AlertTriangle, ShieldCheck, MapPin, ExternalLink, History, Hourglass, Ban, CalendarClock, Filter, Laptop
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
+import { refreshAttentionCounts } from '../../hooks/useAttentionCounts';
+import DeviceBindingRequests from './DeviceBindingRequests';
 import { formatISTDate, formatISTDateTime, getIndianTodayStr } from '../../utils/timezone';
 import { ProtectedAvatar } from '../../utils/fileClient';
 import {
@@ -45,6 +47,13 @@ const CATEGORY_META = {
     subtitle: 'Client visits with captured location — Admin only',
     icon: MapPin,
     tone: 'navy'
+  },
+  device: {
+    label: 'Device binding',
+    title: 'Device binding requests',
+    subtitle: 'Employees asking to sign in on a replacement device',
+    icon: Laptop,
+    tone: 'neutral'
   }
 };
 
@@ -437,6 +446,7 @@ export default function AdminRequests() {
       if (cat === 'leave' || cat === 'leaves' || cat === 'leave-requests' || cat === 'leave_requests') return 'leave';
       if (cat === 'field' || cat === 'field-visit' || cat === 'field_visit' || cat === 'fieldvisit' || cat === 'field-requests') return 'field';
       if (cat === 'attendance' || cat === 'attendance-requests' || cat === 'attendance_requests') return 'attendance';
+      if (cat === 'device' || cat === 'device-binding' || cat === 'rebinding') return 'device';
     } catch { /* best-effort; failure is non-fatal */ }
     return 'attendance';
   };
@@ -453,6 +463,8 @@ export default function AdminRequests() {
       if (isAdmin) setRequestCategory('field');
     } else if (cat === 'attendance' || cat === 'attendance-requests' || cat === 'attendance_requests') {
       setRequestCategory('attendance');
+    } else if (cat === 'device' || cat === 'device-binding' || cat === 'rebinding') {
+      setRequestCategory('device');
     }
   }, [location.search, location.state, isAdmin]);
 
@@ -477,6 +489,9 @@ export default function AdminRequests() {
   // Field Visit Requests Data (Admin Only)
   const [activeFieldRequests, setActiveFieldRequests] = useState([]);
   const [pastFieldRequests, setPastFieldRequests] = useState([]);
+
+  // Device binding (rebinding) requests - Admin & HR
+  const [rebindRequests, setRebindRequests] = useState([]);
 
   const [loading, setLoading] = useState(true);
   const [actionLoadingId, setActionLoadingId] = useState(null);
@@ -619,6 +634,9 @@ export default function AdminRequests() {
 
   useRealtimeEvent('leave-request:updated', () => { fetchAllData(); }, [isAdmin]);
 
+  useRealtimeEvent('security:alerts_updated', () => { fetchRebindRequests(); }, []);
+  useRealtimeEvent('security:lockout_resolved', () => { fetchRebindRequests(); }, []);
+
   // Real-Time Requests SSE Stream for Fallback Compatibility
   useEffect(() => {
     if (!user) return;
@@ -669,7 +687,8 @@ export default function AdminRequests() {
       fetchActiveAttRequests(),
       fetchPastAttRequests(),
       fetchActiveLeaveRequests(),
-      fetchPastLeaveRequests()
+      fetchPastLeaveRequests(),
+      fetchRebindRequests()
     ];
     if (isAdmin) {
       promises.push(
@@ -728,6 +747,15 @@ export default function AdminRequests() {
       setPastLeaveRequests(data.pastRequests || []);
     } catch (err) {
       console.warn('Error fetching past leave requests:', err.message);
+    }
+  };
+
+  const fetchRebindRequests = async () => {
+    try {
+      const data = await api.get('/security/rebinding-requests');
+      setRebindRequests(data.rebindingRequests || []);
+    } catch (err) {
+      console.warn('Error fetching device binding requests:', err.message);
     }
   };
 
@@ -792,6 +820,7 @@ export default function AdminRequests() {
 
       fetchActiveAttRequests();
       fetchPastAttRequests();
+      refreshAttentionCounts();
     } catch (err) {
       showFeedback('error', err.message || 'Failed to update attendance request decision');
       notify.error('Couldn’t save the decision', err.message);
@@ -858,6 +887,7 @@ export default function AdminRequests() {
       setCancelDialog({ isOpen: false, request: null, remark: '', error: '' });
       fetchActiveLeaveRequests();
       fetchPastLeaveRequests();
+      refreshAttentionCounts();
     } catch (err) {
       setCancelDialog((d) => ({ ...d, error: err.message || 'Failed to cancel leave' }));
     } finally {
@@ -907,6 +937,7 @@ export default function AdminRequests() {
 
       fetchActiveLeaveRequests();
       fetchPastLeaveRequests();
+      refreshAttentionCounts();
     } catch (err) {
       setLeaveDecisionError(err.message || 'Failed to update leave request');
     } finally {
@@ -944,6 +975,7 @@ export default function AdminRequests() {
 
       fetchActiveFieldRequests();
       fetchPastFieldRequests();
+      refreshAttentionCounts();
     } catch (err) {
       showFeedback('error', err.message || 'Failed to update field visit decision');
       notify.error('Couldn’t save the decision', err.message);
@@ -978,16 +1010,18 @@ export default function AdminRequests() {
   const pendingCounts = {
     attendance: activeAttRequests.length,
     leave: activeLeaveRequests.length,
-    field: activeFieldRequests.length
+    field: activeFieldRequests.length,
+    device: rebindRequests.filter((r) => r.status === 'Pending').length
   };
   const pastCounts = {
     attendance: pastAttRequests.length,
     leave: pastLeaveRequests.length,
-    field: pastFieldRequests.length
+    field: pastFieldRequests.length,
+    device: rebindRequests.filter((r) => r.status !== 'Pending').length
   };
-  const categoryKeys = isAdmin ? ['attendance', 'leave', 'field'] : ['attendance', 'leave'];
+  const categoryKeys = isAdmin ? ['attendance', 'leave', 'field', 'device'] : ['attendance', 'leave', 'device'];
   const meta = CATEGORY_META[requestCategory] || CATEGORY_META.attendance;
-  const totalPending = pendingCounts.attendance + pendingCounts.leave + (isAdmin ? pendingCounts.field : 0);
+  const totalPending = pendingCounts.attendance + pendingCounts.leave + (isAdmin ? pendingCounts.field : 0) + pendingCounts.device;
   const historyScope = dateFilter === 'date' && specificDate ? formatISTDate(specificDate) : DATE_FILTER_LABEL[dateFilter];
 
   const statCards = [
@@ -1102,7 +1136,7 @@ export default function AdminRequests() {
       <PageHeader
         eyebrow="Approvals queue"
         title="Requests"
-        description={`Review attendance exceptions (late punch-in / early check-out), leave requests${isAdmin ? ' and field visits' : ''}.`}
+        description={`Review attendance exceptions (late punch-in / early check-out), leave requests${isAdmin ? ', field visits' : ''} and device binding.`}
         meta={
           !loading && (
             <Badge tone={totalPending > 0 ? 'warning' : 'success'} dot>
@@ -1550,6 +1584,17 @@ export default function AdminRequests() {
               )}
             </>
           )
+        )}
+
+        {/* 4. DEVICE BINDING REQUESTS VIEW (Admin & HR) */}
+        {requestCategory === 'device' && (
+          <DeviceBindingRequests
+            requests={rebindRequests}
+            loading={loading}
+            tab={activeTab}
+            currentUserId={user?.id}
+            onChanged={fetchRebindRequests}
+          />
         )}
       </Card>
 

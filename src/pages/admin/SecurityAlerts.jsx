@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useRealtimeEvent } from '../../context/WebSocketContext';
+import { refreshAttentionCounts } from '../../hooks/useAttentionCounts';
 import {
   PageHeader, Card, CardHeader, StatCard, Button, IconButton, Badge, EmptyState, SkeletonRows,
   Callout, Avatar, DescriptionList, SectionLabel, Toolbar, Table, THead, TH, TR, TD, RowActions, Meter, FIELD, cn, notify
@@ -53,6 +54,7 @@ export default function SecurityAlerts() {
   }, []);
 
   // Real-Time WebSocket Listeners for Instant Security State Updates
+  useRealtimeEvent('security:alert', () => fetchData());
   useRealtimeEvent('security:alert_created', () => fetchData());
   useRealtimeEvent('security:lockout_updated', () => fetchData());
   useRealtimeEvent('security:lockout_resolved', () => fetchData());
@@ -85,6 +87,7 @@ export default function SecurityAlerts() {
       await api.post(`/security/resolve/${alertId}`, {});
       notify.success('Alert resolved');
       fetchData();
+      refreshAttentionCounts();
     } catch (err) {
       notify.error('Failed to resolve alert', err.message);
     }
@@ -96,6 +99,7 @@ export default function SecurityAlerts() {
       setActionSuccess(res.message || 'Device rebinding approved!');
       notify.success('Device rebinding approved');
       fetchData();
+      refreshAttentionCounts();
     } catch (err) {
       notify.error('Failed to approve rebinding', err.message);
     }
@@ -108,6 +112,7 @@ export default function SecurityAlerts() {
       setActionSuccess('Rebinding request rejected.');
       notify.success('Rebinding request rejected');
       fetchData();
+      refreshAttentionCounts();
     } catch (err) {
       notify.error('Failed to reject rebinding', err.message);
     }
