@@ -45,11 +45,12 @@ function YouBadge() {
   return <Badge tone="brand" size="xs">You</Badge>;
 }
 
-function RankChip({ rank, className }) {
+function RankChip({ rank, className, chip }) {
   const tier = TIERS[rank];
+  // `chip` replaces the tier colours (cn() only joins classes, it does not resolve Tailwind conflicts)
   return (
     <span
-      className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold tabular-nums', tier ? tier.chip : 'bg-muted text-ink-3', className)}
+      className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold tabular-nums', chip || (tier ? tier.chip : 'bg-muted text-ink-3'), className)}
       aria-label={`Rank ${rank}`}
     >
       {rank}
@@ -81,7 +82,7 @@ function PodiumCard({ member, rank, leaderPoints, runnerUpPoints, totalPoints, i
       )}
       <div className="relative flex items-center justify-between gap-2">
         <span className={cn('inline-flex items-center gap-1.5 text-[13px] font-medium', first ? 'text-white/75' : 'text-ink-3')}>
-          <RankChip rank={rank} className={cn('h-6 w-6 rounded-md', first && 'bg-white text-brand-900')} />
+          <RankChip rank={rank} className="h-6 w-6 rounded-md" chip={first ? 'bg-white text-brand-900 font-bold shadow-[0_1px_3px_rgba(0,0,0,0.25)]' : undefined} />
           {createElement(t.icon, { size: 13, 'aria-hidden': true, className: first ? 'text-brand-300' : 'text-ink-4' })}
           {t.label}
         </span>

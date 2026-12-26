@@ -1,9 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, UserX, AlertTriangle, LogOut, Lock, Archive, Check } from 'lucide-react';
+import { X, UserX, AlertTriangle, LogOut, Lock, Archive, Check, CalendarX2 } from 'lucide-react';
 import { api } from '../../api/client';
 import { ProtectedAvatar } from '../../utils/fileClient';
 import { Button, IconButton, SectionLabel, FIELD, cn } from '../ui';
+import { getIndianTodayStr } from '../../utils/timezone';
+
+// Dates arrive as 'YYYY-MM-DD' or as an ISO timestamp (UTC): read timestamps as the IST calendar day
+const toYMD = (v) => {
+  if (!v) return '';
+  const s = String(v);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? '' : getIndianTodayStr(d);
+};
+const longDate = (ymd) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+};
 
 const MIN = 5;   // server requires >= 5 characters
 const MAX = 500;
@@ -19,11 +33,19 @@ export default function TerminateEmployeeModal({ employee: e, onClose, onTermina
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [touched, setTouched] = useState(false);
+  // Last working day: today by default; a past date is allowed (backdated exit), never a future one
+  const today = getIndianTodayStr();
+  const joined = /^\d{4}-\d{2}-\d{2}$/.test(toYMD(e.joining_date)) ? toYMD(e.joining_date) : '';
+  const [endDate, setEndDate] = useState(today);
+  const dateError = !endDate ? 'Pick the termination date.'
+    : endDate > today ? 'The termination date can’t be in the future.'
+    : joined && endDate < joined ? `The termination date can’t be before the joining date (${longDate(joined)}).` : '';
+  const backdated = !dateError && endDate < today;
   const textRef = useRef(null);
 
   const trimmed = reason.trim();
   const tooShort = trimmed.length < MIN;
-  const canSubmit = !tooShort && ack && !submitting;
+  const canSubmit = !tooShort && ack && !dateError && !submitting;
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -52,11 +74,12 @@ export default function TerminateEmployeeModal({ employee: e, onClose, onTermina
     ev.preventDefault();
     setTouched(true);
     if (tooShort) { setError(`Please give a reason of at least ${MIN} characters.`); return; }
+    if (dateError) { setError(dateError); return; }
     if (!ack) { setError('Please confirm you understand this can’t be undone here.'); return; }
     setSubmitting(true);
     setError('');
     try {
-      const res = await api.post(`/employees/terminate/${e.id}`, { reason: trimmed });
+      const res = await api.post(`/employees/terminate/${e.id}`, { reason: trimmed, terminationDate: endDate });
       onTerminated?.(res?.message || `${e.full_name}’s access has been terminated.`);
       onClose();
     } catch (err) {
@@ -116,8 +139,38 @@ export default function TerminateEmployeeModal({ employee: e, onClose, onTermina
               <ul className="space-y-2 text-[13px] leading-5 text-ink-2" aria-label="What happens">
                 <li className="flex items-start gap-2.5"><LogOut size={15} className="mt-0.5 shrink-0 text-danger-600" aria-hidden="true" /> Signed out of every active session right away</li>
                 <li className="flex items-start gap-2.5"><Lock size={15} className="mt-0.5 shrink-0 text-danger-600" aria-hidden="true" /> Can no longer sign in to the portal</li>
-                <li className="flex items-start gap-2.5"><Archive size={15} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" /> Moved to <strong className="font-semibold text-ink">Past employees</strong> — records, payslips and documents are kept</li>
+                <li className="flex items-start gap-2.5"><Archive size={15} className="mt-0.5 shrink-0 text-ink-3" aria-hidden="true" /><span>Moved to <strong className="font-semibold text-ink">Past employees</strong> — records, payslips and documents are kept</span></li>
               </ul>
+            </div>
+
+            {/* Termination date */}
+            <div>
+              <label htmlFor="term-date" className="mb-1.5 block text-[13px] font-medium text-ink-2">
+                Termination date (last working day) <span className="text-danger-600" aria-hidden="true">*</span>
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <input
+                  id="term-date"
+                  type="date"
+                  value={endDate}
+                  max={today}
+                  min={joined || undefined}
+                  onChange={(ev) => { setEndDate(ev.target.value); setError(''); }}
+                  aria-invalid={Boolean(dateError)}
+                  aria-describedby="term-date-hint"
+                  className={cn(FIELD.input, 'cursor-pointer max-sm:h-11 sm:w-48')}
+                />
+                {endDate !== today && (
+                  <button type="button" onClick={() => { setEndDate(today); setError(''); }} className="h-9 cursor-pointer self-start rounded-full border border-line bg-surface px-3 text-xs font-medium text-ink-2 hover:bg-subtle sm:h-7 sm:self-auto focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500">
+                    Use today
+                  </button>
+                )}
+              </div>
+              <p id="term-date-hint" className={cn(FIELD.hint, dateError && 'text-danger-700')}>
+                {dateError || (backdated
+                  ? <><CalendarX2 size={12} className="-mt-0.5 mr-1 inline" aria-hidden="true" />Backdated to <strong className="font-semibold text-ink-2">{longDate(endDate)}</strong>. Payroll and attendance will count this as the last day of employment.</>
+                  : 'Today by default. Pick an earlier date if they already left.')}
+              </p>
             </div>
 
             {/* Reason */}
@@ -198,7 +251,7 @@ export default function TerminateEmployeeModal({ employee: e, onClose, onTermina
               icon={UserX}
               className="max-sm:h-11"
             >
-              {submitting ? 'Terminating…' : 'Terminate access'}
+              {submitting ? 'Terminating…' : `Terminate · ${endDate && !dateError ? (endDate === today ? 'today' : longDate(endDate)) : 'pick a date'}`}
             </Button>
           </div>
         </form>

@@ -584,14 +584,26 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
 // ----------------------------------------------------------------
 router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
   const userId = req.params.id;
-  const { reason } = req.body;
+  const { reason, terminationDate } = req.body;
 
   if (typeof reason !== 'string' || reason.trim().length < 5) {
     return res.status(400).json({ error: 'A specific termination reason (minimum 5 characters) is mandatory.' });
   }
 
+  // Optional last working day (YYYY-MM-DD, IST). Past dates are allowed (backdated exit); future dates are not.
+  const istToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  let endDate = null;
+  if (terminationDate !== undefined && terminationDate !== null && terminationDate !== '') {
+    const ok = typeof terminationDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(terminationDate)
+      && !Number.isNaN(Date.parse(`${terminationDate}T00:00:00Z`))
+      && new Date(`${terminationDate}T00:00:00Z`).toISOString().slice(0, 10) === terminationDate;
+    if (!ok) return res.status(400).json({ error: 'Termination date must be a valid date (YYYY-MM-DD).' });
+    if (terminationDate > istToday) return res.status(400).json({ error: 'The termination date can’t be in the future.' });
+    endDate = terminationDate;
+  }
+
   try {
-    const [users] = await pool.query('SELECT role, full_name, status, employee_id FROM users WHERE id = ?', [userId]);
+    const [users] = await pool.query("SELECT role, full_name, status, employee_id, DATE_FORMAT(joining_date, '%Y-%m-%d') AS joining_ymd FROM users WHERE id = ?", [userId]);
     if (users.length === 0) {
       return res.status(404).json({ error: 'Employee not found' });
     }
@@ -600,15 +612,23 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
     if (users[0].role === 'Admin' && req.user.role !== 'Admin') {
       return res.status(403).json({ error: 'Only Admins can modify Admin accounts' });
     }
+    if (users[0].status === 'Terminated') {
+      return res.status(409).json({ error: 'This employee is already terminated.' });
+    }
+    if (endDate && users[0].joining_ymd && endDate < users[0].joining_ymd) {
+      return res.status(400).json({ error: `The termination date can’t be before the joining date (${users[0].joining_ymd}).` });
+    }
 
+    // Today (or no date) keeps the exact time; a backdated exit is stored at the end of that day
+    const backdated = endDate && endDate < istToday;
     await pool.query(
       `UPDATE users 
        SET status = 'Terminated', 
            termination_reason = ?, 
-           terminated_at = NOW(), 
+           terminated_at = ${backdated ? '?' : 'NOW()'}, 
            active_session_token = NULL 
        WHERE id = ?`,
-      [reason.trim(), userId]
+      backdated ? [reason.trim(), `${endDate} 23:59:59`, userId] : [reason.trim(), userId]
     );
     // A terminated account's open security alerts no longer need action
     await pool.query(
@@ -617,7 +637,7 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
     ).catch(() => {});
     await logAdminAction(req, 'employee.terminate', 'user', userId, {
       name: users[0].full_name, employeeId: users[0].employee_id, role: users[0].role,
-      previousStatus: users[0].status, reason: reason.trim()
+      previousStatus: users[0].status, reason: reason.trim(), terminationDate: endDate || istToday
     });
 
     // Kick the terminated user off any open screen right away and refresh Admin/HR views
@@ -634,7 +654,8 @@ router.post('/terminate/:id', authenticateToken, requireRoles(['Admin', 'HR']), 
 
     res.json({
       success: true,
-      message: `Employee ${users[0].full_name} has been terminated and access revoked.`
+      message: `Employee ${users[0].full_name} has been terminated${backdated ? ` effective ${endDate}` : ''} and access revoked.`,
+      terminationDate: endDate || istToday
     });
 
   } catch (err) {
