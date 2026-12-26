@@ -432,6 +432,57 @@ function LeaveTable({ rows, renderPerson, actionProps }) {
   );
 }
 
+/** Phones: request categories as a 2×2 grid of large tap targets (no sideways scrolling). */
+function CategoryGrid({ options, value, onChange, label }) {
+  const onKey = (e, i) => {
+    const step = { ArrowRight: 1, ArrowDown: 2, ArrowLeft: -1, ArrowUp: -2 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = options[(i + step + options.length) % options.length];
+    onChange(next.value);
+    e.currentTarget.parentElement?.querySelectorAll('[role="radio"]')[options.indexOf(next)]?.focus();
+  };
+  return (
+    <div role="radiogroup" aria-label={label} className="grid grid-cols-2 gap-2">
+      {options.map((o, i) => {
+        const on = o.value === value;
+        const Icon = o.icon;
+        const odd = options.length % 2 === 1 && i === options.length - 1;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            tabIndex={on ? 0 : -1}
+            onClick={() => onChange(o.value)}
+            onKeyDown={(e) => onKey(e, i)}
+            className={cn(
+              'flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-control border p-2.5 text-left transition-colors duration-150',
+              FOCUS,
+              odd && 'col-span-2',
+              on ? 'border-brand-200 bg-brand-50 text-brand-700 shadow-[0_1px_3px_rgba(7,31,68,0.08)]' : 'border-line bg-surface text-ink-2 hover:bg-subtle'
+            )}
+          >
+            <span className="flex w-full items-center justify-between gap-2">
+              <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg', on ? 'bg-surface text-brand-500' : 'bg-subtle text-ink-3')} aria-hidden="true">
+                <Icon size={15} />
+              </span>
+              <span
+                className={cn('shrink-0 rounded-full px-1.5 text-[11px] font-semibold tabular-nums', o.count > 0 ? 'bg-warning-50 text-warning-700' : on ? 'bg-surface text-brand-600' : 'bg-subtle text-ink-3')}
+                aria-label={`${o.count} pending`}
+              >
+                {o.count}
+              </span>
+            </span>
+            <span className="w-full break-words text-[13px] font-semibold leading-[18px]">{o.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AdminRequests() {
   const { user } = useAuth();
   const location = useLocation();
@@ -1021,6 +1072,12 @@ export default function AdminRequests() {
   };
   const categoryKeys = isAdmin ? ['attendance', 'leave', 'field', 'device'] : ['attendance', 'leave', 'device'];
   const meta = CATEGORY_META[requestCategory] || CATEGORY_META.attendance;
+  const categoryOptions = categoryKeys.map((key) => ({
+    value: key,
+    label: CATEGORY_META[key].label,
+    icon: CATEGORY_META[key].icon,
+    count: pendingCounts[key]
+  }));
   const totalPending = pendingCounts.attendance + pendingCounts.leave + (isAdmin ? pendingCounts.field : 0) + pendingCounts.device;
   const historyScope = dateFilter === 'date' && specificDate ? formatISTDate(specificDate) : DATE_FILTER_LABEL[dateFilter];
 
@@ -1150,19 +1207,14 @@ export default function AdminRequests() {
           </Button>
         }
         tabs={
-          <div className="shm-no-scrollbar -mx-1 overflow-x-auto px-1">
-            <Segmented
-              label="Request category"
-              value={requestCategory}
-              onChange={(key) => setRequestCategory(key)}
-              options={categoryKeys.map((key) => ({
-                value: key,
-                label: CATEGORY_META[key].label,
-                icon: CATEGORY_META[key].icon,
-                count: pendingCounts[key]
-              }))}
-            />
-          </div>
+          <>
+            <div className="sm:hidden">
+              <CategoryGrid label="Request category" value={requestCategory} onChange={(key) => setRequestCategory(key)} options={categoryOptions} />
+            </div>
+            <div className="shm-no-scrollbar -mx-1 overflow-x-auto px-1 max-sm:hidden">
+              <Segmented label="Request category" value={requestCategory} onChange={(key) => setRequestCategory(key)} options={categoryOptions} />
+            </div>
+          </>
         }
       />
 
@@ -1192,16 +1244,18 @@ export default function AdminRequests() {
           icon={meta.icon}
           title={meta.title}
           description={meta.subtitle}
+          className="max-sm:[&>div:last-child]:w-full"
           actions={
-            <div className="shm-no-scrollbar max-w-full overflow-x-auto">
+            <div className="max-w-full max-sm:w-full">
               <Segmented
                 size="sm"
                 label="Request status"
                 value={activeTab}
                 onChange={(v) => setActiveTab(v)}
+                className="max-sm:flex max-sm:w-full max-sm:[&>button]:flex-1"
                 options={[
-                  { value: 'active', label: 'Pending approvals', icon: Hourglass, count: pendingCounts[requestCategory] ?? 0 },
-                  { value: 'past', label: 'Decision history', icon: History }
+                  { value: 'active', label: <><span className="sm:hidden">Pending</span><span className="max-sm:hidden">Pending approvals</span></>, icon: Hourglass, count: pendingCounts[requestCategory] ?? 0 },
+                  { value: 'past', label: <><span className="sm:hidden">History</span><span className="max-sm:hidden">Decision history</span></>, icon: History }
                 ]}
               />
             </div>

@@ -419,6 +419,182 @@ function DailyHoursChart({ month, days, targetHours, selected, onSelect, today, 
 /* ------------------------------------------------------------------ */
 /* Small presentational pieces                                          */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* Weekly working hours (Mon–Sat; Sunday is the weekly off)            */
+/* ------------------------------------------------------------------ */
+const toUTC = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const fromUTC = (dt) => dt.toISOString().slice(0, 10);
+const addDays = (s, n) => { const dt = toUTC(s); dt.setUTCDate(dt.getUTCDate() + n); return fromUTC(dt); };
+const mondayOf = (s) => { const dow = toUTC(s).getUTCDay(); return addDays(s, dow === 0 ? -6 : 1 - dow); };
+const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const shortDate = (s) => toUTC(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const rangeLabel = (a, b) => {
+  const A = toUTC(a); const B = toUTC(b);
+  return A.getUTCMonth() === B.getUTCMonth() ? `${A.getUTCDate()}–${shortDate(b)}` : `${shortDate(a)} – ${shortDate(b)}`;
+};
+
+/** A day counts toward the weekly target only if it was a working day for this person. */
+const isTargetDay = (d) => d && !d.holiday && !d.isWeekend && d.status !== 'Unenrolled' && dayState(d).key !== 'leave';
+
+function summarizeWeek(dates, lookup, targetHours, today) {
+  const rows = dates.map((dateStr) => ({ dateStr, day: lookup(dateStr) }));
+  const hours = rows.reduce((a, r) => a + (r.day?.isPresent ? Number(r.day.hours) || 0 : 0), 0);
+  const targetDays = rows.filter((r) => isTargetDay(r.day)).length;
+  const worked = rows.filter((r) => r.day?.isPresent).length;
+  // "Ahead/behind" only compares finished days: today's shift still running is left out
+  const done = rows.filter((r) => isTargetDay(r.day) && (r.dateStr < today || (r.dateStr === today && r.day?.isPresent && !r.day.inProgress)));
+  const elapsed = done.length;
+  const doneHours = done.reduce((a, r) => a + (r.day?.isPresent ? Number(r.day.hours) || 0 : 0), 0);
+  return { rows, hours, worked, targetDays, elapsed, doneHours, target: targetDays * targetHours };
+}
+
+function WeeklyHours({ month, days, targetHours, today, selected, onSelect }) {
+  const [extra, setExtra] = useState({}); // neighbouring months' days, keyed by YYYY-MM
+  const [weekStart, setWeekStart] = useState(() => mondayOf(selected || today));
+  // Follow the day picked in the calendar (adjusting state during render, not in an effect)
+  const [seenSelected, setSeenSelected] = useState(selected);
+  if (selected !== seenSelected) {
+    setSeenSelected(selected);
+    if (selected) setWeekStart(mondayOf(selected));
+  }
+
+  const monthStart = `${month}-01`;
+  const monthEnd = useMemo(() => { const dt = toUTC(monthStart); dt.setUTCMonth(dt.getUTCMonth() + 1, 0); return fromUTC(dt); }, [monthStart]);
+  const weeks = useMemo(() => {
+    const out = [];
+    for (let s = mondayOf(monthStart); s <= monthEnd; s = addDays(s, 7)) out.push(s);
+    return out;
+  }, [monthStart, monthEnd]);
+
+  // Weeks that spill into the previous/next month need that month's records too
+  const needed = useMemo(() => {
+    const set = new Set();
+    weeks.forEach((w) => [w, addDays(w, 5)].forEach((d) => { const m = d.slice(0, 7); if (m !== month && m <= today.slice(0, 7)) set.add(m); }));
+    return [...set];
+  }, [weeks, month, today]);
+  useEffect(() => {
+    let alive = true;
+    needed.filter((m) => !(m in extra)).forEach((m) => {
+      api.get(`/attendance/my-calendar?month=${m}`)
+        .then((data) => alive && setExtra((e) => ({ ...e, [m]: data?.days || {} })))
+        .catch(() => alive && setExtra((e) => ({ ...e, [m]: {} })));
+    });
+    return () => { alive = false; };
+  }, [needed, extra]);
+
+  const lookup = useCallback((dateStr) => {
+    const m = dateStr.slice(0, 7);
+    const src = m === month ? days : extra[m];
+    if (!src) return null;
+    return src[dateStr] || Object.values(src).find((d) => d.dateStr === dateStr) || null;
+  }, [month, days, extra]);
+
+  const weekSummaries = weeks.map((w) => ({ start: w, ...summarizeWeek(WEEK_DAYS.map((_, i) => addDays(w, i)), lookup, targetHours, today) }));
+  const active = weeks.includes(weekStart) ? weekStart : (weeks.find((w) => w <= today && addDays(w, 6) >= today) || weeks[weeks.length - 1]);
+  const cur = weekSummaries.find((w) => w.start === active);
+  const top = Math.max(targetHours + 1, ...cur.rows.map((r) => Number(r.day?.hours) || 0)) ;
+  const diff = cur.doneHours - (cur.elapsed * targetHours);
+  const weekIdx = weeks.indexOf(active);
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Week tiles: one per Mon–Sat week overlapping this month */}
+      <div role="radiogroup" aria-label="Choose a week" className="grid grid-cols-2 gap-2 min-[480px]:grid-cols-3 lg:grid-cols-6">
+        {weekSummaries.map((w, i) => {
+          const on = w.start === active;
+          const future = w.start > today;
+          const met = w.target > 0 && w.hours >= w.target;
+          return (
+            <button
+              key={w.start}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => setWeekStart(w.start)}
+              className={cn(
+                'flex min-w-0 cursor-pointer flex-col gap-1 rounded-control border p-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
+                on ? 'border-brand-200 bg-brand-50' : 'border-line bg-surface hover:bg-subtle',
+                weekSummaries.length % 2 === 1 && i === weekSummaries.length - 1 && 'max-[479px]:col-span-2'
+              )}
+            >
+              <span className="flex items-center justify-between gap-2 text-[11px] font-medium text-ink-3">
+                <span>Week {i + 1}</span>
+                {met && <span className="h-1.5 w-1.5 rounded-full bg-success-600" aria-label="Target met" />}
+              </span>
+              <span className={cn('font-display text-[16px] leading-6 tabular-nums', future && !w.hours ? 'text-ink-4' : on ? 'text-brand-700' : 'text-ink')}>{future && !w.hours ? '—' : fmtHours(w.hours)}</span>
+              <span className="truncate text-[11px] text-ink-3">{rangeLabel(w.start, addDays(w.start, 5))}</span>
+              <span className="mt-0.5 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                <span className={cn('block h-full rounded-full', met ? 'bg-success-600' : 'bg-brand-400')} style={{ width: `${w.target ? Math.min(100, (w.hours / w.target) * 100) : 0}%` }} />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Selected week summary */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-ink-3">Week {weekIdx + 1} · {rangeLabel(active, addDays(active, 5))} · Mon–Sat</p>
+          <p className="mt-1 font-display text-[28px] leading-8 tabular-nums text-ink">
+            {fmtHours(cur.hours)}
+            <span className="ml-1.5 text-[15px] text-ink-3">of {fmtHours(cur.target)}</span>
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Badge tone="neutral">{cur.worked}/{cur.targetDays || 6} days worked</Badge>
+          {cur.elapsed > 0 && (
+            <Badge tone={diff >= 0 ? 'success' : 'warning'} dot>
+              {diff >= 0 ? `+${fmtHours(diff)} ahead` : `${fmtHours(-diff)} behind`}
+            </Badge>
+          )}
+        </div>
+      </div>
+      <Meter value={Math.min(cur.hours, cur.target || 1)} max={cur.target || 1} tone={cur.target && cur.hours >= cur.target ? 'success' : 'brand'} label={`${fmtHours(cur.hours)} of ${fmtHours(cur.target)} weekly target`} />
+
+      {/* Mon–Sat breakdown */}
+      <ol className="grid grid-cols-6 gap-1.5 sm:gap-3" aria-label="Hours by day, Monday to Saturday">
+        {cur.rows.map(({ dateStr, day }, i) => {
+          const st = day ? dayState(day) : { key: 'none', label: '', short: '—' };
+          const h = day?.isPresent ? Number(day.hours) || 0 : 0;
+          const isSel = dateStr === selected;
+          const isToday = dateStr === today;
+          const inMonth = dateStr.startsWith(month);
+          const fill = st.key === 'late' ? BAR_FILL_DARK.late : BAR_FILL_DARK.present;
+          return (
+            <li key={dateStr} className="min-w-0">
+              <button
+                type="button"
+                disabled={!inMonth}
+                onClick={() => inMonth && onSelect(dateStr)}
+                aria-label={`${dateLabel(dateStr)}: ${st.label || 'No record'}${h ? `, ${fmtHours(h)}` : ''}`}
+                aria-pressed={isSel}
+                className={cn(
+                  'flex w-full min-w-0 flex-col items-center gap-1.5 rounded-control px-0.5 py-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500',
+                  inMonth ? 'cursor-pointer hover:bg-subtle' : 'cursor-default opacity-70',
+                  isSel && 'bg-brand-50 ring-1 ring-inset ring-brand-200'
+                )}
+              >
+                <span className={cn('text-[11px] font-semibold tabular-nums', h ? 'text-ink' : 'text-ink-4')}>{h ? fmtHoursShort(h) : '—'}</span>
+                <span className="relative flex h-28 w-full max-w-9 items-end overflow-hidden rounded-[8px] bg-muted sm:h-32" aria-hidden="true">
+                  <span className="absolute inset-x-0 border-t border-dashed border-brand-900/40" style={{ bottom: `${(targetHours / top) * 100}%` }} />
+                  {st.key === 'absent' && <span className="absolute inset-0 bg-danger-50" />}
+                  {st.key === 'leave' && <span className="shm-hatch absolute inset-0 opacity-60" />}
+                  {h > 0 && <span className={cn('relative w-full rounded-[8px] shm-grow-y', day?.inProgress && 'opacity-70')} style={{ height: `${Math.max(4, (h / top) * 100)}%`, background: fill, '--d': `${i * 40}ms` }} />}
+                </span>
+                <span className={cn('text-xs font-semibold', isToday ? 'text-brand-600' : 'text-ink-2')}>{WEEK_DAYS[i]}</span>
+                <span className="text-[11px] tabular-nums text-ink-3">{toUTC(dateStr).getUTCDate()}</span>
+                <span className={cn('max-w-full truncate rounded-full px-1.5 text-[10px] font-medium', st.key === 'present' ? 'bg-success-50 text-success-700' : st.key === 'late' ? 'bg-warning-50 text-warning-700' : st.key === 'absent' ? 'bg-danger-50 text-danger-700' : st.key === 'leave' ? 'bg-brand-50 text-brand-600' : 'text-ink-4')}>
+                  {st.short || '—'}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 function InsightRow({ icon, label, value, sub }) {
   const Icon = icon;
   return (
@@ -712,6 +888,14 @@ export default function MyDashboard() {
               </Card>
             </div>
           </section>
+
+          {/* ================= Weekly hours ================= */}
+          <Card aria-labelledby="dash-week">
+            <CardHeader id="dash-week" icon={CalendarDays} title="Weekly working hours" description={`Monday to Saturday totals for ${monthLabel(month)} against your ${fmtHours(targetHours)} shift`} />
+            <CardBody>
+              {!days ? <Skeleton className="h-[320px] w-full" /> : <WeeklyHours month={month} days={days} targetHours={targetHours} today={today} selected={selected} onSelect={setSelected} />}
+            </CardBody>
+          </Card>
 
           {/* ================= Hours + punctuality ================= */}
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
