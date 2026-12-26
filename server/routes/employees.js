@@ -531,7 +531,8 @@ router.get('/', authenticateToken, requireRoles(['Admin', 'HR']), async (req, re
       pageMeta = { total: Number(agg.total), page, pageSize, boundCount: Number(agg.bound), wfhCount: Number(agg.wfh), pendingCount: Number(agg.pending) };
     }
 
-    query += ` ORDER BY u.created_at DESC`;
+    // Past employees: most recent termination first; active roster: newest record first
+    query += (tab === 'past' || tab === 'terminated') ? ` ORDER BY u.terminated_at DESC, u.created_at DESC` : ` ORDER BY u.created_at DESC`;
     if (paged) { query += ' LIMIT ? OFFSET ?'; params.push(pageSize, (page - 1) * pageSize); }
 
     const [rows] = await pool.query(query, params);

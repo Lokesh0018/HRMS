@@ -8,7 +8,7 @@ import TerminateEmployeeModal from '../../components/modals/TerminateEmployeeMod
 import {
   Users, Search, FileText, KeyRound, AlertTriangle, X, Edit2, UserX, Copy, Check,
   ExternalLink, Cpu, Globe, Eye, Paperclip, CheckCircle2, UserCheck, UserPlus,
-  Building2, Home, ArrowRight, ChevronLeft, ChevronRight, Trash2
+  Building2, Home, ArrowRight, ChevronLeft, ChevronRight, Trash2, CalendarX2
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
@@ -289,8 +289,9 @@ export default function EmployeeDirectory() {
   const fmtDate = (v) => {
     if (!v) return '—';
     const d = new Date(v);
-    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
   };
+  const isPast = activeTab === 'past';
   // Joined → joining date (falls back to record creation); Past → termination date
   const dateFor = (emp) => (activeTab === 'past' ? (emp.terminated_at || emp.updated_at) : (emp.joining_date || emp.created_at));
 
@@ -465,9 +466,15 @@ export default function EmployeeDirectory() {
                           <dd className="truncate text-ink-2">{emp.email}</dd>
                         </div>
                         <div>
-                          <dt className="text-xs font-medium text-ink-3">{activeTab === 'past' ? 'Exited' : 'Joined'}</dt>
-                          <dd className="tabular-nums text-ink-2">{fmtDate(dateFor(emp))}</dd>
+                          <dt className="text-xs font-medium text-ink-3">{isPast ? 'Terminated on' : 'Joined'}</dt>
+                          <dd className={cn('tabular-nums', isPast ? 'font-semibold text-danger-700' : 'text-ink-2')}>{fmtDate(dateFor(emp))}</dd>
                         </div>
+                        {isPast && (
+                          <div className="col-span-2 min-w-0">
+                            <dt className="text-xs font-medium text-ink-3">Reason</dt>
+                            <dd className="line-clamp-2 break-words text-ink-2" title={emp.termination_reason || undefined}>{emp.termination_reason || '—'}</dd>
+                          </div>
+                        )}
                         <div className="col-span-2 min-w-0">
                           <dt className="text-xs font-medium text-ink-3">Device</dt>
                           <dd className="flex min-w-0 items-center gap-1.5 text-ink-2">
@@ -520,6 +527,7 @@ export default function EmployeeDirectory() {
                       <TH>Role &amp; work mode</TH>
                       <TH numeric>Documents</TH>
                       <TH>Status</TH>
+                      {isPast && <TH>Terminated on</TH>}
                       <TH className="hidden 2xl:table-cell">Device</TH>
                       <TH className="shm-dir-sticky"><span className="block text-right">Actions</span></TH>
                     </tr>
@@ -569,10 +577,19 @@ export default function EmployeeDirectory() {
 
                           <TD>
                             <StatusPill emp={emp} />
-                            <p className="mt-1 whitespace-nowrap text-xs tabular-nums text-ink-3">
-                              {activeTab === 'past' ? 'Exited' : 'Joined'} {fmtDate(dateFor(emp))}
-                            </p>
+                            {!isPast && (
+                              <p className="mt-1 whitespace-nowrap text-xs tabular-nums text-ink-3">Joined {fmtDate(dateFor(emp))}</p>
+                            )}
                           </TD>
+
+                          {isPast && (
+                            <TD className="max-w-[220px]">
+                              <p className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold tabular-nums text-danger-700">
+                                <CalendarX2 size={13} className="shrink-0" aria-hidden="true" />{fmtDate(dateFor(emp))}
+                              </p>
+                              <p className="mt-0.5 truncate text-xs text-ink-3" title={emp.termination_reason || undefined}>{emp.termination_reason || 'No reason recorded'}</p>
+                            </TD>
+                          )}
 
                           <TD className="hidden max-w-[180px] 2xl:table-cell">
                             {emp.bound_device_fingerprint ? (
