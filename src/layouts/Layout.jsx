@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, memo } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
-  DollarSign, Users, LogOut, Briefcase,
+  IndianRupee, Users, LogOut, Briefcase,
   LayoutDashboard, ChevronRight, X,
   CheckSquare, Clock, Trophy, MapPin, ShieldAlert, Award, Send,
   Inbox, Sparkles, FolderPlus,
@@ -448,7 +448,7 @@ export default function Layout() {
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/dashboard', aliases: ['/my-dashboard'], icon: LayoutDashboard, label: 'My Dashboard' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/attendance', icon: Clock, label: 'Attendance' })}
           {(isStaff || isIntern || isAccountant) && nav({ to: '/tasks', aliases: ['/my-tasks'], icon: CheckSquare, label: 'My Tasks' })}
-          {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/pay', aliases: ['/my-earnings', '/payslips'], icon: DollarSign, label: 'Earnings & Payslips' })}
+          {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/pay', aliases: ['/my-earnings', '/payslips'], icon: IndianRupee, label: 'Earnings & Payslips' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/careers', icon: Briefcase, label: 'Careers & Referrals' })}
           {(isStaff || isIntern || isAccountant) && nav({ to: '/rewards', aliases: ['/performance-points'], icon: Award, label: isIntern ? 'Evaluation Points' : 'Performance Points' })}
           {(isStaff || isIntern || isAccountant || isHR) && nav({ to: '/requests', aliases: ['/leave-requests'], icon: Calendar, label: 'Leave Requests' })}
@@ -466,7 +466,7 @@ export default function Layout() {
               {nav({ to: '/admin/leaves', icon: Calendar, label: 'Leaves' })}
               {nav({ to: '/admin/tasks', icon: CheckSquare, label: 'Task Manager' })}
               {nav({ to: '/admin/rewards', aliases: ['/admin/performance'], icon: Award, label: 'Performance Points' })}
-              {nav({ to: '/admin/payroll', icon: DollarSign, label: 'Payroll' })}
+              {nav({ to: '/admin/payroll', icon: IndianRupee, label: 'Payroll' })}
               {nav({ to: '/admin/careers', aliases: ['/admin/job-postings', '/admin/job-applications'], icon: Briefcase, label: 'Careers' })}
               {nav({ to: '/admin/geo', aliases: ['/admin/geofence'], icon: MapPin, label: 'Geofence' })}
               {nav({ to: '/admin/security', aliases: ['/admin/security-alerts'], icon: ShieldAlert, label: 'Security', badge: attention.alerts })}

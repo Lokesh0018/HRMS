@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Home, Clock, Calendar, DollarSign, Inbox, Users, LayoutDashboard, Menu } from 'lucide-react';
+import { Home, Clock, Calendar, IndianRupee, Inbox, Users, LayoutDashboard, Menu } from 'lucide-react';
 
 /**
  * Phone-only bottom tab bar (hidden from md up, where the sidebar takes over).
@@ -28,7 +28,7 @@ function tabsFor(role, approvals) {
     { to: '/', match: ['/'], icon: Home, label: 'Home' },
     { to: '/attendance', match: ['/attendance'], icon: Clock, label: 'Attendance' },
     { to: '/requests', match: ['/requests', '/leave-requests'], icon: Calendar, label: 'Leave' },
-    { to: '/pay', match: ['/pay', '/my-earnings', '/payslips'], icon: DollarSign, label: 'Pay' }
+    { to: '/pay', match: ['/pay', '/my-earnings', '/payslips'], icon: IndianRupee, label: 'Pay' }
   ];
 }
 

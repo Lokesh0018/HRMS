@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import {
   LayoutDashboard, User, Users, FolderPlus, Clock, CalendarClock, Inbox,
-  CheckSquare, Award, DollarSign, Briefcase, MapPin, ShieldAlert, Trophy, Calendar,
+  CheckSquare, Award, IndianRupee, Briefcase, MapPin, ShieldAlert, Trophy, Calendar,
   Settings as SettingsIcon, KeyRound, LogOut, ChevronDown, ChevronRight, Search, Bell, ShieldAlert as AlertIcon, CornerDownLeft
 } from 'lucide-react';
 
@@ -21,13 +21,13 @@ const PAGE_ICONS = [
   [/^\/admin\/(requests|leave-requests|attendance-requests|field-requests)/, Inbox],
   [/^\/admin\/tasks/, CheckSquare],
   [/^\/admin\/(rewards|performance)/, Award],
-  [/^\/(admin\/)?payroll/, DollarSign],
+  [/^\/(admin\/)?payroll/, IndianRupee],
   [/^\/admin\/(careers|job-)/, Briefcase],
   [/^\/admin\/geo/, MapPin],
   [/^\/admin\/security/, ShieldAlert],
   [/^\/attendance/, Clock],
   [/^\/(tasks|my-tasks)/, CheckSquare],
-  [/^\/(pay|my-earnings|payslips)/, DollarSign],
+  [/^\/(pay|my-earnings|payslips)/, IndianRupee],
   [/^\/(rewards|performance-points)/, Award],
   [/^\/(requests|leave-requests)/, Calendar],
   [/^\/leaderboard/, Trophy],
