@@ -9,6 +9,7 @@ import { logAdminAction } from '../services/auditLogService.js';
 import { getTelegramConfig, verifyTelegramService, TELEGRAM_FEATURES, getTelegramLog, sendTelegramTestMessage } from '../services/telegramService.js';
 
 import { notifyUsers } from '../services/pushService.js';
+import { countUnseenAlerts, markAlertsSeen } from '../services/securityAlertService.js';
 const router = express.Router();
 
 // ----------------------------------------------------------------
@@ -37,15 +38,34 @@ router.get('/alerts', authenticateToken, requireRoles(['Admin', 'HR']), async (r
 
     const totalCount = Number(countRows[0]?.totalCount || 0);
     const activeCount = Number(countRows[0]?.activeCount || 0);
+    // Badge / bell number: open alerts this viewer hasn't seen yet (see POST /alerts/seen)
+    const unseenCount = await countUnseenAlerts(req.user.id).catch(() => activeCount);
 
-    res.json({ 
+    res.json({
       alerts: rows,
       totalCount,
-      activeCount
+      activeCount,
+      unseenCount
     });
   } catch (err) {
     console.error('Error fetching alerts:', err);
     res.status(500).json({ error: 'Error fetching alerts.' });
+  }
+});
+
+// ----------------------------------------------------------------
+// 1b. POST /api/security/alerts/seen
+// The viewer opened the security log: clears their badge and bell count until an alert changes.
+// Per viewer, so one admin looking doesn't hide alerts from HR.
+// ----------------------------------------------------------------
+router.post('/alerts/seen', authenticateToken, requireRoles(['Admin', 'HR']), async (req, res) => {
+  try {
+    await markAlertsSeen(req.user.id);
+    try { emitToUser(req.user.id, 'security:alerts_seen', {}); } catch { /* other tabs refresh on next poll */ }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Mark alerts seen error:', err);
+    res.status(500).json({ error: 'Could not update security alerts.' });
   }
 });
 

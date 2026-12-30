@@ -14,6 +14,7 @@ import {
 } from '../services/emailService.js';
 import { verify1to1, EMBEDDING_DIMENSION, MODEL_NAME, DEFAULT_EUCLIDEAN_THRESHOLD } from '../services/nodeFaceRecognitionService.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
+import { recordSecurityAlert, ensureSecurityAlertSchema } from '../services/securityAlertService.js';
 import { JWT_SECRET } from '../config/index.js';
 import { invalidateOldUserSessions, closeUserSessionsOnLogout, emitToUser, emitToRoles } from '../services/websocketService.js';
 
@@ -163,8 +164,10 @@ const DEVICE_CHALLENGE_WINDOW_HOURS = 24;
 async function hasDeviceMismatchChallenge(user, clientDevice) {
   if (!user || !clientDevice || clientDevice === 'unknown-device') return false;
   const [rows] = await pool.query(
+    // One alert row per employee: once the face check passes, NEW_DEVICE_BINDING_REQUEST replaces the
+    // DEVICE_MISMATCH row for the same device, and the challenge is still open
     `SELECT 1 FROM security_alerts
-     WHERE user_id = ? AND event_type = 'DEVICE_MISMATCH' AND is_resolved = 0 AND attempted_device = ?
+     WHERE user_id = ? AND event_type IN ('DEVICE_MISMATCH', 'NEW_DEVICE_BINDING_REQUEST') AND is_resolved = 0 AND attempted_device = ?
        AND created_at > DATE_SUB(NOW(), INTERVAL ? HOUR)
      LIMIT 1`,
     [user.id, clientDevice, DEVICE_CHALLENGE_WINDOW_HOURS]
@@ -249,6 +252,9 @@ export async function initAuthTables() {
   try {
     await pool.query(`ALTER TABLE security_alerts MODIFY COLUMN event_type VARCHAR(100) NOT NULL`);
   } catch { /* best-effort; failure is non-fatal */ }
+
+  // One alert row per employee + per-viewer "seen" marker (merges existing duplicates once)
+  await ensureSecurityAlertSchema().catch((err) => console.warn('[security] alert schema upgrade deferred:', err.message));
 
   try {
     await pool.query(`ALTER TABLE users MODIFY COLUMN active_session_token TEXT NULL`);
@@ -377,10 +383,11 @@ router.post('/login', authRateLimiter, async (req, res) => {
       const lockedBound = user.bound_device_fingerprint ? String(user.bound_device_fingerprint).trim() : '';
       if (lockedBound && clientDevice !== 'unknown-device' && lockedBound !== String(clientDevice || '').trim() && !(await hasDeviceMismatchChallenge(user, clientDevice))) {
         try {
-          await pool.query(
-            'INSERT INTO security_alerts (user_id, event_type, reason, attempted_ip, attempted_device) VALUES (?, ?, ?, ?, ?)',
-            [user.id, 'DEVICE_MISMATCH', `Unrecognized device sign-in while locked [${String(clientDevice).slice(0, 10)}...].`, clientIp, clientDevice]
-          );
+          await recordSecurityAlert({
+            userId: user.id, eventType: 'DEVICE_MISMATCH',
+            reason: `Unrecognized device sign-in while locked [${String(clientDevice).slice(0, 10)}...].`,
+            ip: clientIp, device: clientDevice
+          });
         } catch { /* best-effort; failure is non-fatal */ }
       }
 
@@ -558,10 +565,7 @@ router.post('/login', authRateLimiter, async (req, res) => {
 
       // Log alert
       try {
-        await pool.query(
-          'INSERT INTO security_alerts (user_id, event_type, reason, attempted_ip, attempted_device) VALUES (?, ?, ?, ?, ?)',
-          [user.id, 'DEVICE_MISMATCH', mismatchReason, clientIp, clientDevice]
-        );
+        await recordSecurityAlert({ userId: user.id, eventType: 'DEVICE_MISMATCH', reason: mismatchReason, ip: clientIp, device: clientDevice });
       } catch { /* best-effort; failure is non-fatal */ }
 
       // Check if there is already a pending or approved rebinding request
@@ -691,7 +695,11 @@ router.post('/activate', authRateLimiter, async (req, res) => {
     }
     // Single-use: only while the account still needs activation and the password is unchanged since issue
     const stillNeedsActivation = Boolean(user.is_force_password_change) || user.status === 'Onboarded' || user.status === 'Registered';
-    const sameCredential = !decoded.pwh || decoded.pwh === activationPasswordFingerprint(user.password_hash);
+    // `pwh` is mandatory: it is keyed by the stored bcrypt hash, so even someone holding JWT_SECRET cannot mint
+    // a working activation token without reading the database (login always issues it; tokens live 1 h)
+    const expectedPwh = activationPasswordFingerprint(user.password_hash);
+    const sameCredential = typeof decoded.pwh === 'string' && decoded.pwh.length === expectedPwh.length &&
+      crypto.timingSafeEqual(Buffer.from(decoded.pwh), Buffer.from(expectedPwh));
     if (!stillNeedsActivation || !sameCredential) {
       return res.status(403).json({ error: 'This activation session was already used or has expired. Please sign in again.' });
     }
@@ -815,17 +823,11 @@ router.post('/verify-concurrent-face', unlockOverrideRateLimiter, async (req, re
     if (!verifyRes.success || !verifyRes.verified) {
       // Log biometric security failure
       try {
-        await pool.query(
-          `INSERT INTO security_alerts 
-           (user_id, event_type, reason, attempted_ip, attempted_device) 
-           VALUES (?, 'FACE_MISMATCH', ?, ?, ?)`,
-          [
-            user.id,
-            `Concurrent Login Face Verification Failed (${verifyRes.error || verifyRes.reason || 'Biometric identity mismatch'}) on registered machine [${clientDevice.slice(0, 10)}...]`,
-            clientIp,
-            clientDevice
-          ]
-        );
+        await recordSecurityAlert({
+          userId: user.id, eventType: 'FACE_MISMATCH',
+          reason: `Concurrent Login Face Verification Failed (${verifyRes.error || verifyRes.reason || 'Biometric identity mismatch'}) on registered machine [${clientDevice.slice(0, 10)}...]`,
+          ip: clientIp, device: clientDevice
+        });
       } catch { /* best-effort; failure is non-fatal */ }
 
       return res.status(403).json({
@@ -903,20 +905,16 @@ router.post('/verify-concurrent-face', unlockOverrideRateLimiter, async (req, re
 
     // Log security challenge
     try {
-      await pool.query(
-        `INSERT INTO security_alerts 
-         (user_id, event_type, reason, attempted_ip, attempted_device) 
-         VALUES (?, ?, ?, ?, ?)`,
-        [
-          user.id,
-          isGeoMismatchEvent ? 'GEO_MISMATCH' : 'CONCURRENT_LOGIN_CHALLENGE',
-          isGeoMismatchEvent
-            ? 'Geofence Location Mismatch (Face ID Verified) on registered machine'
-            : 'Concurrent Login Security Challenge (Face ID Verified) on registered machine',
-          clientIp,
-          clientDevice
-        ]
-      );
+      await recordSecurityAlert({
+        userId: user.id,
+        eventType: isGeoMismatchEvent ? 'GEO_MISMATCH' : 'CONCURRENT_LOGIN_CHALLENGE',
+        reason: isGeoMismatchEvent
+          ? 'Geofence Location Mismatch (Face ID Verified) on registered machine'
+          : 'Concurrent Login Security Challenge (Face ID Verified) on registered machine',
+        ip: clientIp, device: clientDevice,
+        // Keep the punch-in coordinates the geofence lock recorded
+        ...(isGeoMismatchEvent ? { lat: latestAlert?.attempted_lat ?? null, lng: latestAlert?.attempted_lng ?? null } : {})
+      });
     } catch { /* best-effort; failure is non-fatal */ }
 
     // Format timestamps for notifications
@@ -1284,17 +1282,11 @@ router.post('/verify-rebinding-face', unlockOverrideRateLimiter, async (req, res
     if (!verifyRes.success || !verifyRes.verified) {
       // Log biometric security failure
       try {
-        await pool.query(
-          `INSERT INTO security_alerts 
-           (user_id, event_type, reason, attempted_ip, attempted_device) 
-           VALUES (?, 'FACE_MISMATCH', ?, ?, ?)`,
-          [
-            user.id,
-            `New Device Binding Face Verification Failed (${verifyRes.error || verifyRes.reason || 'Biometric identity mismatch'}) on machine [${clientDevice.slice(0, 10)}...]`,
-            clientIp,
-            clientDevice
-          ]
-        );
+        await recordSecurityAlert({
+          userId: user.id, eventType: 'FACE_MISMATCH',
+          reason: `New Device Binding Face Verification Failed (${verifyRes.error || verifyRes.reason || 'Biometric identity mismatch'}) on machine [${clientDevice.slice(0, 10)}...]`,
+          ip: clientIp, device: clientDevice
+        });
       } catch { /* best-effort; failure is non-fatal */ }
 
       return res.status(403).json({
@@ -1351,12 +1343,11 @@ router.post('/verify-rebinding-face', unlockOverrideRateLimiter, async (req, res
 
     // Log security alert
     try {
-      await pool.query(
-        `INSERT INTO security_alerts 
-         (user_id, event_type, reason, attempted_ip, attempted_device) 
-         VALUES (?, 'NEW_DEVICE_BINDING_REQUEST', ?, ?, ?)`,
-        [user.id, `New Device Binding Requested (Face ID Verified): ${reqReason}`, clientIp, clientDevice]
-      );
+      await recordSecurityAlert({
+        userId: user.id, eventType: 'NEW_DEVICE_BINDING_REQUEST',
+        reason: `New Device Binding Requested (Face ID Verified): ${reqReason}`,
+        ip: clientIp, device: clientDevice
+      });
     } catch { /* best-effort; failure is non-fatal */ }
 
     // Format timestamps for notifications
@@ -1787,12 +1778,11 @@ router.post('/confirm-rebinding', unlockOverrideRateLimiter, async (req, res) =>
 
     // Log resolution to security alerts
     try {
-      await pool.query(
-        `INSERT INTO security_alerts 
-         (user_id, event_type, reason, attempted_ip, attempted_device, is_resolved, resolved_at) 
-         VALUES (?, 'DEVICE_REBIND_COMPLETED', ?, ?, ?, 1, NOW())`,
-        [user.id, `Device Rebinding Completed: Bound to machine [${deviceToBind.slice(0, 12)}...]`, clientIp, deviceToBind]
-      );
+      await recordSecurityAlert({
+        userId: user.id, eventType: 'DEVICE_REBIND_COMPLETED',
+        reason: `Device Rebinding Completed: Bound to machine [${deviceToBind.slice(0, 12)}...]`,
+        ip: clientIp, device: deviceToBind, resolved: true
+      });
     } catch { /* best-effort; failure is non-fatal */ }
 
     try {
@@ -2020,9 +2010,11 @@ router.post('/logout', authenticateToken, async (req, res) => {
 
 // ----------------------------------------------------------------
 // 8. POST /api/auth/forgot-password
-// Confirms the account exists, then emails a 6-digit one-time code.
-// Note: replying "no account" reveals which emails are registered; the
-// per-IP / per-email rate limiter on this route limits bulk probing.
+// Emails a 6-digit one-time code when the identifier matches an account.
+// The reply is identical whether or not the account exists, whether the
+// per-account cap was hit, and whether SMTP succeeded (VAPT 2026-12-30,
+// CWE-204): mail goes out after the response, so neither status, body
+// nor timing tells a caller which emails are registered.
 // ----------------------------------------------------------------
 const RESET_OTP_TTL_MINUTES = 10;
 const RESET_OTP_MAX_ATTEMPTS = 5;
@@ -2048,25 +2040,31 @@ router.post('/forgot-password', forgotPasswordRateLimiter, async (req, res) => {
   }
 
   const queryIdentifier = email.trim().toLowerCase();
+  if (queryIdentifier.length > 254) {
+    return res.status(400).json({ error: 'Valid email address or username is required.' });
+  }
+
+  // One reply for every outcome (see note above)
+  const genericReply = () => res.json({
+    success: true,
+    message: 'If an account matches that email or username, a verification code is on its way. Check your inbox and spam folder.',
+    expiresInMinutes: RESET_OTP_TTL_MINUTES
+  });
 
   try {
     const user = await findResetUser(queryIdentifier);
-
-    if (!user || !user.email) {
-      return res.status(404).json({
-        error: 'No account is registered with this email. Check the address or contact HR.',
-        accountNotFound: true
-      });
-    }
+    if (!user || !user.email) return genericReply();
 
     // Persistent per-ACCOUNT cap on fresh codes (each code allows RESET_OTP_MAX_ATTEMPTS guesses). The
     // in-memory limiter is keyed by the typed identifier, so email + username + a restart would multiply it.
+    // Hitting the cap is silent: a distinct 429 here would only ever happen for real accounts.
     const [[recent]] = await pool.query(
       'SELECT COUNT(*) AS n FROM password_reset_otps WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 DAY)',
       [user.id]
     );
     if (Number(recent?.n) >= RESET_OTP_MAX_PER_DAY) {
-      return res.status(429).json({ error: 'Too many password reset requests for this account. Please try again tomorrow or contact HR.' });
+      console.warn(`[auth] forgot-password: daily code cap reached for user ${user.id}; no email sent`);
+      return genericReply();
     }
 
     // Only one live code per user
@@ -2080,29 +2078,23 @@ router.post('/forgot-password', forgotPasswordRateLimiter, async (req, res) => {
       [user.id, hashResetOtp(user.id, otp), expiresAt]
     );
 
-    // Await delivery so the user is told if the email could not be sent
-    let sent;
-    try {
-      sent = await sendPasswordResetOtpEmail({
+    // Reply first, deliver after: a 502 on SMTP failure (or a slower reply) would only ever happen for real
+    // accounts. A failed send burns the code and is logged for admins.
+    genericReply();
+    Promise.resolve()
+      .then(() => sendPasswordResetOtpEmail({
         toEmail: user.email,
         fullName: user.full_name,
         otp,
         expiryMinutes: RESET_OTP_TTL_MINUTES
+      }))
+      .catch((mailErr) => ({ success: false, error: mailErr.message }))
+      .then(async (sent) => {
+        if (sent?.success) return;
+        console.error(`[auth] Reset OTP email dispatch failed for user ${user.id}:`, sent?.error);
+        await pool.query('UPDATE password_reset_otps SET used = 1 WHERE user_id = ? AND used = 0', [user.id]).catch(() => {});
       });
-    } catch (mailErr) {
-      sent = { success: false, error: mailErr.message };
-    }
-    if (!sent?.success) {
-      console.error('Reset OTP email dispatch error:', sent?.error);
-      await pool.query('UPDATE password_reset_otps SET used = 1 WHERE user_id = ? AND used = 0', [user.id]);
-      return res.status(502).json({ error: 'We couldn’t send the verification email right now. Please try again in a few minutes.' });
-    }
-
-    return res.json({
-      success: true,
-      message: 'A verification code has been sent to your email address.',
-      expiresInMinutes: RESET_OTP_TTL_MINUTES
-    });
+    return;
   } catch (err) {
     console.error('Forgot password error:', err);
     return res.status(500).json({ error: 'Unable to process request. Please try again later.' });

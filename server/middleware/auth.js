@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import pool from '../config/db.js';
+import { recordSecurityAlert } from '../services/securityAlertService.js';
 import { sendTelegramSecurityAlert } from '../services/telegramService.js';
 import { sendSecurityAlertEmail, getAdminHrNotificationRecipients } from '../services/emailService.js';
 import { JWT_SECRET } from '../config/index.js';
@@ -223,10 +224,7 @@ export const authenticateToken = async (req, res, next) => {
           );
         } catch { /* best-effort; failure is non-fatal */ }
 
-        await pool.query(
-          'INSERT INTO security_alerts (user_id, event_type, reason, attempted_ip, attempted_device) VALUES (?, ?, ?, ?, ?)',
-          [user.id, 'DEVICE_MISMATCH', mismatchReason, clientIp, clientDevice]
-        );
+        await recordSecurityAlert({ userId: user.id, eventType: 'DEVICE_MISMATCH', reason: mismatchReason, ip: clientIp, device: clientDevice });
 
         // Dispatch Telegram security alert immediately
         try {

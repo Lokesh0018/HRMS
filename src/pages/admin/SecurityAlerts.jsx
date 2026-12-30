@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   ShieldAlert, KeyRound, RefreshCw, UserX, Copy, Check, X, Loader2,
   CheckCircle2, ShieldCheck, Search, Laptop, Clock, Send
@@ -29,10 +30,23 @@ function ListSkeleton() {
   return <div className="p-5"><SkeletonRows rows={4} /></div>;
 }
 
+// One row per employee: shows how many events this row has absorbed (latest one is displayed)
+function Repeats({ n }) {
+  const count = Number(n) || 1;
+  if (count < 2) return null;
+  return (
+    <span className="rounded-full bg-subtle px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ink-3" title={`${count} security events for this employee; showing the latest`}>
+      {count}× events
+    </span>
+  );
+}
+
 const fmtAlertTime = (v) => new Date(v).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export default function SecurityAlerts() {
-  const [activeTab, setActiveTab] = useState('rebinding'); // 'rebinding' | 'alerts' | 'locked'
+  const [searchParams] = useSearchParams();
+  // ?tab=alerts (bell / dashboard links) opens straight on the security log
+  const [activeTab, setActiveTab] = useState(() => (['rebinding', 'locked', 'alerts'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'rebinding')); // 'rebinding' | 'alerts' | 'locked'
   const [alerts, setAlerts] = useState([]);
   const [totalAlertsCount, setTotalAlertsCount] = useState(0);
   const [activeAlertsCount, setActiveAlertsCount] = useState(0);
@@ -75,6 +89,10 @@ export default function SecurityAlerts() {
       setActiveAlertsCount(typeof alertData.activeCount === 'number' ? alertData.activeCount : (alertData.alerts || []).filter(a => !a.is_resolved && !a.resolved).length);
       setLockedUsers(lockedData.lockedUsers || []);
       setRebindingRequests(rebindData.rebindingRequests || []);
+      // The viewer is looking at the security log: clear their badge and bell count until an alert changes
+      if (alertData.unseenCount > 0 && document.visibilityState === 'visible') {
+        api.post('/security/alerts/seen', {}).then(refreshAttentionCounts).catch(() => {});
+      }
     } catch (err) {
       console.error('Error fetching security data:', err);
     } finally {
@@ -508,7 +526,7 @@ export default function SecurityAlerts() {
                           </span>
                           <span className="mt-0.5 flex items-center gap-1.5 pl-3.5 text-xs tabular-nums text-ink-3"><Clock size={12} className="shrink-0 text-ink-4" aria-hidden="true" />{fmtAlertTime(al.created_at)}</span>
                         </TD>
-                        <TD className="align-top"><Chip>{al.event_type}</Chip></TD>
+                        <TD className="align-top"><span className="flex flex-wrap items-center gap-1.5"><Chip>{al.event_type}</Chip><Repeats n={al.occurrences} /></span></TD>
                         <TD className="align-top">
                           <span className="block break-words text-[13px] leading-5 text-ink-2">{al.reason}</span>
                           <span className="mt-1 block truncate font-mono text-xs text-ink-4" title={al.attempted_device || undefined}>
@@ -536,7 +554,7 @@ export default function SecurityAlerts() {
                         </p>
                         <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-ink-3"><Clock size={12} aria-hidden="true" />{fmtAlertTime(al.created_at)}</p>
                       </div>
-                      <Chip>{al.event_type}</Chip>
+                      <span className="flex shrink-0 flex-col items-end gap-1"><Chip>{al.event_type}</Chip><Repeats n={al.occurrences} /></span>
                     </div>
                     <p className="break-anywhere text-[13px] text-ink-2">{al.reason}</p>
                     <div className="flex flex-wrap items-center justify-between gap-3 [&_button]:h-11 [&_button]:w-full">

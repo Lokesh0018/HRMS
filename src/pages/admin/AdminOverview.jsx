@@ -508,7 +508,7 @@ export default function AdminOverview() {
       out.push({ id: `rq-${q.id}`, at: q.created, icon: Inbox, tone: 'brand', title: `${q.name || 'Employee'} requested ${q.type.toLowerCase()}`, meta: q.detail, to: `/admin/requests?tab=${q.tab}` });
     });
     openAlerts.forEach((a) => {
-      out.push({ id: `al-${a.id}`, at: a.created_at, icon: AlertTriangle, tone: 'danger', title: humanize(a.event_type || 'Security event'), meta: a.full_name || a.user_name || 'Unknown user', to: '/admin/security' });
+      out.push({ id: `al-${a.id}`, at: a.created_at, icon: AlertTriangle, tone: 'danger', title: humanize(a.event_type || 'Security event'), meta: a.full_name || a.user_name || 'Unknown user', to: '/admin/security?tab=alerts' });
     });
     return out.filter((x) => x.at).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 6);
   })();

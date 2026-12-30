@@ -34,7 +34,9 @@ export function useAttentionCounts(role) {
       attendance: at?.activeRequests?.length || 0,
       field: fv?.activeRequests?.length || 0,
       device: (rb?.rebindingRequests || []).filter((r) => r.status === 'Pending').length,
-      alerts: typeof sec?.activeCount === 'number' ? sec.activeCount : alerts.filter((a) => !a.is_resolved && !a.resolved).length
+      // Open alerts this viewer hasn't seen yet: opening the Security log or resolving clears them
+      alerts: typeof sec?.unseenCount === 'number' ? sec.unseenCount
+        : typeof sec?.activeCount === 'number' ? sec.activeCount : alerts.filter((a) => !a.is_resolved && !a.resolved).length
     });
   }, [enabled, isAdmin]);
 
@@ -58,6 +60,7 @@ export function useAttentionCounts(role) {
   useRealtimeEvent('security:alert_created', load);
   useRealtimeEvent('security:alerts_updated', load);
   useRealtimeEvent('security:lockout_resolved', load);
+  useRealtimeEvent('security:alerts_seen', load);
   // Same-tab decisions refresh immediately, even if the socket is reconnecting
   useEffect(() => {
     if (!enabled) return undefined;

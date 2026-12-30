@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import pool from '../config/db.js';
+import { recordSecurityAlert } from '../services/securityAlertService.js';
 import { calculateDistanceInMeters, isUserWorkFromHome } from '../utils/geofence.js';
 import { authenticateToken, getClientIp, resolveSessionUser } from '../middleware/auth.js';
 import { createRateLimiter, createConnectionSlots } from '../middleware/security.js';
@@ -339,12 +340,10 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
           );
         } catch { /* best-effort; failure is non-fatal */ }
 
-        await pool.query(
-          `INSERT INTO security_alerts 
-           (user_id, event_type, reason, attempted_ip, attempted_device, attempted_lat, attempted_lng) 
-           VALUES (?, 'DEVICE_MISMATCH', ?, ?, ?, ?, ?)`,
-          [userId, mismatchReason, clientIp, clientDevice, latitude, longitude]
-        );
+        await recordSecurityAlert({
+          userId, eventType: 'DEVICE_MISMATCH', reason: mismatchReason,
+          ip: clientIp, device: clientDevice, lat: latitude ?? null, lng: longitude ?? null
+        });
 
         try {
           await sendTelegramSecurityAlert({
@@ -487,12 +486,7 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
           [userId]
         );
 
-      await pool.query(
-        `INSERT INTO security_alerts 
-         (user_id, event_type, reason, attempted_ip, attempted_device, attempted_lat, attempted_lng) 
-         VALUES (?, 'GEO_MISMATCH', ?, ?, ?, ?, ?)`,
-        [userId, geoReason, clientIp, clientDevice, lat, lng]
-      );
+      await recordSecurityAlert({ userId, eventType: 'GEO_MISMATCH', reason: geoReason, ip: clientIp, device: clientDevice, lat, lng });
 
       // Notification #1: Telegram Alert (Informational Only - NO CODE)
       try {
@@ -959,12 +953,7 @@ router.post('/check-out', authenticateToken, punchLimiter, async (req, res) => {
           [userId]
         );
 
-        await pool.query(
-          `INSERT INTO security_alerts 
-           (user_id, event_type, reason, attempted_ip, attempted_device, attempted_lat, attempted_lng) 
-           VALUES (?, 'GEO_MISMATCH', ?, ?, ?, ?, ?)`,
-          [userId, geoReason, clientIp, clientDevice, lat, lng]
-        );
+        await recordSecurityAlert({ userId, eventType: 'GEO_MISMATCH', reason: geoReason, ip: clientIp, device: clientDevice, lat, lng });
 
         // Notification #1: Telegram Alert (Informational Only - NO CODE)
         try {

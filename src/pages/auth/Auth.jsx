@@ -983,7 +983,7 @@ export default function Auth() {
                   <Eyebrow>Verify it's you</Eyebrow>
                   <h2 className="shm-h2 font-serif mt-2">Check your email</h2>
                   <p className="shm-lede mt-2">
-                    We sent a 6-digit code to <span className="font-semibold text-ink break-all">{maskEmail(forgotEmail.trim())}</span>. It expires in 10 minutes.
+                    If <span className="font-semibold text-ink break-all">{maskEmail(forgotEmail.trim())}</span> belongs to an account, we've sent it a 6-digit code. It expires in 10 minutes. Not there after a minute? Check spam, or contact HR.
                   </p>
 
                   {forgotMessage.text && (

@@ -66,3 +66,7 @@ ref.html
 server/.demo-employees-manifest.json
 server/.admin-seed.json
 hrms-server.zip
+
+# Security assessment reports (quote partial secrets / employee emails)
+*VAPT*.pdf
+evidence/

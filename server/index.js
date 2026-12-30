@@ -205,23 +205,21 @@ app.use(express.urlencoded({ extended: true, limit: '1mb', parameterLimit: 500 }
 app.use('/uploads', secureFilesRoutes);
 app.use('/api/uploads', secureFilesRoutes);
 
-// Health check endpoint
+// Health check endpoint: bare liveness only (no product name or hosting hints; VAPT 2026-12-30)
 app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    service: 'Shm Technologies EMS Backend',
-    hostinger_ready: true,
-    timestamp: new Date().toISOString()
-  });
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// Services diagnostic endpoint. Anonymous callers get only up/down flags; full details (provider error text,
-// bot identity, scheduler runs) are limited to a signed-in Admin/HR session to avoid information disclosure.
+// Services diagnostic endpoint. Anonymous callers get liveness only, with no SMTP/Telegram probe and no
+// scheduler names (VAPT 2026-12-30); full details are limited to a signed-in Admin/HR session.
 // Each call probes SMTP + Telegram (results are cached for a minute in the services); still cap it per IP
 const healthServicesLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'Too many health checks. Please wait a minute.' });
 app.get('/api/health/services', healthServicesLimiter, async (req, res) => {
   const session = req.cookies?.shm_session ? await resolveSessionUser(req.cookies.shm_session).catch(() => ({})) : {};
   const isPrivileged = ['Admin', 'HR'].includes(session.user?.role);
+  if (!isPrivileged) {
+    return res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  }
   const [emailStatus, telegramStatus] = await Promise.all([
     verifyEmailService(),
     verifyTelegramService()
@@ -231,14 +229,6 @@ app.get('/api/health/services', healthServicesLimiter, async (req, res) => {
   const schedulers = await getSchedulerStatus()
     .then((rows) => rows.map((r) => ({ task: r.task, status: r.last_status, lastStartedAt: r.last_started_at, lastFinishedAt: r.last_finished_at, runCount: r.run_count, intervalMinutes: r.interval_minutes, overdue: r.overdue })))
     .catch(() => []);
-  if (!isPrivileged) {
-    return res.json({
-      timestamp: new Date().toISOString(),
-      email: { configured: Boolean(emailStatus.configured), verified: Boolean(emailStatus.verified) },
-      telegram: { configured: Boolean(telegramStatus.configured), verified: Boolean(telegramStatus.verified) },
-      schedulers: schedulers.map((s) => ({ task: s.task, status: s.status, overdue: s.overdue }))
-    });
-  }
   res.json({
     nodeEnv: process.env.NODE_ENV || 'development',
     timestamp: new Date().toISOString(),

@@ -332,7 +332,7 @@ function NotificationBell({ counts }) {
     { key: 'leave', label: 'Leave requests', count: counts.leave, to: '/admin/requests?tab=leave', icon: Calendar },
     { key: 'attendance', label: 'Attendance corrections', count: counts.attendance, to: '/admin/requests?tab=attendance', icon: Clock },
     ...(isAdmin ? [{ key: 'field', label: 'Field visits', count: counts.field, to: '/admin/requests?tab=field', icon: MapPin }] : []),
-    { key: 'alerts', label: 'Open security alerts', count: counts.alerts, to: '/admin/security', icon: AlertIcon, danger: true }
+    { key: 'alerts', label: 'Open security alerts', count: counts.alerts, to: '/admin/security?tab=alerts', icon: AlertIcon, danger: true }
   ];
 
   return (
