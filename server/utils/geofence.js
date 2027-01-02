@@ -36,12 +36,8 @@ export async function checkGeofence(userId, lat, lng, todayStr) {
   const [visits] = await pool.query(
     "SELECT client_name, latitude, longitude, location_accuracy FROM field_visit_requests WHERE user_id = ? AND date = ? AND status = 'Approved'",
     [userId, todayStr]);
-  for (const v of visits) {
-    const vLat = parseFloat(v.latitude); const vLng = parseFloat(v.longitude);
-    if (!Number.isFinite(vLat) || !Number.isFinite(vLng)) continue;
-    const d = calculateDistanceInMeters(lat, lng, vLat, vLng);
-    const r = Math.max(radius, parseFloat(v.location_accuracy) || 0, 500);
-    if (d <= r) return { inside: true, distance: d, radius: r, place: `Field visit: ${v.client_name}`, via: 'field' };
-  }
+  // An approved field visit locks its location: the employee may punch from anywhere today.
+  const v = visits[0];
+  if (v) return { inside: true, distance: 0, radius, place: `Field visit: ${v.client_name}`, via: 'field' };
   return { inside: false, distance, radius, place: office.name, via: null };
 }

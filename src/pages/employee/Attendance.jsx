@@ -1055,7 +1055,7 @@ export default function Attendance() {
                       <Badge tone={fieldVisitTone} dot size="xs">{todayFieldVisit.status}</Badge>
                     </div>
                     <p className="mt-0.5 text-[13px] text-ink-3">
-                      Client: <strong className="font-medium text-ink-2">{todayFieldVisit.client_name}</strong> {todayFieldVisit.status === 'Approved' ? '• Geofence exception active for approved destination' : '• Awaiting Admin authorization'}
+                      Client: <strong className="font-medium text-ink-2">{todayFieldVisit.client_name}</strong> {todayFieldVisit.status === 'Approved' ? '• Location locked: you can punch in and out from anywhere today' : '• Awaiting Admin authorization'}
                     </p>
                   </div>
                 </div>

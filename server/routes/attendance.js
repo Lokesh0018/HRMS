@@ -441,19 +441,19 @@ router.post('/check-in', authenticateToken, punchLimiter, async (req, res) => {
             [userId, todayDateStr, todayDateStr, todayDateStr, istDateStr, istDateStr, istDateStr]
           );
 
-          for (const f of fieldRows) {
+          // An approved Field Visit locks the location captured when it was raised:
+          // the employee may punch in from anywhere, and the punch records that locked location.
+          const f = fieldRows[0];
+          if (f) {
+            isInsideGeo = true;
+            approvedFieldVisit = f;
+            targetGeoName = `Approved Field Visit: ${f.client_name}`;
             const fLat = parseFloat(f.latitude);
             const fLng = parseFloat(f.longitude);
             if (!isNaN(fLat) && !isNaN(fLng)) {
-              const fieldDist = calculateDistanceInMeters(lat, lng, fLat, fLng);
-              const fieldAllowedRadius = Math.max(officeGeo.radius_meters || 500, parseFloat(f.location_accuracy) || 0, 500);
-              if (fieldDist <= fieldAllowedRadius) {
-                isInsideGeo = true;
-                approvedFieldVisit = f;
-                targetGeoName = `Approved Field Visit: ${f.client_name}`;
-                distanceMeters = fieldDist;
-                break;
-              }
+              lat = fLat;
+              lng = fLng;
+              distanceMeters = calculateDistanceInMeters(fLat, fLng, officeLat, officeLng);
             }
           }
         } catch (fErr) {
@@ -909,18 +909,17 @@ router.post('/check-out', authenticateToken, punchLimiter, async (req, res) => {
             [userId, todayDateStr, todayDateStr, todayDateStr, istDateStr, istDateStr, istDateStr]
           );
 
-          for (const f of fieldRows) {
+          // Approved Field Visit: punch out from anywhere; record the locked field-visit location.
+          const f = fieldRows[0];
+          if (f) {
+            isInsideGeo = true;
+            targetGeoName = `Approved Field Visit: ${f.client_name}`;
             const fLat = parseFloat(f.latitude);
             const fLng = parseFloat(f.longitude);
             if (!isNaN(fLat) && !isNaN(fLng)) {
-              const fieldDist = calculateDistanceInMeters(lat, lng, fLat, fLng);
-              const fieldAllowedRadius = Math.max(officeGeo.radius_meters || 500, parseFloat(f.location_accuracy) || 0, 500);
-              if (fieldDist <= fieldAllowedRadius) {
-                isInsideGeo = true;
-                targetGeoName = `Approved Field Visit: ${f.client_name}`;
-                distanceMeters = fieldDist;
-                break;
-              }
+              lat = fLat;
+              lng = fLng;
+              distanceMeters = calculateDistanceInMeters(fLat, fLng, officeLat, officeLng);
             }
           }
         } catch (fErr) {
